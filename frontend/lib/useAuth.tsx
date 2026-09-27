@@ -13,12 +13,15 @@ interface AuthState {
   user: UserMeSlim | null;
   loading: boolean;
   logout: () => Promise<void>;
+  /** Refetches the user after a change that alters `user`; resolves even if the fetch fails. */
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState>({
   user: null,
   loading: true,
   logout: async () => {},
+  refreshUser: async () => {},
 });
 
 // Pages that require a logged-in user. Mirrors proxy.ts's PROTECTED_PREFIXES —
@@ -101,8 +104,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function refreshUser() {
+    try {
+      setUser(await usersApi.me());
+    } catch {
+      // A failed refetch keeps the current user; the next full load refetches anyway.
+    }
+  }
+
   return (
-    <AuthContext.Provider value={{ user, loading, logout }}>
+    <AuthContext.Provider value={{ user, loading, logout, refreshUser }}>
       {children}
       {user?.needs_terms_acceptance && !LEGAL_ROUTES.includes(pathname) && (
         <TermsGate
