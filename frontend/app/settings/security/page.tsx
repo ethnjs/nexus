@@ -7,7 +7,7 @@ import { SessionList } from "@/components/settings/SessionList";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
-import { IconDiscord } from "@/components/ui/Icons";
+import { IconDiscord, IconGoogle } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ApiError, authApi, type OAuthIdentity, usersApi } from "@/lib/api";
@@ -15,6 +15,7 @@ import {
   checkPassword,
   discordLinkErrorMessage,
   EMPTY_PASSWORD_CHECKS,
+  googleAuthErrorMessage,
   type PasswordChecks,
   validatePassword,
 } from "@/lib/auth";
@@ -24,7 +25,8 @@ import { useOneTimeParams } from "@/lib/useOneTimeParams";
 import { useStepUp } from "@/lib/useStepUp";
 
 export default function SecuritySettingsPage() {
-  const { user: currentUser, loading: authLoading } = useAuth();
+  const { user: currentUser, loading: authLoading, refreshUser } = useAuth();
+  const { withStepUp, stepUpModal } = useStepUp();
   const router = useRouter();
 
   const [currentPassword, setCurrentPassword] = useState("");
@@ -34,7 +36,8 @@ export default function SecuritySettingsPage() {
 
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
+  const hasPassword = currentUser?.has_password ?? true;
 
   useEffect(() => {
     if (authLoading) return;
@@ -43,10 +46,10 @@ export default function SecuritySettingsPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setSuccess(false);
+    setSuccess(null);
     setErrors({});
 
-    if (!currentPassword) {
+    if (hasPassword && !currentPassword) {
       setErrors((er) => ({ ...er, current_password: "Cannot be empty." }));
       return;
     }
@@ -63,17 +66,25 @@ export default function SecuritySettingsPage() {
 
     setSubmitting(true);
     try {
-      await authApi.changePassword(currentPassword, newPassword);
+      if (hasPassword) {
+        await authApi.changePassword(currentPassword, newPassword);
+      } else {
+        await withStepUp(() => authApi.setPassword(newPassword));
+        await refreshUser();
+      }
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
       setChecks(EMPTY_PASSWORD_CHECKS);
-      setSuccess(true);
+      setSuccess(hasPassword ? "Your password has been changed." : "Your password has been set.");
     } catch (error: unknown) {
-      if (error instanceof ApiError && error.status === 401) {
+      if (hasPassword && error instanceof ApiError && error.status === 401) {
         setErrors((er) => ({ ...er, current_password: error.message }));
       } else {
-        setErrors((er) => ({ ...er, form: "Something went wrong. Try again." }));
+        setErrors((er) => ({
+          ...er,
+          form: error instanceof ApiError ? error.message : "Something went wrong. Try again.",
+        }));
       }
     } finally {
       setSubmitting(false);
@@ -83,29 +94,32 @@ export default function SecuritySettingsPage() {
   return (
     <div>
       <PageHeader heading="Security" />
+      {stepUpModal}
 
       <SettingsSection title="Connected accounts">
         <Suspense>
-          <ConnectedAccounts />
+          <ConnectedAccounts hasPassword={hasPassword} withStepUp={withStepUp} />
         </Suspense>
       </SettingsSection>
 
       <SettingsSection title="Password">
         <form onSubmit={handleSubmit}>
-          <SettingsRow label="Current password">
-            <Input
-              fullWidth
-              font="sans"
-              type="password"
-              value={currentPassword}
-              onChange={(e) => {
-                setCurrentPassword(e.target.value);
-                setErrors((er) => ({ ...er, current_password: undefined }));
-              }}
-              autoComplete="current-password"
-              error={errors.current_password}
-            />
-          </SettingsRow>
+          {hasPassword && (
+            <SettingsRow label="Current password">
+              <Input
+                fullWidth
+                font="sans"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => {
+                  setCurrentPassword(e.target.value);
+                  setErrors((er) => ({ ...er, current_password: undefined }));
+                }}
+                autoComplete="current-password"
+                error={errors.current_password}
+              />
+            </SettingsRow>
+          )}
           <SettingsRow label="New password">
             <Input
               fullWidth
@@ -145,7 +159,7 @@ export default function SecuritySettingsPage() {
 
           {success && (
             <div style={{ marginBottom: "16px" }}>
-              <Banner variant="success" message="Your password has been changed." />
+              <Banner variant="success" message={success} />
             </div>
           )}
           {errors.form && (
@@ -160,7 +174,7 @@ export default function SecuritySettingsPage() {
             loading={submitting}
             style={{ marginBottom: "20px" }}
           >
-            Update password
+            {hasPassword ? "Update password" : "Set password"}
           </Button>
         </form>
       </SettingsSection>
@@ -172,51 +186,70 @@ export default function SecuritySettingsPage() {
   );
 }
 
-function ConnectedAccounts() {
+function ConnectedAccounts({
+  hasPassword,
+  withStepUp,
+}: {
+  hasPassword: boolean;
+  withStepUp: ReturnType<typeof useStepUp>["withStepUp"];
+}) {
   const query = useOneTimeParams("linked", "error");
-  const [discord, setDiscord] = useState<OAuthIdentity | null>(null);
+  const [identities, setIdentities] = useState<OAuthIdentity[]>([]);
   const [loading, setLoading] = useState(true);
-  const [unlinking, setUnlinking] = useState(false);
-  const [connecting, setConnecting] = useState(false);
-  const { withStepUp, stepUpModal } = useStepUp();
+  const [unlinking, setUnlinking] = useState<"google" | "discord" | null>(null);
+  const [connecting, setConnecting] = useState<"google" | "discord" | null>(null);
   const [notice, setNotice] = useState<string | null>(
-    query.linked === "discord" ? "Discord is connected." : null,
+    query.linked === "discord"
+      ? "Discord is connected."
+      : query.linked === "google"
+        ? "Google is connected."
+        : null,
   );
-  const [error, setError] = useState<string | null>(discordLinkErrorMessage(query.error));
+  const [error, setError] = useState<string | null>(
+    discordLinkErrorMessage(query.error) ?? googleAuthErrorMessage(query.error),
+  );
+  const google = identities.find((row) => row.provider === "google");
+  const discord = identities.find((row) => row.provider === "discord");
 
   useEffect(() => {
     usersApi
       .identities()
-      .then((rows) => setDiscord(rows.find((row) => row.provider === "discord") ?? null))
+      .then(setIdentities)
       .catch(() => setError("Couldn't load connected accounts."))
       .finally(() => setLoading(false));
   }, []);
 
-  async function handleUnlink() {
-    setUnlinking(true);
+  async function handleUnlink(provider: "google" | "discord") {
+    setUnlinking(provider);
     setNotice(null);
     setError(null);
     try {
-      await withStepUp(() => usersApi.unlinkDiscord());
-      setDiscord(null);
-      setNotice("Discord was disconnected.");
+      await withStepUp(() =>
+        provider === "google" ? usersApi.unlinkGoogle() : usersApi.unlinkDiscord(),
+      );
+      setIdentities((rows) => rows.filter((row) => row.provider !== provider));
+      setNotice(`${provider === "google" ? "Google" : "Discord"} was disconnected.`);
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
     } finally {
-      setUnlinking(false);
+      setUnlinking(null);
     }
   }
 
-  async function handleConnect() {
-    setConnecting(true);
+  async function handleConnect(provider: "google" | "discord") {
+    setConnecting(provider);
     setNotice(null);
     setError(null);
     try {
-      const { url } = await withStepUp(() => authApi.startDiscordLink("/settings/security"));
+      const { url } = await withStepUp(() =>
+        provider === "google"
+          ? authApi.startGoogleLink()
+          : authApi.startDiscordLink("/settings/security"),
+      );
       window.location.assign(url);
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
-      setConnecting(false);
+      setConnecting(null);
     }
   }
 
@@ -224,7 +257,40 @@ function ConnectedAccounts() {
     <>
       <SettingsRow
         label={
-          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+          <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <IconGoogle />
+            Google
+          </span>
+        }
+        helper={
+          google && !hasPassword
+            ? "Set a password before disconnecting Google, or you won't be able to sign in."
+            : (google?.email_at_provider ?? "Sign in with Google as well as your password.")
+        }
+        alignEnd
+      >
+        {loading ? null : google ? (
+          <Button
+            variant="secondary"
+            loading={unlinking === "google"}
+            disabled={!hasPassword}
+            onClick={() => handleUnlink("google")}
+          >
+            Disconnect
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            loading={connecting === "google"}
+            onClick={() => handleConnect("google")}
+          >
+            Connect
+          </Button>
+        )}
+      </SettingsRow>
+      <SettingsRow
+        label={
+          <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <IconDiscord />
             Discord
           </span>
@@ -254,11 +320,19 @@ function ConnectedAccounts() {
         last
       >
         {loading ? null : discord ? (
-          <Button variant="secondary" loading={unlinking} onClick={handleUnlink}>
+          <Button
+            variant="secondary"
+            loading={unlinking === "discord"}
+            onClick={() => handleUnlink("discord")}
+          >
             Disconnect
           </Button>
         ) : (
-          <Button variant="secondary" loading={connecting} onClick={handleConnect}>
+          <Button
+            variant="secondary"
+            loading={connecting === "discord"}
+            onClick={() => handleConnect("discord")}
+          >
             Connect
           </Button>
         )}
@@ -268,7 +342,6 @@ function ConnectedAccounts() {
           <Banner variant={error ? "error" : "success"} message={error ?? notice ?? ""} />
         </div>
       )}
-      {stepUpModal}
     </>
   );
 }
