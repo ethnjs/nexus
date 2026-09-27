@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChangeEmailModal } from "@/components/settings/ChangeEmailModal";
 import { DeactivateAccountModal } from "@/components/settings/DeactivateAccountModal";
 import { DeleteAccountModal } from "@/components/settings/DeleteAccountModal";
+import { SetPasswordFirstModal } from "@/components/settings/SetPasswordFirstModal";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -347,10 +348,21 @@ export default function AccountSettingsPage() {
         />
       )}
 
-      {showDeactivateModal && (
-        <DeactivateAccountModal onClose={() => setShowDeactivateModal(false)} />
-      )}
-      {showDeleteModal && <DeleteAccountModal onClose={() => setShowDeleteModal(false)} />}
+      {showDeactivateModal &&
+        (currentUser?.has_password ? (
+          <DeactivateAccountModal onClose={() => setShowDeactivateModal(false)} />
+        ) : (
+          <SetPasswordFirstModal
+            title="Deactivate account"
+            onClose={() => setShowDeactivateModal(false)}
+          />
+        ))}
+      {showDeleteModal &&
+        (currentUser?.has_password ? (
+          <DeleteAccountModal onClose={() => setShowDeleteModal(false)} />
+        ) : (
+          <SetPasswordFirstModal title="Delete account" onClose={() => setShowDeleteModal(false)} />
+        ))}
 
       <FloatingSaveBar
         visible={isDirty}
