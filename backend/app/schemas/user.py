@@ -121,6 +121,7 @@ class UserMeSlimResponse(AdminUserSlimResponse):
     is_profile_complete: bool = False
     is_onboarding_complete: bool = False
     needs_parent_consent: bool = False
+    has_password: bool
 
 
 class TermsAcceptanceRequest(BaseModel):

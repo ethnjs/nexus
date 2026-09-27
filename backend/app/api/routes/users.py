@@ -644,7 +644,7 @@ def unlink_google(
     )
     if row is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Google is not connected")
-    if not user.hashed_password:
+    if not user.has_password:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
