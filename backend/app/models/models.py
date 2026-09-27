@@ -485,6 +485,10 @@ class User(Base):
             None,
         )
 
+    @property
+    def has_password(self) -> bool:
+        return self.hashed_password is not None
+
 
 class OAuthProvider(enum.StrEnum):
     google = "google"

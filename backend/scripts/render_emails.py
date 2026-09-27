@@ -37,6 +37,7 @@ def _render_all() -> list[Sent]:
         (TO, es.discord_linked_notice("tdhandle")),
         (TO, es.discord_unlinked_notice("tdhandle")),
         (TO, es.password_changed_notice()),
+        (TO, es.password_set_notice()),
         (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),
         (TO, es.invitation_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view", "sign_up")),
         (TO, es.invitation_email(TO, TOURNAMENT, "/dashboard/tournaments/1", "sign_in")),

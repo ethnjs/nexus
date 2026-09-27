@@ -64,6 +64,7 @@ from app.schemas.auth import (
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    PasswordSetRequest,
     RegisterRequest,
 )
 from app.schemas.user import AdminUserSlimResponse
@@ -72,6 +73,7 @@ from app.services.email_service import (
     email_change_requested_notice,
     password_changed_notice,
     password_reset_email,
+    password_set_notice,
     sign_in_code_email,
     sign_up_code_email,
     step_up_code_email,
@@ -558,6 +560,34 @@ def change_password(
 
 
 @router.post(
+    "/auth/password/set/",
+    status_code=status.HTTP_200_OK,
+    response_model=MessageResponse,
+    responses={
+        400: {"description": "A password is already set"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+    },
+)
+def set_password(
+    body: PasswordSetRequest,
+    user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
+    db: Session = Depends(get_db),
+):
+    """
+    Sets the first password on an account that signed up with Google. There's no current
+    password to confirm, so the session must have entered an emailed code in the last 10 minutes.
+    """
+    if user.has_password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A password is already set")
+
+    user.hashed_password = hash_password(body.new_password)
+    queue_email(db, user.email, password_set_notice())
+    db.commit()
+    return {"detail": "Password successfully set"}
+
+
+@router.post(
     "/auth/password/reset/request/", status_code=status.HTTP_200_OK, response_model=MessageResponse
 )
 def request_password_reset(
@@ -610,12 +640,13 @@ def confirm_password_reset(
         raise HTTPException(400, "Invalid or expired token")
 
     user = find_user_by_id(db, token_row.user_id)
+    notice = password_changed_notice() if user.has_password else password_set_notice()
     hashed = hash_password(body.new_password)
     if user.hashed_password is None:
         claim_user(user, hashed)
     else:
         user.hashed_password = hashed
-    queue_email(db, user.email, password_changed_notice())
+    queue_email(db, user.email, notice)
     db.commit()
 
     revoke_all_sessions(db, user.id)

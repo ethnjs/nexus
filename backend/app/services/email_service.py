@@ -454,6 +454,24 @@ def password_changed_notice() -> Email:
     )
 
 
+def password_set_notice() -> Email:
+    return Email(
+        subject="A password was added to your NEXUS account",
+        heading="A password was added",
+        paragraphs=[
+            "Your NEXUS account now has a password, so you can sign in with it.",
+            (
+                _Bold("If you added it, no action is needed."),
+                "You can safely ignore this email.",
+            ),
+            "If this wasn't you, please secure your account below.",
+        ],
+        cta_label="Secure your account",
+        cta_url=_cta_url("/forgot-password"),
+        footnote=f"If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tournament invites: unsolicited, so a complaint blocks them, and queued behind account email.
 # ---------------------------------------------------------------------------
