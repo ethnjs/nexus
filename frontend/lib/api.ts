@@ -248,6 +248,14 @@ export interface AdminUserSlim extends UserSlim {
   age_locked_at: string | null;
 }
 
+// Matches EmailSuppressionResponse. SES reported the address: a bounce stops every email to
+// it, a complaint (marked as spam) stops only invites.
+export interface EmailSuppression {
+  reason: "bounce" | "complaint";
+  detail: string | null;
+  created_at: string;
+}
+
 // GET /admin/users/ — matches AdminUserListResponse: what the users table reads.
 export interface AdminUserListItem
   extends AdminUserSlim,
@@ -256,6 +264,7 @@ export interface AdminUserListItem
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
+  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/ (default) — matches UserMeSlimResponse. No date_of_birth here.
@@ -311,6 +320,7 @@ export interface OwnedTournamentRef {
 export interface AdminUserFull extends UserFull, AdminUserSlim {
   owned_tournaments: OwnedTournamentRef[];
   discord_username: string | null;
+  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
@@ -356,10 +366,12 @@ export interface EmailPendingChange {
 // Matches CodeChallengeResponse: a code was emailed; send it back with challenge_token.
 // expires_at and can_resend_at are rebuilt on this browser's clock as the response arrives
 // (see onLocalClock), so countdowns can compare them with Date.now().
+// email_undeliverable: the address bounced, so no code was sent.
 export interface CodeChallenge {
   challenge_token: string;
   expires_at: string;
   can_resend_at: string;
+  email_undeliverable: boolean;
 }
 
 interface SecondsLeft {
@@ -550,6 +562,7 @@ export const adminUsersApi = {
   sendPasswordReset: (id: number) => api.post<void>(`/admin/users/${id}/password-reset/`, {}),
   createSignInCode: (id: number) =>
     api.post<AdminSignInCode>(`/admin/users/${id}/sign-in-code/`, {}),
+  clearEmailSuppression: (id: number) => api.delete<void>(`/admin/users/${id}/email-suppression/`),
 };
 
 // -------------------------------------------------------------------------

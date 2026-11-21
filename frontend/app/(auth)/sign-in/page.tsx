@@ -43,6 +43,7 @@ function readGoogleHandoff(): { email: string; challenge: CodeChallenge | null }
       challenge_token: token,
       expires_in: Number(params.get("expires_in")),
       resend_in: Number(params.get("resend_in")),
+      email_undeliverable: params.get("email_undeliverable") === "1",
     }),
   };
 }

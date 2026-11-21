@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.discord.deps import discord_is_enabled, require_discord_enabled
 from app.core.discord.marks import mark_account_everywhere
 from app.core.email_codes import require_recent_code, start_challenge
+from app.core.email_suppression import blocks_email
 from app.core.oauth import (
     AccountExists,
     AccountInactive,
@@ -126,7 +127,14 @@ async def google_callback(
     if intent == "link":
         path, notice = await asyncio.to_thread(_link_google, db, access_token, link_user_id, claims)
         if notice is not None:
-            send_in_background(background_tasks, send_identity_linked_notice, notice[0], notice[1])
+            await asyncio.to_thread(
+                send_in_background,
+                db,
+                background_tasks,
+                send_identity_linked_notice,
+                notice[0],
+                notice[1],
+            )
         return _bounce(request, path)
 
     path, raw_token, sign_in_code = await asyncio.to_thread(
@@ -138,8 +146,13 @@ async def google_callback(
         get_client_ip(request),
     )
     if sign_in_code is not None:
-        send_in_background(
-            background_tasks, send_sign_in_code_email, sign_in_code[0], sign_in_code[1]
+        await asyncio.to_thread(
+            send_in_background,
+            db,
+            background_tasks,
+            send_sign_in_code_email,
+            sign_in_code[0],
+            sign_in_code[1],
         )
     return _bounce(request, path, raw_token=raw_token)
 
@@ -201,13 +214,14 @@ def _sign_in_with_google(
             raise
         # A code went out under a minute ago; the page reopens it if this tab saved it.
         return f"{sign_in}#{urlencode({'email': user.email})}", None, None
-    challenge = _challenge_response(challenge_token, row)
+    challenge = _challenge_response(challenge_token, row, not blocks_email(db, user.email))
     fragment = urlencode(
         {
             "email": user.email,
             "challenge_token": challenge_token,
             "expires_in": challenge.expires_in,
             "resend_in": challenge.resend_in,
+            **({"email_undeliverable": "1"} if challenge.email_undeliverable else {}),
         }
     )
     return f"{sign_in}#{fragment}", None, (user.email, code)
@@ -285,7 +299,7 @@ def discord_callback(
         mark_account_everywhere(db, session_row.user_id, int(account_id))
         link_identity(db, session_row.user, OAuthProvider.discord, account_id, username=username)
         send_in_background(
-            background_tasks, send_discord_linked_notice, session_row.user.email, username
+            db, background_tasks, send_discord_linked_notice, session_row.user.email, username
         )
     except IdentityLinkError as exc:
         own = (

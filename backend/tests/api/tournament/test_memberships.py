@@ -12,6 +12,7 @@ from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.models.discord import DiscordGuildLink, DiscordGuildMember
 from app.models.models import (
     AuditLogEntry,
+    EmailSuppression,
     Form,
     FormAnswer,
     FormField,
@@ -3311,6 +3312,20 @@ def test_staff_add_edit_and_switch_a_guest(
         ("Pat", "pat@example.com", "guest", False),
         ("Pat", "pat@example.com", "pending", False),
     ]
+    # Once they mark an invite as spam, inviting them again sends nothing.
+    db.add(EmailSuppression(email="pat@example.com", reason="complaint"))
+    db.commit()
+    mock_send_email.reset_mock()
+    client.patch(url, json={"is_guest": True})
+    client.patch(url, json={"is_guest": False, "send_email": True})
+    mock_send_email.assert_not_called()
+    last = (
+        db.query(AuditLogEntry)
+        .filter_by(action="member_switched")
+        .order_by(AuditLogEntry.id.desc())
+        .first()
+    )
+    assert last is not None and last.extra_data["emailed"] is False
     # An accepted member can't become a guest.
     td_row = next(
         m

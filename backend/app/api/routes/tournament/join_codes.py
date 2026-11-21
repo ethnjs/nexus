@@ -8,6 +8,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
+from app.core.email_suppression import blocks_email
 from app.core.join_codes import (
     apply_join_code_update,
     deactivate_join_code,
@@ -287,8 +288,8 @@ def deactivate_tournament_join_code(
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/join-codes/{code_id}/emails/ — manage_invites
 # Unlike other email routes, it waits for its sends, because the response and
-# the audit entry say which addresses the provider refused. The audit entry is
-# logged even when some sends fail.
+# the audit entry say which addresses SES refused or that bounced or complained
+# before. The audit entry is logged even when some sends fail.
 # ---------------------------------------------------------------------------
 @router.post(
     "/{tournament_id}/join-codes/{code_id}/emails/",
@@ -314,8 +315,13 @@ def send_invite_email(
     emails = list(dict.fromkeys(e.lower() for e in payload.emails))
     join_url = f"{get_settings().frontend_url.rstrip('/')}/join?code={join_code.code}"
     role_labels = [r.label for r in join_code.roles if not r.permissions]
-    failed = anyio.from_thread.run(
-        send_invite_emails, emails, tournament_display_name(tournament), join_url, role_labels
+    suppressed = [e for e in emails if blocks_email(db, e, unsolicited=True)]
+    failed = suppressed + anyio.from_thread.run(
+        send_invite_emails,
+        [e for e in emails if e not in suppressed],
+        tournament_display_name(tournament),
+        join_url,
+        role_labels,
     )
 
     log_action(

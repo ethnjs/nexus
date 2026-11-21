@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
+from app.core.email_suppression import blocks_email
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
     get_scoped_or_404,
@@ -533,6 +534,7 @@ def update_membership(
                 extra_data={**audit_person(m), "changes": changes},
             )
     invite = None
+    emailed = False
     if payload.is_guest is not None and payload.is_guest != m.is_guest:
         if not (m.is_guest or m.is_pending):
             raise HTTPException(
@@ -543,6 +545,13 @@ def update_membership(
             make_guest(m)
         else:
             invite = make_pending(db, m)
+        emailed = (
+            invite is not None
+            and payload.send_email
+            and m.person is not None
+            and m.person.email is not None
+            and not blocks_email(db, m.person.email, unsolicited=True)
+        )
         log_action(
             db,
             tournament_id,
@@ -553,15 +562,16 @@ def update_membership(
             extra_data={
                 **audit_person(m),
                 "to": "guest" if payload.is_guest else "pending",
-                "emailed": invite is not None and payload.send_email,
+                "emailed": emailed,
             },
         )
     email = m.person.email if m.person is not None else None
     db.commit()
 
-    if invite is not None and payload.send_email:
-        assert email is not None
+    if emailed:
+        assert invite is not None and email is not None
         send_in_background(
+            db,
             background_tasks,
             send_invitation_sign_up_email if invite == "sign_up" else send_invitation_sign_in_email,
             email,

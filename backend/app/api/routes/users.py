@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload
@@ -19,6 +20,7 @@ from app.core.auth import (
 )
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
+from app.core.email_suppression import find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
@@ -78,6 +80,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.email_service import (
+    remove_from_ses_suppression_list,
     send_discord_unlinked_notice,
     send_identity_unlinked_notice,
     send_in_background,
@@ -108,6 +111,7 @@ def list_users(
             selectinload(User.competition_experience),
             selectinload(User.volunteer_experience),
             selectinload(User.oauth_identities),
+            selectinload(User.email_suppression),
         )
         .order_by(User.last_name, User.first_name)
         .all()
@@ -304,6 +308,42 @@ def admin_delete_user(
 
 
 # ---------------------------------------------------------------------------
+# DELETE /admin/users/{user_id}/email-suppression/ — admin only
+# ---------------------------------------------------------------------------
+@router.delete(
+    "/admin/users/{user_id}/email-suppression/",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={502: {"description": "SES couldn't remove the address from its suppression list"}},
+)
+def admin_clear_email_suppression(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """
+    Lets email reach a user's address again after a bounce or complaint, once they confirm it
+    works. Also removes the address from the SES account suppression list, which would
+    otherwise keep dropping it. Does nothing if the address isn't suppressed.
+    """
+    user = find_user_by_id(db, user_id)
+    suppression = find_suppression(db, user.email)
+    if suppression is None:
+        return
+
+    try:
+        remove_from_ses_suppression_list(user.email)
+    except ClientError as e:
+        logger.exception("Couldn't remove %s from the SES suppression list", user.email)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
+        ) from e
+
+    db.delete(suppression)
+    db.commit()
+    logger.warning("Admin %s cleared the email suppression for user %s", admin.id, user.id)
+
+
+# ---------------------------------------------------------------------------
 # POST /admin/users/{user_id}/password-reset/ — admin only
 # ---------------------------------------------------------------------------
 @router.post(
@@ -331,7 +371,7 @@ def admin_send_password_reset(
     """
     user = find_user_by_id(db, user_id)
     token = create_verification_token(db, user.id, "password_reset")
-    send_in_background(background_tasks, send_password_reset_email, user.email, token)
+    send_in_background(db, background_tasks, send_password_reset_email, user.email, token)
 
     return {"detail": "Password reset email sent"}
 
@@ -649,7 +689,7 @@ def unlink_google(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
     send_in_background(
-        background_tasks, send_identity_unlinked_notice, user.email, row.email_at_provider
+        db, background_tasks, send_identity_unlinked_notice, user.email, row.email_at_provider
     )
     db.delete(row)
     db.commit()
@@ -681,7 +721,7 @@ def unlink_discord(
     # The old account's managed roles are stripped; it's no longer linked to anyone.
     mark_account_everywhere(db, user.id, int(row.provider_account_id))
     send_in_background(
-        background_tasks, send_discord_unlinked_notice, user.email, row.username_at_provider
+        db, background_tasks, send_discord_unlinked_notice, user.email, row.username_at_provider
     )
     db.delete(row)
     db.commit()

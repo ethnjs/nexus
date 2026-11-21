@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
+from app.core.email_suppression import blocks_email
 from app.core.form import slugify
 from app.core.form.import_inference import field_keys, infer_fields
 from app.core.form.import_sources import (
@@ -422,9 +423,20 @@ async def _send_import_emails(
 ) -> None:
     """Sends each person the import added their email, then logs one `import_email_sent` entry
     per person saying whether it went out. Runs after the response, in its own session."""
-    sent = await send_invitation_emails(
-        [(e.email, e.kind) for e in emails], tournament_name, f"/forms/{form_id}/view"
+
+    def suppressed() -> set[str]:
+        with session_factory() as db:
+            return {e.email for e in emails if blocks_email(db, e.email, unsolicited=True)}
+
+    skipped = await run_in_threadpool(suppressed)
+    results = iter(
+        await send_invitation_emails(
+            [(e.email, e.kind) for e in emails if e.email not in skipped],
+            tournament_name,
+            f"/forms/{form_id}/view",
+        )
     )
+    sent = [e.email not in skipped and next(results) for e in emails]
 
     def log() -> None:
         with session_factory() as db:

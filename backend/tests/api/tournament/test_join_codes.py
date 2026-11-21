@@ -4,13 +4,15 @@ covered in tests/api/test_join.py, alongside the chapter case."""
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.core.tournament.audit import (
     INVITE_EMAIL_SENT,
     JOIN_CODE_CREATED,
     JOIN_CODE_UPDATED,
     log_action,
 )
-from app.models.models import AuditLogEntry, JoinCode, TournamentRole
+from app.models.models import AuditLogEntry, EmailSuppression, JoinCode, TournamentRole
 from tests.conftest import grant_role, login
 
 
@@ -409,6 +411,24 @@ def test_invite_email_partial_failure_reported(client, td_user, td_tournament, d
     assert response.json() == {"sent": ["good@example.com"], "failed": ["bad@example.com"]}
     entry = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).one()
     assert entry.extra_data["recipients"][1] == {"email": "bad@example.com", "status": "failed"}
+
+
+@pytest.mark.parametrize("reason", ["bounce", "complaint"])
+def test_invite_email_skips_suppressed_address(
+    client, td_user, td_tournament, db, mock_send_email, reason
+):
+    db.add(EmailSuppression(email="spam@example.com", reason=reason))
+    join_code = make_join_code(db, td_tournament.id, td_user.id, code="INVITE03")
+    login(client, "td@test.com", "tdpass")
+
+    response = client.post(
+        _emails_url(td_tournament.id, join_code.id),
+        json={"emails": ["ok@example.com", "Spam@example.com"]},
+    )
+
+    assert response.status_code == 201
+    assert response.json() == {"sent": ["ok@example.com"], "failed": ["spam@example.com"]}
+    assert [call.args[0] for call in mock_send_email.call_args_list] == ["ok@example.com"]
 
 
 def test_invite_email_manage_invites_is_enough(client, td_user, other_tournament, db):

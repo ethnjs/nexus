@@ -19,7 +19,11 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 
-type ProfileUser = Omit<AdminUserFull, "owned_tournaments" | "discord_username">;
+type ProfileUser = Omit<
+  AdminUserFull,
+  "owned_tournaments" | "discord_username" | "email_suppression"
+> &
+  Partial<Pick<AdminUserFull, "email_suppression">>;
 
 import { AccountBadges, EmailVerifiedIcon } from "@/components/admin/AccountBadges";
 import { AccountSection } from "@/components/admin/AccountSection";

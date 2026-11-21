@@ -98,6 +98,17 @@ class AdminUserSlimResponse(UserSlimResponse):
         return self.terms_version != TERMS_VERSION
 
 
+class EmailSuppressionResponse(BaseModel):
+    """SES reported the address as a permanent bounce or a spam complaint. A bounce stops
+    every email to it; a complaint stops only invites."""
+
+    reason: Literal["bounce", "complaint"]
+    detail: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
 class AdminUserListResponse(AdminUserSlimResponse):
     """The admin users table's row: account fields plus what its affiliation,
     year level and tournament filter read."""
@@ -110,6 +121,7 @@ class AdminUserListResponse(AdminUserSlimResponse):
     tournament_ids: list[int] = Field(default=[], validation_alias="memberships")
     # Set by the route; the same test as the dashboard's incomplete-profile banner.
     is_profile_complete: bool = False
+    email_suppression: EmailSuppressionResponse | None = None
 
     @field_validator("tournament_ids", mode="before")
     @classmethod
@@ -237,6 +249,8 @@ class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
     def _tournament_history(cls, v: Any) -> Any:
         """Upcoming tournaments too: admins see every tournament anyway."""
         return [m for m in v if _joined(m)]
+
+    email_suppression: EmailSuppressionResponse | None = None
 
 
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):

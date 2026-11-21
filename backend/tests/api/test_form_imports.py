@@ -14,6 +14,7 @@ from app.core.tournament.permissions import MANAGE_FORMS
 from app.main import app
 from app.models.models import (
     AuditLogEntry,
+    EmailSuppression,
     Form,
     FormField,
     FormResponse,
@@ -535,6 +536,27 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
     assert [p["message"] for p in twice["problems"] if p["skipped"]] == [
         "2 guests without an email have this name"
     ]
+
+
+def test_import_skips_addresses_that_complained(
+    client, db, td_user, td_tournament, mock_send_email
+):
+    db.add(EmailSuppression(email="ann@example.com", reason="complaint"))
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+
+    client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": "false", "send_emails": "true"},
+        files={
+            "file": ("people.csv", (HEADER + ",ann@example.com,Ann Lee,M,,\n").encode(), "text/csv")
+        },
+    )
+
+    mock_send_email.assert_not_called()
+    entry = db.query(AuditLogEntry).filter_by(action="import_email_sent").one()
+    assert entry.extra_data["status"] == "failed"
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
