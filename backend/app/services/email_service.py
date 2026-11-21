@@ -1,16 +1,17 @@
 import asyncio
 import logging
-import random
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import lru_cache
 from html import escape
 from typing import Concatenate, Literal
 from urllib.parse import urlencode
 
-import resend
+import boto3
+from botocore.client import BaseClient
+from botocore.config import Config
 from fastapi import BackgroundTasks
-from resend.exceptions import RateLimitError
 
 from app.core.config import get_settings
 
@@ -182,30 +183,47 @@ def _cta_url(path: str, token: str | None = None) -> str:
 # Sending
 # ---------------------------------------------------------------------------
 
-# Resend's limit is per second and shared by the whole team, so concurrent workers can briefly
-# exceed it. Bulk sends go through its batch endpoint to stay under it.
-_RATE_LIMIT_ATTEMPTS = 4
-# The most emails Resend takes in one batch request.
-_BATCH_SIZE = 100
-_FROM = "NEXUS <verify@nexus.socalscioly.org>"
-
-_PERMISSIVE: resend.Batch.SendOptions = {"batch_validation": "permissive"}
-
 # to, subject, text, html
 type _Message = tuple[str, str, str, str]
 
 
-def _retry_delay(error: RateLimitError, attempt: int) -> float:
-    """Seconds before the next attempt: Resend's retry-after when it sends one,
-    else exponential backoff. Jittered so a rejected batch doesn't retry in lockstep."""
-    retry_after = next(
-        (value for key, value in error.headers.items() if key.lower() == "retry-after"), None
+@lru_cache
+def _get_ses_client(
+    access_key_id: str, secret_access_key: str, region: str, max_attempts: int
+) -> BaseClient:
+    # A dedicated Session because the default one isn't thread-safe; the client is,
+    # and it's shared across asyncio.to_thread workers.
+    session = boto3.session.Session(
+        aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        region_name=region,
     )
-    try:
-        base = float(retry_after) if retry_after is not None else 2 ** (attempt - 1)
-    except ValueError:
-        base = 2 ** (attempt - 1)
-    return min(base, 10) + random.uniform(0, 1)
+    return session.client(
+        "sesv2",
+        # boto3's default "legacy" mode doesn't retry SES v2's TooManyRequestsException.
+        config=Config(retries={"mode": "standard", "total_max_attempts": max_attempts}),
+    )
+
+
+class _SendRateLimiter:
+    """Spaces sends `interval` seconds apart to stay under SES's per-second quota.
+
+    Pacing is per process: with N uvicorn workers or replicas, set SES_MAX_SEND_RATE to quota / N.
+    """
+
+    def __init__(self) -> None:
+        self._next_slot = 0.0
+
+    async def wait(self, interval: float) -> None:
+        # No lock needed: nothing is awaited between reading and advancing _next_slot.
+        now = time.monotonic()
+        slot = max(now, self._next_slot)
+        self._next_slot = slot + interval
+        if slot > now:
+            await asyncio.sleep(slot - now)
+
+
+_rate_limiter = _SendRateLimiter()
 
 
 def _log_email(reason: str, to: str, subject: str, text: str) -> None:
@@ -221,7 +239,7 @@ def _log_email(reason: str, to: str, subject: str, text: str) -> None:
 
 def _logged_instead(to: str, subject: str, text: str) -> bool:
     """Logs the email instead of sending it, and returns True, for @nexus.dev outside production
-    or when there's no API key (never the case in production, which Settings refuses to start)."""
+    or when SES isn't configured (never the case in production, which Settings refuses to start)."""
     settings = get_settings()
 
     # Seeded and scripted accounts use @nexus.dev, a real domain someone else owns.
@@ -229,70 +247,55 @@ def _logged_instead(to: str, subject: str, text: str) -> bool:
         _log_email("@nexus.dev outside production", to, subject, text)
         return True
 
-    if not settings.resend_api_key:
+    if not (settings.aws_access_key_id and settings.aws_secret_access_key):
         if settings.app_env == "development":
-            _log_email("RESEND_API_KEY not set", to, subject, text)
+            _log_email("SES not configured", to, subject, text)
         else:
             # Preview logs are shared, so the body (with its tokens) stays out of them.
-            logger.warning("RESEND_API_KEY not set, skipping email to %s: %s", to, subject)
+            logger.warning("SES not configured, skipping email to %s: %s", to, subject)
         return True
     return False
 
 
-def _params(to: str, subject: str, text: str, html: str) -> resend.Emails.SendParams:
-    return {"from": _FROM, "to": to, "subject": subject, "text": text, "html": html}
-
-
-async def _retrying_rate_limits[T](call: Callable[[], Awaitable[T]]) -> T:
-    attempt = 1
-    while True:
-        try:
-            return await call()
-        except RateLimitError as e:
-            # Quota errors share the 429 status but won't clear within seconds.
-            if e.error_type != "rate_limit_exceeded" or attempt == _RATE_LIMIT_ATTEMPTS:
-                raise
-            await asyncio.sleep(_retry_delay(e, attempt))
-            attempt += 1
-
-
 async def _send(to: str, subject: str, text: str, html: str) -> None:
-    """Sends through Resend, retrying rate-limited attempts, unless `_logged_instead`."""
+    """Sends through SES, which retries throttled attempts, unless `_logged_instead`."""
     if _logged_instead(to, subject, text):
         return
-    resend.api_key = get_settings().resend_api_key
-    params = _params(to, subject, text, html)
-    await _retrying_rate_limits(partial(resend.Emails.send_async, params))
+    settings = get_settings()
+    client = _get_ses_client(
+        settings.aws_access_key_id,
+        settings.aws_secret_access_key,
+        settings.aws_region,
+        settings.ses_max_attempts,
+    )
+    await _rate_limiter.wait(1 / settings.ses_max_send_rate)
+    await asyncio.to_thread(
+        client.send_email,
+        FromEmailAddress=settings.email_from_address,
+        Destination={"ToAddresses": [to]},
+        Content={
+            "Simple": {
+                "Subject": {"Data": subject, "Charset": "UTF-8"},
+                "Body": {
+                    "Text": {"Data": text, "Charset": "UTF-8"},
+                    "Html": {"Data": html, "Charset": "UTF-8"},
+                },
+            },
+        },
+    )
 
 
 async def _send_batch(messages: list[_Message]) -> list[bool]:
-    """Sends each message as `_send` would, through Resend's batch endpoint, so a large send
-    stays under its rate limit. Returns whether each one went out, and logs each failure."""
-    sent = [True] * len(messages)
-    queued = [
-        i
-        for i, (to, subject, text, _) in enumerate(messages)
-        if not _logged_instead(to, subject, text)
-    ]
-    if queued:
-        resend.api_key = get_settings().resend_api_key
-    for start in range(0, len(queued), _BATCH_SIZE):
-        chunk = queued[start : start + _BATCH_SIZE]
-        params = [_params(*messages[i]) for i in chunk]
+    """Sends each message through `_send`, one at a time under the rate limit, since SES has no
+    batch endpoint for distinct messages. Returns whether each one went out, and logs each failure."""
+    sent = []
+    for message in messages:
         try:
-            # Permissive: Resend sends the valid emails and reports the rest by index.
-            response = await _retrying_rate_limits(
-                partial(resend.Batch.send_async, params, _PERMISSIVE)
-            )
+            await _send(*message)
+            sent.append(True)
         except Exception:
-            logger.exception("Batch email failed for %d recipients", len(chunk))
-            for i in chunk:
-                sent[i] = False
-            continue
-        for error in response.get("errors", []):
-            i = chunk[error["index"]]
-            sent[i] = False
-            logger.error("Email rejected: %s to %s", error["message"], messages[i][0])
+            logger.exception("Email failed to %s", message[0])
+            sent.append(False)
     return sent
 
 

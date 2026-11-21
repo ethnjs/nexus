@@ -13,7 +13,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 - `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The one exception is Discord's interactions endpoint, which Discord calls directly and which checks Discord's signature instead.
 - `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
-- `app/services/`: email (Resend), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. Every email goes through `email_service._send()`, or `_send_batch()` for bulk sends such as import invitations, which Resend takes 100 per request to stay under its rate limit. The tests' autouse `mock_send_email` patches both; keep new senders going through them.
+- `app/services/`: email (Amazon SES), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. Every email goes through `email_service._send()`, or `_send_batch()` for bulk sends such as import invitations, which reports each message's result. The tests' autouse `mock_send_email` patches both; keep new senders going through them.
 - `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `backend/docs/`).
 - `scripts/render_emails.py`: renders every email to `tmp_emails/` for previewing without sending; see `docs/email-previews.md`. Add new senders to it.
 
