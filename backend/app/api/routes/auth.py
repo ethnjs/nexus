@@ -190,10 +190,12 @@ def verify_code(
     """
     Finishes a sign-in or sign-up with the emailed code. A sign-up creates the account here, or
     takes over an existing account that has no password yet, such as one a tournament imported.
-    Sets an httpOnly session cookie on success and marks the email verified. Five wrong guesses
-    at one code end the challenge.
+    Sets an httpOnly session cookie on success and marks the email verified, unless the code
+    came from an admin. Five wrong guesses at one code end the challenge.
     """
-    row = verify_challenge(db, body.challenge_token, body.code, purposes=("sign_in", "sign_up"))
+    row, via_admin_code = verify_challenge(
+        db, body.challenge_token, body.code, purposes=("sign_in", "sign_up")
+    )
 
     if row.purpose == "sign_up":
         claimable = find_claimable_user(db, row.email)
@@ -215,7 +217,8 @@ def verify_code(
         if found is None:
             raise HTTPException(400, "This code has expired. Start again to get a new one.")
         user = found
-    user.email_verified = True
+    if not via_admin_code:
+        user.email_verified = True
 
     raw_token = create_session(
         db,
