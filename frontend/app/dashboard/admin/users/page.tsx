@@ -74,7 +74,7 @@ import {
   sortRulesToStored,
 } from "@/lib/sorting";
 import { stickyHeader } from "@/lib/stickyHeader";
-import { formatDuration } from "@/lib/timeFormat";
+import { formatDate, formatDuration } from "@/lib/timeFormat";
 import { formatDates } from "@/lib/tournamentDisplay";
 import { useActionToast } from "@/lib/useActionToast";
 import { useAuth } from "@/lib/useAuth";
@@ -230,7 +230,12 @@ function UserRow({
       </span>
 
       <span style={{ display: "flex", justifyContent: "center" }}>
-        <Badge variant={STATUS_VARIANT[user.status]}>{user.status}</Badge>
+        <Badge
+          variant={STATUS_VARIANT[user.status]}
+          title={user.age_locked_at ? `Locked ${formatDate(user.age_locked_at)}` : undefined}
+        >
+          {user.age_locked_at ? "under 13" : user.status}
+        </Badge>
       </span>
 
       <HoverCard
