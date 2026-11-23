@@ -3,7 +3,8 @@
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { TermsGate } from "@/components/auth/TermsGate";
-import { ApiError, authApi, type UserMeSlim, usersApi } from "@/lib/api";
+import { ApiError, apiErrorCode, authApi, type UserMeSlim, usersApi } from "@/lib/api";
+import { leaveForAgeRestriction } from "@/lib/auth";
 
 // -------------------------------------------------------------------------
 // Context
@@ -62,6 +63,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(setUser)
       .catch((err: unknown) => {
         setUser(null);
+        if (apiErrorCode(err) === "under_minimum_age") {
+          leaveForAgeRestriction(true);
+          return;
+        }
         const onProtectedPage = PROTECTED_PREFIXES.some((p) =>
           window.location.pathname.startsWith(p),
         );

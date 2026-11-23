@@ -1042,6 +1042,18 @@ class TestGetMe:
         db.commit()
         assert client.get("/users/me/").json()["needs_terms_acceptance"] is False
 
+    def test_stored_birth_date_under_13_locks_account(self, client, db, td_user):
+        td_user.date_of_birth = _born_years_ago(12)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        res = client.get("/users/me/")
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "under_minimum_age"
+        db.refresh(td_user)
+        assert td_user.status == "locked"
+        assert td_user.age_locked_at is not None
+        assert client.get("/users/me/").status_code == 401
+
 
 # ---------------------------------------------------------------------------
 # POST /users/me/accept-terms/

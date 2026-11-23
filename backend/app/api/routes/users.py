@@ -376,12 +376,22 @@ def admin_create_sign_in_code(
 # GET /users/me/ — current user's own profile. ?full=true for full response
 # with experience lists eagerly loaded.
 # ---------------------------------------------------------------------------
-@router.get("/users/me/", response_model=None)
+@router.get(
+    "/users/me/",
+    response_model=None,
+    responses={
+        403: {"description": "date_of_birth under 13: the account was locked (detail.code)"}
+    },
+)
 def get_me(
     full: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """A user whose date_of_birth is under 13 is locked and signed out with a 403
+    (detail.code "under_minimum_age"), as when PATCH /users/me/ changes it to one."""
+    if current_user.date_of_birth is not None and is_under_minimum_age(current_user.date_of_birth):
+        return _lock_under_minimum_age(db, current_user, current_user.date_of_birth)
     if full:
         user = (
             db.query(User)
