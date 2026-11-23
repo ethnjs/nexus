@@ -99,6 +99,15 @@ class TestLogin:
     def test_login_inactive_user(self, client, inactive_user):
         assert login(client, "inactive@test.com", "pass").status_code == 401
 
+    def test_login_age_locked_user(self, client, db, td_user):
+        td_user.status = "locked"
+        td_user.age_locked_at = datetime.now(UTC)
+        db.commit()
+        assert login(client, "td@test.com", "wrongpass").status_code == 401
+        res = login(client, "td@test.com", "tdpass")
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "under_minimum_age"
+
     def test_login_no_password_set(self, client, volunteer_no_password):
         assert login(client, "vol@test.com", "anything").status_code == 401
 

@@ -20,6 +20,7 @@ from app.core.auth import (
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
 from app.core.legal import (
+    AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
     needs_parent_consent,
     needs_terms_acceptance,
@@ -521,10 +522,7 @@ def _lock_under_minimum_age(db: Session, user: User, birth_date: date) -> JSONRe
     revoke_all_sessions(db, user.id)
     mark_user_everywhere(db, user.id)
     db.commit()
-    return _under_minimum_age_response(
-        "Your account has been locked. If you entered your date of birth by mistake, email "
-        "support@nexus.socalscioly.org within 14 days."
-    )
+    return _under_minimum_age_response(AGE_LOCKED_MESSAGE)
 
 
 def _under_minimum_age_response(message: str) -> JSONResponse:

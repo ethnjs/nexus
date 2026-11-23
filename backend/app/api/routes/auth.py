@@ -40,7 +40,7 @@ from app.core.email_codes import (
     start_challenge,
     verify_challenge,
 )
-from app.core.legal import record_terms_acceptance
+from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.users import (
     check_if_email_exists,
     claim_user,
@@ -107,7 +107,11 @@ def _challenge_response(raw_token: str, row: EmailCode) -> CodeChallengeResponse
 # ---------------------------------------------------------------------------
 
 
-@router.post("/auth/login/", response_model=LoginResponse)
+@router.post(
+    "/auth/login/",
+    response_model=LoginResponse,
+    responses={403: {"description": "Correct password, but the account is locked as under 13"}},
+)
 def login(
     body: LoginRequest,
     request: Request,
@@ -121,15 +125,14 @@ def login(
 
     While codes are switched off for an email outage, code_required is false and this sets the
     session cookie and returns the user directly.
+
+    An account locked for an under-13 date of birth gets a 403 (detail.code
+    "under_minimum_age") once the password is correct.
     """
-    user = (
-        db.query(User)
-        .filter(
-            User.email == body.email.lower(),
-            User.status == "active",
-        )
-        .first()
-    )
+    user = db.query(User).filter(User.email == body.email.lower()).first()
+    age_locked = user is not None and user.status == "locked" and user.age_locked_at is not None
+    if user is not None and user.status != "active" and not age_locked:
+        user = None
 
     # Same error and the same hashing work whether the email or the password is
     # wrong, so neither the response nor its timing reveals which accounts exist.
@@ -145,6 +148,11 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
+        )
+    if age_locked:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            {"code": "under_minimum_age", "message": AGE_LOCKED_MESSAGE},
         )
     if upgraded_hash:
         user.hashed_password = upgraded_hash

@@ -22,11 +22,11 @@ function AccountUnavailableContent() {
       subtitle={
         locked ? (
           <>
-            If you entered your date of birth by mistake, email{" "}
+            If this was a mistake, email{" "}
             <a href="mailto:support@nexus.socalscioly.org" className="link-subtle">
               support@nexus.socalscioly.org
-            </a>{" "}
-            within 14 days.
+            </a>
+            .
           </>
         ) : (
           "We can't create an account for you."

@@ -12,6 +12,10 @@ TERMS_VERSION = "2026-11-21"
 MINIMUM_AGE = 13
 AGE_OF_MAJORITY = 18
 
+AGE_LOCKED_MESSAGE = (
+    "Your account is locked. If this was a mistake, email support@nexus.socalscioly.org."
+)
+
 
 def record_terms_acceptance(user: User) -> None:
     """Marks the current terms as accepted. Does not commit."""
