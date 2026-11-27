@@ -403,7 +403,7 @@ def get_custom_form_answers_bulk(
         .filter(
             FormResponse.membership_id.in_(membership_ids),
             Form.tournament_id == tournament_id,
-            Form.status == "published",
+            Form.answers_show_on_members(),
         )
         .order_by(FormAnswer.answered_at)
         .all()
