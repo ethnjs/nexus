@@ -22,6 +22,7 @@ export const ALL_AUDIT_ACTIONS = [
   "discord_server_linked",
   "discord_server_unlinked",
   "discord_settings_updated",
+  "form_imported",
   "data_exported",
 ] as const;
 
@@ -43,6 +44,7 @@ export const ACTION_LABELS: Record<string, string> = {
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
+  form_imported: "Form imported",
   data_exported: "Data exported",
 };
 
@@ -529,6 +531,18 @@ const DESCRIBERS: Record<
         (c) =>
           `${DISCORD_SETTING_LABELS[c.field] ?? c.field}: ${discordSettingValue(c.old)} → ${discordSettingValue(c.new)}`,
       ),
+    };
+  },
+
+  form_imported: (e) => {
+    const invited = (e.invited_user_ids as number[]).length;
+    const emailed = (e.emailed as string[]).length;
+    const details = [
+      invited > 0 ? `${invited} invited` : null,
+      emailed > 0 ? `${emailed} emailed` : null,
+    ].filter(Boolean);
+    return {
+      summary: `Imported ${e.imported as number} of ${e.rows as number} rows into ${e.form_name as string}${details.length ? ` (${details.join(", ")})` : ""}`,
     };
   },
 
