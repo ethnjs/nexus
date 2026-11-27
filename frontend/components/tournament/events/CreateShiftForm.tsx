@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { TrackDayPicker, trackDays } from "@/components/tournament/TrackDayPicker";
-import { soleTrackId, TrackPicker } from "@/components/tournament/TrackPicker";
+import { TrackPicker } from "@/components/tournament/TrackPicker";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { TimeRangePicker } from "@/components/ui/TimeRangePicker";
@@ -13,7 +13,7 @@ import {
   tournamentShiftsApi,
 } from "@/lib/api";
 import { fromDayAndTime, zoneHint } from "@/lib/timeFormat";
-import { useTournament } from "@/lib/useTournament";
+import { soleTrackOf, useTournament } from "@/lib/useTournament";
 
 interface CreateShiftFormProps {
   tournamentId: number;
@@ -36,7 +36,7 @@ export function CreateShiftForm({
   onCancel,
 }: CreateShiftFormProps) {
   const { timeZone } = useTournament();
-  const [trackId, setTrackId] = useState<number | null>(soleTrackId(tracks));
+  const [trackId, setTrackId] = useState<number | null>(soleTrackOf(tracks)?.id ?? null);
   const [label, setLabel] = useState("");
   const [startTime, setStartTime] = useState("");
   const [endTime, setEndTime] = useState("");
