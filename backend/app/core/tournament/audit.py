@@ -34,6 +34,7 @@ FORM_RESPONSE_DELETED = "form_response_deleted"
 DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
 DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
+FORM_IMPORTED = "form_imported"
 DATA_EXPORTED = "data_exported"
 
 ALL_ACTIONS: list[str] = [
@@ -55,6 +56,7 @@ ALL_ACTIONS: list[str] = [
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
+    FORM_IMPORTED,
     DATA_EXPORTED,
 ]
 
