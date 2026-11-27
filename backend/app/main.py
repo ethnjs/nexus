@@ -11,6 +11,7 @@ from uvicorn.logging import DefaultFormatter
 from app.api.routes import (
     auth,
     events,
+    form_imports,
     forms,
     join,
     oauth,
@@ -222,6 +223,7 @@ app.include_router(chapter_admin.router, prefix="", dependencies=[api_key_depend
 app.include_router(chapter_memberships.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(chapter_join_codes.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(forms.router, prefix="", dependencies=[api_key_dependency])
+app.include_router(form_imports.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_guilds.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_interactions.router, prefix="")
 
