@@ -15,15 +15,9 @@ import { Switch } from "@/components/ui/Switch";
 import type { FormQuestionType } from "@/lib/api";
 import { backwardBranchTargetIds, branchTargetsFor } from "@/lib/forms/branching";
 import { useFieldExtension, useFormBuilderAddon, useOptionLabel } from "@/lib/forms/builderAddon";
-import { cleanOption, type EditableField } from "@/lib/forms/editableField";
+import { type EditableField, switchQuestionType } from "@/lib/forms/editableField";
 import { effectiveFieldKey, isFieldKeyError } from "@/lib/forms/fieldKeys";
-import {
-  GRID_TYPES,
-  OPTION_BEARING_TYPES,
-  OTHER_TYPES,
-  QUESTION_TYPE_OPTIONS,
-  sanitizeConfigForType,
-} from "@/lib/forms/fieldTypes";
+import { QUESTION_TYPE_OPTIONS } from "@/lib/forms/fieldTypes";
 import { useCardHeight } from "@/lib/forms/useCardHeight";
 import { issuesFor } from "@/lib/forms/useFormValidation";
 
@@ -333,24 +327,7 @@ export function FieldCard({
   // an add-on can seed its own shape (an empty id array to fill in via a
   // picker), everything else gets the plain freeform one.
   function handleQuestionTypeChange(questionType: FormQuestionType) {
-    const config = sanitizeConfigForType(field.config, questionType);
-    // Per-option keys too — sanitizeConfigForType only knows config-level
-    // ones, and a radio's branch keys on a checkbox option 422 the save.
-    if (config.options)
-      config.options = config.options
-        .filter((option) => !option.is_other || OTHER_TYPES.includes(questionType))
-        .map((option) => cleanOption(option, questionType));
-    const needsStarterOption =
-      OPTION_BEARING_TYPES.includes(questionType) && !config.options?.length;
-    const starterOption = (extension.newOption ?? newOption)();
-    if (GRID_TYPES.includes(questionType)) {
-      if (!config.rows?.length) config.rows = [newOption()];
-      if (!config.columns?.length) config.columns = [newOption()];
-    }
-    onFieldChange({
-      question_type: questionType,
-      config: needsStarterOption ? { ...config, options: [starterOption] } : config,
-    });
+    onFieldChange(switchQuestionType(field, questionType, extension.newOption ?? newOption));
   }
 
   return (

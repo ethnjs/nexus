@@ -1,4 +1,4 @@
-import type { EditableOption } from "@/components/forms/builder/OptionsEditor";
+import { type EditableOption, newOption } from "@/components/forms/builder/OptionsEditor";
 import type {
   FormField,
   FormFieldConfig,
@@ -12,6 +12,7 @@ import {
   GRID_TYPES,
   OPTION_BEARING_TYPES,
   OTHER_TYPES,
+  sanitizeConfigForType,
 } from "@/lib/forms/fieldTypes";
 
 // A field being edited in the builder — same shape as FormField, but `id`
@@ -32,6 +33,8 @@ export type EditableField = Omit<FormField, "id"> & {
   showDescription: boolean;
   branchingEnabled: boolean;
   customValuesEnabled: boolean;
+  /** Draft-only: config a type switch dropped, kept so switching back restores it. Never saved. */
+  stashedConfig?: FormFieldConfig;
 };
 
 type StagedOption = FormFieldOption & { clientKey?: string };
@@ -83,6 +86,51 @@ function cleanGridChoice(choice: StagedOption): FormFieldOption {
     label: choice.label,
     ...(choice.is_archived !== undefined ? { is_archived: choice.is_archived } : {}),
   };
+}
+
+/** What a field becomes when its type changes. Nothing the TD wrote is lost: config the new
+ *  type can't hold waits in `stashedConfig` for a switch back, and choices carry across where
+ *  the types share them (options and a grid's columns, the first option and a confirmation). */
+export function switchQuestionType(
+  field: EditableField,
+  to: FormQuestionType,
+  starterOption: () => EditableOption,
+): Partial<EditableField> {
+  const from = field.question_type;
+  const held: FormFieldConfig = { ...field.stashedConfig, ...field.config };
+  const config = sanitizeConfigForType(held, to);
+  const choices = ((field.config?.options ?? []) as EditableOption[]).filter(
+    (o) => !o.is_archived && !o.is_other,
+  );
+  const columns = ((field.config?.columns ?? []) as EditableOption[]).filter((o) => !o.is_archived);
+  const asText = (o: EditableOption): EditableOption => ({
+    ...o,
+    value: typeof o.value === "string" ? o.value : o.label,
+  });
+
+  if (GRID_TYPES.includes(to) && OPTION_BEARING_TYPES.includes(from) && choices.length)
+    config.columns = choices.map(asText);
+  if (OPTION_BEARING_TYPES.includes(to) && GRID_TYPES.includes(from) && columns.length)
+    config.options = columns.map(asText);
+  if (to === "acknowledgment" && !config.confirm_label && choices.length)
+    config.confirm_label = choices[0].label;
+  if (OPTION_BEARING_TYPES.includes(to) && from === "acknowledgment" && field.config?.confirm_label)
+    config.options ??= [
+      { ...starterOption(), label: field.config.confirm_label, value: field.config.confirm_label },
+    ];
+
+  // Per-option keys too: a radio's branch keys on a checkbox option 422 the save.
+  if (config.options)
+    config.options = config.options
+      .filter((option) => !option.is_other || OTHER_TYPES.includes(to))
+      .map((option) => cleanOption(option, to));
+  if (OPTION_BEARING_TYPES.includes(to) && !config.options?.length)
+    config.options = [starterOption()];
+  if (GRID_TYPES.includes(to)) {
+    if (!config.rows?.length) config.rows = [newOption()];
+    if (!config.columns?.length) config.columns = [newOption()];
+  }
+  return { question_type: to, config, stashedConfig: held };
 }
 
 export function newField(order: number): EditableField {
