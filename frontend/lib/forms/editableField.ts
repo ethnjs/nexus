@@ -163,5 +163,9 @@ export function toFieldInput(field: EditableField): FormFieldInput {
     description: field.showDescription ? field.description : null,
     question_type: field.question_type,
     config,
+    // A shape picked before any column is set saves as no mapping.
+    ...(field.import_mapping !== undefined
+      ? { import_mapping: field.import_mapping?.columns.length ? field.import_mapping : null }
+      : {}),
   };
 }

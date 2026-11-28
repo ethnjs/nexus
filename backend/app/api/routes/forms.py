@@ -59,7 +59,13 @@ from app.core.tournament.onboarding import (
     next_required_onboarding_form_id,
     recompute_onboarding,
 )
-from app.core.tournament.permissions import MANAGE_FORMS, get_user_permissions, require_permission
+from app.core.tournament.permissions import (
+    MANAGE_FORMS,
+    MANAGE_MEMBERS,
+    get_user_permissions,
+    has_permission,
+    require_permission,
+)
 from app.db.session import get_db
 from app.models.models import (
     ChapterMembership,
@@ -705,10 +711,17 @@ def bulk_update_fields(
     payload: BulkFieldsUpdate,
     db: Session = Depends(get_db),
     form: Form = Depends(require_form_manage_access),
+    current_user: User = Depends(get_current_user),
 ):
     require_form_not_archived(form)
     require_form_editable(form)
     if form.kind == "import":
+        # Mappings are only readable with manage_members, and a save without them clears them.
+        assert form.tournament_id is not None
+        if not has_permission(current_user, form.tournament_id, MANAGE_MEMBERS, db):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+            )
         _reject_required_and_branching(payload)
     elif any(entry.import_mapping is not None for entry in payload.fields):
         raise HTTPException(

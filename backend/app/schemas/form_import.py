@@ -73,6 +73,9 @@ class ImportSource(BaseModel):
     # Set when the questions came from a Google Form, whose option labels are then locked.
     google_form_id: str | None = None
     identity: ImportIdentity
+    # The source's column headers as last read, for the builder's column pickers. Rows are
+    # never stored; every read of the source refreshes these.
+    headers: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _kind_fields(self) -> Self:

@@ -33,6 +33,11 @@ export interface FieldExtension {
   allowedQuestionTypes?: FormQuestionType[];
   requiredLocked?: boolean;
   /** Defaults to true. */
+  allowsBranching?: boolean;
+  /** Set when option (and grid row/column) labels can't change: the reason. No new
+   *  options can be added either. */
+  labelsLockedReason?: string;
+  /** Defaults to true. */
   allowsCustomValues?: boolean;
   hideAllowDuplicates?: boolean;
   /** Whether the TD may add an Other choice. Defaults to true. */
@@ -70,6 +75,13 @@ export interface AddonToolbarProps {
   demand: boolean;
 }
 
+export interface AddonFieldFooterProps {
+  field: EditableField;
+  onFieldChange: (updates: Partial<EditableField>) => void;
+  /** The card is open for editing; otherwise it's the collapsed preview. */
+  expanded: boolean;
+}
+
 export interface FormBuilderAddon {
   /** Wraps the builder and loads whatever the add-on's hooks and components read. */
   Provider: ComponentType<{ form: Form; children: ReactNode }>;
@@ -82,6 +94,8 @@ export interface FormBuilderAddon {
   useSharedFieldKeys: () => FieldKeyUsage[];
   /** The add-on's toolbar button and popover. */
   Toolbar: ComponentType<AddonToolbarProps> | null;
+  /** Rendered at the foot of every question card. */
+  FieldFooter?: ComponentType<AddonFieldFooterProps>;
   /** Validation the core runs alongside its own. */
   issuesFor: (field: ExtendableField, fields: ExtendableField[]) => string[];
   /** Messages shown in the add-on's popover instead of on the field card. */

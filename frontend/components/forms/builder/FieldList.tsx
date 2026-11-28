@@ -486,8 +486,12 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
       const next = updated
         .filter((f) => !f.is_archived)
         .sort((a, b) => a.order - b.order)
-        .map((f) => ({
+        .map((f, i) => ({
           ...withOptionClientKeys(f),
+          // The response never carries import mappings; the server kept the ones sent, in order.
+          ...(fields[i]?.import_mapping !== undefined
+            ? { import_mapping: fields[i].import_mapping }
+            : {}),
           clientKey: String(f.id),
           showDescription: !!f.description,
           branchingEnabled: deriveBranchingEnabled(f),
