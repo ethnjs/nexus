@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.form import snapshot_answer_value
-from app.core.form.import_mapping import RowPerson, parse_answer, parse_person
+from app.core.form.import_mapping import RowPerson, normalize, parse_answer, parse_person
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
 from app.models.models import (
@@ -18,6 +18,7 @@ from app.models.models import (
     FormField,
     FormResponse,
     TournamentMembership,
+    University,
     User,
     utcnow,
 )
@@ -72,8 +73,21 @@ def _missing_columns(source: ImportSource, fields: list[FormField], headers: set
     return problems
 
 
+def _universities(db: Session) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for university in db.query(University).all():
+        found[normalize(university.name)] = university.id
+        if university.abbreviation:
+            found.setdefault(normalize(university.abbreviation), university.id)
+    return found
+
+
 def _parse_rows(
-    table: SourceTable, source: ImportSource, fields: list[FormField], timezone: str
+    table: SourceTable,
+    source: ImportSource,
+    fields: list[FormField],
+    timezone: str,
+    universities: dict[str, int],
 ) -> tuple[list[_Row], list[ImportProblem]]:
     mappings = {f.id: ImportMapping.model_validate(f.import_mapping) for f in fields}
     rows: list[_Row] = []
@@ -81,7 +95,7 @@ def _parse_rows(
     for index, cells in enumerate(table.rows):
         number = index + 2
         by_header: dict[str, Cell] = dict(zip(table.headers, cells, strict=True))
-        person = parse_person(source.identity, by_header, timezone)
+        person = parse_person(source.identity, by_header, timezone, universities)
         if person.email is None:
             # The email problem comes first; nothing else matters for a row that won't import.
             problems.append(ImportProblem(row=number, message=person.problems[0], skipped=True))
@@ -152,7 +166,7 @@ def run_import(
         if f.import_mapping is not None
         and all(c["header"] in table.headers for c in f.import_mapping["columns"])
     ]
-    parsed, row_problems = _parse_rows(table, source, present, timezone)
+    parsed, row_problems = _parse_rows(table, source, present, timezone, _universities(db))
     rows, duplicate_problems = _latest_per_email(parsed)
     problems += row_problems + duplicate_problems
 
@@ -202,6 +216,7 @@ def run_import(
                 last_name=person.last_name,
                 phone=person.phone,
                 status="invited",
+                **person.profile,
             )
             db.add(user)
             db.flush()

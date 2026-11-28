@@ -214,3 +214,75 @@ def test_parse_person():
 
     bad = parse_person(ImportIdentity(email="Email"), {"Email": Cell("not-an-email")}, "UTC")
     assert bad.email is None and len(bad.problems) == 1
+
+
+@pytest.mark.parametrize(
+    ("affiliation", "status", "profile"),
+    [
+        # A student at a listed university.
+        (
+            "UCLA",
+            "2nd year",
+            {"university_id": 7, "student_status": "Undergraduate", "year_level": 2},
+        ),
+        (
+            "University of California, Los Angeles",
+            "PhD student",
+            {"university_id": 7, "student_status": "Graduate"},
+        ),
+        # A non-student's affiliation is their employer, even when it's a university.
+        ("UCLA", "Alumni", {"employer": "UCLA", "student_status": "Non-Student"}),
+        # No status column: a listed university is enough, anything else is an employer.
+        ("ucla", None, {"university_id": 7}),
+        ("Northrop Grumman", None, {"employer": "Northrop Grumman"}),
+    ],
+)
+def test_parse_person_affiliation(affiliation, status, profile):
+    identity = ImportIdentity(
+        email="Email", affiliation="Org", student_status="Status" if status else None
+    )
+    row = {"Email": Cell("a@x.com"), "Org": Cell(affiliation)}
+    if status:
+        row["Status"] = Cell(status)
+    universities = {"ucla": 7, "university of california, los angeles": 7}
+    person = parse_person(identity, row, "UTC", universities)
+    assert person.profile == profile
+    assert person.problems == []
+
+
+def test_parse_person_profile():
+    identity = ImportIdentity(
+        email="Email",
+        pronouns="Pronouns",
+        affiliation="Org",
+        student_status="Status",
+        major="Major",
+        graduation_year="Grad",
+        shirt_size="Shirt",
+        dietary_restriction="Diet",
+    )
+    row = {
+        "Email": Cell("a@x.com"),
+        "Pronouns": Cell("she/her"),
+        "Org": Cell("Nowhere College"),
+        "Status": Cell("Freshman"),
+        "Major": Cell("Biology"),
+        "Grad": Cell("Class of 2029"),
+        "Shirt": Cell("Adult Medium"),
+        "Diet": Cell("Vegetarian"),
+    }
+    person = parse_person(identity, row, "UTC", {})
+    assert person.profile == {
+        "pronouns": "she/her",
+        "major": "Biology",
+        "dietary_restriction": "Vegetarian",
+        "shirt_size": "M",
+        "graduation_year": 2029,
+        "student_status": "Undergraduate",
+        "year_level": 1,
+    }
+    # A student's unlisted school is left out, not taken for an employer.
+    assert person.problems == ["'Nowhere College' isn't on the university list"]
+
+    row.update({"Grad": Cell("soon"), "Shirt": Cell("huge")})
+    assert len(parse_person(identity, row, "UTC", {}).problems) == 3

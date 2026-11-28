@@ -57,15 +57,34 @@ def infer_identity(headers: list[str], email: str | None = None) -> ImportIdenti
         return None
     first = find(lambda h: "first name" in h)
     last = find(lambda h: "last name" in h)
+    graduation = find(lambda h: "graduat" in h and "year" in h)
     return ImportIdentity(
         email=email,
         first_name=first,
         last_name=last,
         full_name=None
         if first or last
-        else find(lambda h: h in ("name", "full name", "your name", "first and last name")),
+        else find(
+            lambda h: (
+                h in ("name", "full name", "your name", "first and last name")
+                or h.startswith(("name (", "full name ("))
+            )
+        ),
         phone=find(lambda h: "phone" in h),
         timestamp=find(lambda h: h == "timestamp"),
+        pronouns=find(lambda h: "pronoun" in h),
+        affiliation=find(
+            lambda h: any(
+                w in h for w in ("affiliation", "university", "employer", "college", "organization")
+            )
+        ),
+        student_status=find(
+            lambda h: any(w in h for w in ("year in school", "student status", "class standing"))
+        ),
+        major=find(lambda h: "major" in h),
+        graduation_year=graduation,
+        shirt_size=find(lambda h: "shirt size" in h or "t-shirt" in h),
+        dietary_restriction=find(lambda h: "dietary" in h or "allerg" in h),
     )
 
 

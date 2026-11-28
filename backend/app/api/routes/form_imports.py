@@ -232,7 +232,8 @@ def create_import_form(
 
     form = FormModel(
         name=name,
-        title=name,
+        title=(google_form.title if google_form else None) or name,
+        description=google_form.description if google_form else None,
         owner_type="tournament",
         tournament_id=tournament_id,
         kind="import",

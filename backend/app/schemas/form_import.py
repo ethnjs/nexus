@@ -48,8 +48,8 @@ class ImportMapping(BaseModel):
 
 
 class ImportIdentity(BaseModel):
-    """Source columns that identify each row's person. Never stored as form answers: email
-    matches an account, and the rest fill in only the invited Users an import creates."""
+    """Source columns about each row's person. Never stored as form answers: email matches an
+    account, and the rest fill in the profile of only the invited Users an import creates."""
 
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=1)
@@ -60,6 +60,16 @@ class ImportIdentity(BaseModel):
     phone: str | None = None
     # Becomes the response's submitted_at, and picks the latest row among duplicate emails.
     timestamp: str | None = None
+    pronouns: str | None = None
+    # A university when it's on the list and the person is a student, else an employer.
+    affiliation: str | None = None
+    # Year in school ("Sophomore", "2nd year", "Graduate student"...); anything else is a
+    # non-student.
+    student_status: str | None = None
+    major: str | None = None
+    graduation_year: str | None = None
+    shirt_size: str | None = None
+    dietary_restriction: str | None = None
 
 
 class ImportSource(BaseModel):

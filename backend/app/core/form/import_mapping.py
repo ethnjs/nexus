@@ -2,6 +2,8 @@
 ImportMapping. Answers come out in the shape a respondent submits (option ids), so an
 import can run them through the same storing and write-through as a submission."""
 
+import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -263,17 +265,124 @@ def parse_timestamp(cell: Cell, timezone: str) -> datetime | None:
 @dataclass
 class RowPerson:
     """Who a row is about. `email` is None when the row has no usable address, and then the row
-    can't import; `problems` lists what else couldn't be read."""
+    can't import; `problems` lists what else couldn't be read. `profile` holds User columns
+    for an account the import creates."""
 
     email: str | None
     first_name: str | None = None
     last_name: str | None = None
     phone: str | None = None
     submitted_at: datetime | None = None
+    profile: dict[str, Any] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
-def parse_person(identity: ImportIdentity, row: dict[str, Cell], timezone: str) -> RowPerson:
+SHIRT_SIZES = {
+    "xs": "XS",
+    "extra small": "XS",
+    "s": "S",
+    "small": "S",
+    "m": "M",
+    "medium": "M",
+    "l": "L",
+    "large": "L",
+    "xl": "XL",
+    "extra large": "XL",
+    "xxl": "XXL",
+    "2xl": "XXL",
+    "xx large": "XXL",
+    "2x large": "XXL",
+}
+_SHIRT_NOISE = re.compile(r"\b(adult|unisex|mens|men's|womens|women's|size)\b|[^a-z0-9' ]")
+
+
+def parse_shirt_size(text: str) -> str | None:
+    """ "Adult Medium", "m" and "Medium (M)" are all M."""
+    words = " ".join(_SHIRT_NOISE.sub(" ", normalize(text)).split())
+    if words in SHIRT_SIZES:
+        return SHIRT_SIZES[words]
+    found = {SHIRT_SIZES[w] for w in words.split() if w in SHIRT_SIZES}
+    return found.pop() if len(found) == 1 else None
+
+
+_YEAR_WORDS = {
+    1: ("freshman", "first year", "1st year", "year 1"),
+    2: ("sophomore", "second year", "2nd year", "year 2"),
+    3: ("junior", "third year", "3rd year", "year 3"),
+    4: ("senior", "fourth year", "4th year", "year 4", "fifth year", "5th year"),
+}
+_GRADUATE_WORDS = ("graduate", "grad student", "master", "phd", "ph.d", "doctoral", "postdoc")
+
+
+def parse_student_status(text: str) -> tuple[str, int | None]:
+    """The User.student_status and year_level a year-in-school answer means. Undergraduate
+    years are checked first, since "undergraduate" contains "graduate"."""
+    words = normalize(text)
+    for level, names in _YEAR_WORDS.items():
+        if any(name in words for name in names):
+            return "Undergraduate", level
+    if "undergrad" in words:
+        return "Undergraduate", None
+    if any(name in words for name in _GRADUATE_WORDS):
+        return "Graduate", None
+    return "Non-Student", None
+
+
+def _profile(
+    identity: ImportIdentity,
+    text: Callable[[str | None], str | None],
+    universities: dict[str, int],
+    problems: list[str],
+) -> dict[str, Any]:
+    profile: dict[str, Any] = {}
+    for key, limit in (("pronouns", 100), ("major", 255), ("dietary_restriction", 255)):
+        value = text(getattr(identity, key))
+        if value:
+            profile[key] = value[:limit]
+
+    if shirt := text(identity.shirt_size):
+        size = parse_shirt_size(shirt)
+        if size:
+            profile["shirt_size"] = size
+        else:
+            problems.append(f"shirt size {shirt!r} isn't one of XS to XXL")
+
+    if year := text(identity.graduation_year):
+        found = re.search(r"\b(19|20)\d{2}\b", year)
+        if found:
+            profile["graduation_year"] = int(found.group())
+        else:
+            problems.append(f"graduation year {year!r} isn't a year")
+
+    status = text(identity.student_status)
+    student_status, year_level = parse_student_status(status) if status else (None, None)
+    if student_status:
+        profile["student_status"] = student_status
+    if year_level:
+        profile["year_level"] = year_level
+
+    if affiliation := text(identity.affiliation):
+        university_id = universities.get(normalize(affiliation))
+        if student_status in ("Undergraduate", "Graduate"):
+            if university_id is not None:
+                profile["university_id"] = university_id
+            else:
+                problems.append(f"{affiliation!r} isn't on the university list")
+        elif university_id is not None and student_status is None:
+            profile["university_id"] = university_id
+        else:
+            profile["employer"] = affiliation[:255]
+    return profile
+
+
+def parse_person(
+    identity: ImportIdentity,
+    row: dict[str, Cell],
+    timezone: str,
+    universities: dict[str, int] | None = None,
+) -> RowPerson:
+    """`universities` maps each university's normalized name and abbreviation to its id."""
+
     def text(header: str | None) -> str | None:
         found = row.get(header) if header else None
         return found.text.strip() or None if found is not None else None
@@ -294,6 +403,7 @@ def parse_person(identity: ImportIdentity, row: dict[str, Cell], timezone: str) 
         first, _, last = full.partition(" ")
         person.first_name, person.last_name = first, last.strip() or None
     person.phone = text(identity.phone)
+    person.profile = _profile(identity, text, universities or {}, person.problems)
 
     if identity.timestamp:
         stamp = row.get(identity.timestamp)

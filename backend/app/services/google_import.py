@@ -144,6 +144,7 @@ class GoogleQuestion:
 class GoogleForm:
     title: str
     questions: list[GoogleQuestion]
+    description: str | None = None
 
 
 _CHOICE_KINDS: dict[str, QuestionKind] = {
@@ -213,7 +214,12 @@ def form_from_api(form: dict[str, Any]) -> GoogleForm:
                     ],
                 )
             )
-    return GoogleForm(title=form.get("info", {}).get("title", ""), questions=questions)
+    info = form.get("info", {})
+    return GoogleForm(
+        title=info.get("title", ""),
+        questions=questions,
+        description=info.get("description") or None,
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -22,8 +22,8 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 
 ## Inference
 
-- Creating an import form proposes its questions (`infer_fields`). With a Google Form, its questions come first, in its order, with their types and full option lists. Then every column the form didn't cover is guessed from its values: `Title [Row]` groups become grids, cells joined with ", " become checkboxes, a few repeated values become a dropdown, and the rest become text.
-- Identity columns (email, name, phone, timestamp) are picked from the headers and never become questions.
+- Creating an import form proposes its questions (`infer_fields`). With a Google Form, the import form takes its title and description, its questions come first, in its order, with their types and full option lists. Then every column the form didn't cover is guessed from its values: `Title [Row]` groups become grids, cells joined with ", " become checkboxes, a few repeated values become a dropdown, and the rest become text.
+- Person columns (`ImportIdentity`: email, name, phone, timestamp, and profile columns such as pronouns, affiliation, year in school, major, graduation year, shirt size and dietary restriction) are picked from the headers and never become questions.
 - When a Google Form supplied the options, the builder locks their labels, because cells match option labels. Otherwise labels stay editable. Display cleanup goes in each option's `value`.
 
 ## Running an import
@@ -32,7 +32,8 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 
 - A cell matches an option's label, ignoring case and spacing. Unmatched text becomes the Other answer when there is one. A cell that can't be read drops only that answer (a grid only that row) and is reported.
 - A row with no usable email is skipped. Among rows with the same email, the newest timestamp wins, a missing one counting as oldest.
-- An active or invited account with the email is attached, and its `User` row is never changed. A deactivated or locked account is skipped. An email with no account gets an invited `User` with the row's name (a full name is split at the first space) and phone, and no password.
+- An active or invited account with the email is attached, and its `User` row is never changed. A deactivated or locked account is skipped. An email with no account gets an invited `User` with the row's name (a full name is split at the first space), phone and profile columns, and no password.
+- An affiliation fills `university_id` when it names a listed university (by name or abbreviation) and the year-in-school column says the person is a student, or when there's no such column. Otherwise it's the `employer`. A student whose school isn't listed gets neither, and the report says so. See `_profile` in `import_mapping.py`.
 - New memberships have `source="import"` and no roles. Track statuses come only from the answers, through the same write-through as a submission, over the questions the import read.
 - Re-importing replaces the responses of the people in the source and keeps everyone else's. `submitted_at` and each answer's `answered_at` are the row's timestamp, or the import time when it has none.
 - The real run logs `form_imported` with the ids it created, so an import can be undone later.
