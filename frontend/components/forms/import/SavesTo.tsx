@@ -173,7 +173,7 @@ export function SavesTo({
           label="Field key"
           value={field.field_key}
           onChange={(e) => onFieldChange({ field_key: e.target.value })}
-          readOnly={!!presetKind || !!landsIn}
+          locked={!!presetKind || !!landsIn}
           title={
             presetKind
               ? "Set by the preset"
