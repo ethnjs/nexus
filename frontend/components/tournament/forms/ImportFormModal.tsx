@@ -147,7 +147,7 @@ export function ImportFormModal({ tournamentId, onClose, onCreated }: ImportForm
             lineHeight: 1.5,
           }}
         >
-          Brings existing volunteer responses into NEXUS. Each row becomes a response from the emial
+          Brings existing volunteer responses into NEXUS. Each row becomes a response from the email
           listed, and anyone without an account gets invited to create one. Nothing is imported
           until you run it from the builder.
         </p>
