@@ -204,6 +204,7 @@ export function SavesTo({
           onFieldChange={(updates) => onFieldChange(neverRequired(updates))}
           tracks={tracks}
           showErrors={false}
+          variant="secondary"
         />
       )}
     </div>
