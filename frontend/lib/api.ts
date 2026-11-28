@@ -36,11 +36,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method,
     credentials: "include",
     keepalive,
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    // FormData sets its own multipart Content-Type, boundary included.
+    headers:
+      body instanceof FormData ? headers : { "Content-Type": "application/json", ...headers },
+    body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (!res.ok) {
@@ -1935,6 +1934,8 @@ export type FormQuestionType =
 
 export type FormStatus = "draft" | "published" | "archived";
 export type FormOwnerType = "tournament" | "chapter";
+/** An import form is filled only by imports: never published, and its responses are read-only. */
+export type FormKind = "standard" | "import";
 
 // value is normally TD-facing display text; for an entity-backed reserved
 // field_key (availability → TournamentShift ids, event_preference →
@@ -2133,6 +2134,7 @@ export interface MemberForm {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   is_onboarding: boolean;
   completed: boolean;
   eligible: boolean;
@@ -2146,6 +2148,7 @@ export interface Form {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   owner_type: FormOwnerType;
   tournament_id: number | null;
   chapter_id: number | null;
@@ -2183,6 +2186,7 @@ export interface FormListItem {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   owner_type: FormOwnerType;
   tournament_id: number | null;
   chapter_id: number | null;
@@ -2349,6 +2353,119 @@ export const formsApi = {
   deleteResponse: (formId: string, responseId: string) =>
     api.delete<void>(`/forms/${formId}/responses/${responseId}/`),
   getMyResponse: (formId: string) => api.get<FormResponse>(`/forms/${formId}/responses/me/`),
+};
+
+export type ImportMappingShape = "column" | "grid" | "grid_column" | "ranked_rows" | "ranked_cells";
+
+export interface ImportColumn {
+  header: string;
+  /** The option (or grid row) this column fills; unset where the column is the whole question or a rank. */
+  option_id?: string | null;
+}
+
+/** How one question on an import form reads the source. See ImportMapping in the backend. */
+export interface ImportMapping {
+  shape: ImportMappingShape;
+  columns: ImportColumn[];
+  /** grid_column only: the cell text that picks an option. */
+  match?: string | null;
+  /** ranked_rows only: cell text for rank 1, 2, 3... */
+  rank_labels?: string[] | null;
+}
+
+export interface ImportIdentity {
+  email: string;
+  first_name?: string | null;
+  last_name?: string | null;
+  full_name?: string | null;
+  phone?: string | null;
+  timestamp?: string | null;
+}
+
+export interface ImportSource {
+  kind: "upload" | "google_sheet";
+  file_type?: "csv" | "xlsx" | null;
+  spreadsheet_id?: string | null;
+  sheet_tab?: string | null;
+  /** Set when a Google Form supplied the questions; their option labels are then locked. */
+  google_form_id?: string | null;
+  identity: ImportIdentity;
+}
+
+export interface ImportSettings {
+  source: ImportSource;
+  /** By field id. */
+  mappings: Record<string, ImportMapping>;
+}
+
+export interface ImportProblem {
+  /** The spreadsheet row (the header is row 1), or null for a problem with the source. */
+  row: number | null;
+  email: string | null;
+  message: string;
+  /** The whole row was left out, not just part of its answers. */
+  skipped: boolean;
+}
+
+export interface ImportReport {
+  dry_run: boolean;
+  rows: number;
+  imported: number;
+  invited_users: number;
+  existing_users: number;
+  new_memberships: number;
+  overwritten_responses: number;
+  problems: ImportProblem[];
+}
+
+/** A file upload or a Google Sheets link: where an import reads its rows. */
+export type ImportSourceInput = { file: File } | { sheetUrl: string };
+
+function sourceFormData(source: ImportSourceInput): FormData {
+  const data = new FormData();
+  if ("file" in source) data.append("file", source.file);
+  else data.append("sheet_url", source.sheetUrl);
+  return data;
+}
+
+export const importsApi = {
+  /** 422 when Google imports aren't set up on this server. */
+  serviceAccount: (tournamentId: number) =>
+    api.get<{ email: string }>(`/tournaments/${tournamentId}/imports/service-account/`),
+  /** A CSV has no tabs. */
+  tabs: (tournamentId: number, source: ImportSourceInput) =>
+    api.post<{ tabs: string[]; selected: string | null }>(
+      `/tournaments/${tournamentId}/imports/tabs/`,
+      sourceFormData(source),
+    ),
+  create: (
+    tournamentId: number,
+    body: {
+      name: string;
+      source: ImportSourceInput;
+      tab?: string | null;
+      formUrl?: string | null;
+      emailColumn?: string | null;
+    },
+  ) => {
+    const data = sourceFormData(body.source);
+    data.append("name", body.name);
+    if (body.tab) data.append("tab", body.tab);
+    if (body.formUrl) data.append("form_url", body.formUrl);
+    if (body.emailColumn) data.append("email_column", body.emailColumn);
+    return api.post<Form>(`/tournaments/${tournamentId}/forms/imports/`, data);
+  },
+  getSettings: (formId: string) => api.get<ImportSettings>(`/forms/${formId}/import/`),
+  updateSettings: (formId: string, body: { identity?: ImportIdentity; sheet_tab?: string }) =>
+    api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
+  /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
+  run: (formId: string, body: { dryRun: boolean; emailInvited?: boolean; file?: File | null }) => {
+    const data = new FormData();
+    data.append("dry_run", String(body.dryRun));
+    data.append("email_invited", String(!!body.emailInvited));
+    if (body.file) data.append("file", body.file);
+    return api.post<ImportReport>(`/forms/${formId}/import/`, data);
+  },
 };
 
 export const tournamentOnboardingApi = {
