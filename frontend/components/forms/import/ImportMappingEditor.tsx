@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { useImportSource } from "@/components/forms/import/importAddon";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
@@ -45,7 +46,7 @@ const SHAPES: { shape: ImportMappingShape; label: string; types: FormQuestionTyp
   },
 ];
 
-const NOT_IMPORTED = "";
+const NO_COLUMN = "";
 
 const labelStyle = {
   fontFamily: "var(--font-sans)",
@@ -93,7 +94,7 @@ function newOptionId(): string {
 }
 
 function summary(mapping: ImportMapping | null | undefined): string {
-  if (!mapping || mapping.columns.length === 0) return "Not imported";
+  if (!mapping || mapping.columns.length === 0) return "No column picked yet";
   if (mapping.shape === "column") return `Reads ${mapping.columns[0].header}`;
   return `Reads ${mapping.columns.length} columns`;
 }
@@ -101,13 +102,21 @@ function summary(mapping: ImportMapping | null | undefined): string {
 /** Edits how one question on an import form reads the source, and summarizes it when collapsed. */
 export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFieldFooterProps) {
   const source = useImportSource();
-  const mapping = field.import_mapping ?? null;
+  const fitting = shapesFor(field.question_type);
+  const stored = field.import_mapping ?? null;
+  const fits = !stored || fitting.some((s) => s.shape === stored.shape);
+  // A type change can leave a mapping the new type can't take, which would fail the save.
+  useEffect(() => {
+    if (!fits) onFieldChange({ import_mapping: null });
+  }, [fits, onFieldChange]);
+  // With one shape to choose from there's nothing to pick: go straight to its columns.
+  const mapping =
+    fits && stored ? stored : fitting.length === 1 ? newMapping(fitting[0].shape, field) : null;
   const known = new Set(source.headers);
   const missing =
     source.headers.length > 0
       ? (mapping?.columns ?? []).map((c) => c.header).filter((h) => !known.has(h))
       : [];
-  const fits = !mapping || shapesFor(field.question_type).some((s) => s.shape === mapping.shape);
 
   if (!expanded) {
     return (
@@ -115,14 +124,10 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
         style={{
           ...noteStyle,
           marginTop: "12px",
-          color: missing.length || !fits ? "var(--color-danger)" : noteStyle.color,
+          color: missing.length ? "var(--color-danger)" : noteStyle.color,
         }}
       >
-        {!fits
-          ? "Its column mapping doesn't fit this question type."
-          : missing.length
-            ? `The source has no column ${missing[0]}.`
-            : summary(mapping)}
+        {missing.length ? `The source has no column ${missing[0]}.` : summary(mapping)}
       </p>
     );
   }
@@ -133,7 +138,7 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
 
   function columnOptions(current: string | undefined) {
     const options = [
-      { value: NOT_IMPORTED, label: "None" },
+      { value: NO_COLUMN, label: "None" },
       ...source.headers.map((h) => ({ value: h, label: h })),
     ];
     if (current && !known.has(current))
@@ -162,10 +167,8 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
     onFieldChange({ config, import_mapping: { ...mapping, columns } });
   }
 
-  const shapeOptions = [
-    { value: NOT_IMPORTED, label: "Not imported" },
-    ...shapesFor(field.question_type).map((s) => ({ value: s.shape, label: s.label })),
-  ];
+  const shapes = shapesFor(field.question_type);
+  const shapeOptions = shapes.map((s) => ({ value: s.shape, label: s.label }));
 
   return (
     <div
@@ -181,37 +184,36 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
     >
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <span style={labelStyle}>Reads from the source</span>
-        <Dropdown
-          options={shapeOptions}
-          value={fits ? (mapping?.shape ?? NOT_IMPORTED) : NOT_IMPORTED}
-          onChange={(value) =>
-            setMapping(value ? newMapping(value as ImportMappingShape, field) : null)
-          }
-          size="sm"
-          width={300}
-        />
+        {shapes.length > 1 && (
+          <Dropdown
+            options={shapeOptions}
+            value={mapping?.shape ?? ""}
+            onChange={(value) => setMapping(newMapping(value as ImportMappingShape, field))}
+            placeholder="Pick how it reads the source"
+            variant="secondary"
+            size="sm"
+            width={300}
+          />
+        )}
       </div>
-      {!fits && (
-        <p style={{ ...noteStyle, color: "var(--color-danger)" }}>
-          The question type changed, so pick how it reads the source again.
-        </p>
-      )}
       {source.headers.length === 0 && (
         <p style={noteStyle}>Run a dry run to load the source&rsquo;s columns.</p>
       )}
 
-      {fits && mapping?.shape === "column" && (
+      {mapping?.shape === "column" && (
         <Dropdown
           label="Column"
           options={columnOptions(mapping.columns[0]?.header)}
-          value={mapping.columns[0]?.header ?? NOT_IMPORTED}
+          value={mapping.columns[0]?.header ?? NO_COLUMN}
           onChange={(header) => setMapping({ ...mapping, columns: header ? [{ header }] : [] })}
+          variant="secondary"
           searchable
+          wrapOptions
           fullWidth
         />
       )}
 
-      {fits && mapping?.shape === "grid_column" && (
+      {mapping?.shape === "grid_column" && (
         <Input
           font="sans"
           label="Picked when its cell includes"
@@ -223,7 +225,7 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
         />
       )}
 
-      {fits && mapping?.shape === "ranked_rows" && (
+      {mapping?.shape === "ranked_rows" && (
         <Input
           font="sans"
           label="Cell text for each rank"
@@ -240,32 +242,31 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
         />
       )}
 
-      {fits &&
-        (mapping?.shape === "grid" ||
-          mapping?.shape === "grid_column" ||
-          mapping?.shape === "ranked_rows") && (
-          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-            {targetsOf(field, mapping.shape).map((option, index) => {
-              const column = option.option_id
-                ? mapping.columns.find((c) => c.option_id === option.option_id)
-                : undefined;
-              return (
-                <ColumnRow
-                  key={option.option_id || index}
-                  label={
-                    toPlainText(option.label) ||
-                    `${mapping.shape === "grid" ? "Row" : "Option"} ${index + 1}`
-                  }
-                  options={columnOptions(column?.header)}
-                  value={column?.header ?? NOT_IMPORTED}
-                  onChange={(header) => setOptionColumn(option, header)}
-                />
-              );
-            })}
-          </div>
-        )}
+      {(mapping?.shape === "grid" ||
+        mapping?.shape === "grid_column" ||
+        mapping?.shape === "ranked_rows") && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          {targetsOf(field, mapping.shape).map((option, index) => {
+            const column = option.option_id
+              ? mapping.columns.find((c) => c.option_id === option.option_id)
+              : undefined;
+            return (
+              <ColumnRow
+                key={option.option_id || index}
+                label={
+                  toPlainText(option.label) ||
+                  `${mapping.shape === "grid" ? "Row" : "Option"} ${index + 1}`
+                }
+                options={columnOptions(column?.header)}
+                value={column?.header ?? NO_COLUMN}
+                onChange={(header) => setOptionColumn(option, header)}
+              />
+            );
+          })}
+        </div>
+      )}
 
-      {fits && mapping?.shape === "ranked_cells" && (
+      {mapping?.shape === "ranked_cells" && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           {Array.from({ length: field.config?.ranks ?? 1 }, (_, rank) => {
             const column = mapping.columns[rank];
@@ -277,7 +278,7 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
                 key={rank}
                 label={`Rank ${rank + 1}`}
                 options={columnOptions(column?.header)}
-                value={column?.header ?? NOT_IMPORTED}
+                value={column?.header ?? NO_COLUMN}
                 locked={!reachable}
                 onChange={(header) =>
                   setMapping({
@@ -342,8 +343,10 @@ function ColumnRow({
           value={value}
           onChange={onChange}
           locked={locked}
+          variant="secondary"
           size="sm"
           searchable
+          wrapOptions
           fullWidth
         />
       </div>
