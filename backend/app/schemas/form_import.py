@@ -2,7 +2,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-MappingShape = Literal["column", "grid", "grid_column", "ranked_rows", "ranked_cells"]
+MappingShape = Literal["column", "grid", "ranked_rows", "ranked_cells"]
 
 # Where a question's cells land besides its answers: the account they match or invite, the
 # response's submitted time, or a profile column of an account the import creates.
@@ -36,8 +36,6 @@ class ImportMapping(BaseModel):
 
     - column: one column, read by the question's own type.
     - grid: one column per grid row (option_id is the row); a cell names the picked column(s).
-    - grid_column: one column per option; the option is picked when its cell includes `match`.
-      A source grid column, say Saturday, becomes a question over the grid's rows.
     - ranked_rows: one column per option; a cell names the option's rank from `rank_labels`.
     - ranked_cells: one column per rank, in rank order; a cell names the option at that rank.
     """
@@ -45,7 +43,6 @@ class ImportMapping(BaseModel):
     model_config = ConfigDict(extra="forbid")
     shape: MappingShape
     columns: list[ImportColumn] = Field(min_length=1)
-    match: str | None = None
     # Cell text for rank 1, 2, 3...
     rank_labels: list[str] | None = None
     # A column mapping's raw cell text also lands here; each destination is one question's.
@@ -55,15 +52,13 @@ class ImportMapping(BaseModel):
 
     @model_validator(mode="after")
     def _shape_fields(self) -> Self:
-        per_option = self.shape in ("grid", "grid_column", "ranked_rows")
+        per_option = self.shape in ("grid", "ranked_rows")
         if per_option and any(c.option_id is None for c in self.columns):
             raise ValueError(f"every column of a {self.shape} mapping names an option")
         if not per_option and any(c.option_id is not None for c in self.columns):
             raise ValueError(f"a {self.shape} mapping's columns name no option")
         if self.shape == "column" and len(self.columns) != 1:
             raise ValueError("a column mapping reads exactly one column")
-        if (self.match is not None) != (self.shape == "grid_column"):
-            raise ValueError("match is set on a grid_column mapping and nowhere else")
         if (self.rank_labels is not None) != (self.shape == "ranked_rows"):
             raise ValueError("rank_labels is set on a ranked_rows mapping and nowhere else")
         if self.lands_in is not None and self.shape != "column":

@@ -29,7 +29,6 @@ SHAPE_QUESTION_TYPES: dict[str, set[str]] = {
         "multi_select_checkbox",
     },
     "grid": GRID_QUESTION_TYPES,
-    "grid_column": {"multi_select_checkbox", "single_select_radio"},
     "ranked_rows": {"ranked_choice"},
     "ranked_cells": {"ranked_choice"},
 }
@@ -192,23 +191,6 @@ def parse_answer(
                     problems.append(f"{label}: a column is picked in more than one row")
                 seen.add(column_id)
         return ParsedAnswer(grid or None, problems)
-
-    if mapping.shape == "grid_column":
-        assert mapping.match is not None
-        wanted = normalize(mapping.match)
-        picked = [
-            column.option_id
-            for column in mapping.columns
-            if column.option_id is not None
-            and wanted in {normalize(p) for p in cell(column.header).split(PICK_SEPARATOR)}
-        ]
-        if question_type == "single_select_radio":
-            if len(picked) > 1:
-                return ParsedAnswer(
-                    problems=[f"{label}: more than one row picks {mapping.match!r}"]
-                )
-            return ParsedAnswer(picked[0] if picked else None)
-        return ParsedAnswer(picked or None)
 
     # ranked_rows and ranked_cells
     ranks: dict[str, str] = {}

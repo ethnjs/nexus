@@ -2360,7 +2360,7 @@ export const formsApi = {
   getMyResponse: (formId: string) => api.get<FormResponse>(`/forms/${formId}/responses/me/`),
 };
 
-export type ImportMappingShape = "column" | "grid" | "grid_column" | "ranked_rows" | "ranked_cells";
+export type ImportMappingShape = "column" | "grid" | "ranked_rows" | "ranked_cells";
 
 /** Where a column question's cells land besides its answers: the account they match or invite,
  *  the submitted time, or a profile column of an account the import creates. */
@@ -2389,8 +2389,6 @@ export interface ImportColumn {
 export interface ImportMapping {
   shape: ImportMappingShape;
   columns: ImportColumn[];
-  /** grid_column only: the cell text that picks an option. */
-  match?: string | null;
   /** ranked_rows only: cell text for rank 1, 2, 3... */
   rank_labels?: string[] | null;
   /** Each destination is one question's. */

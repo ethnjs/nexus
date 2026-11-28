@@ -114,29 +114,6 @@ def test_grid_multiple_and_one_per_column():
     assert len(ranked.problems) == 1
 
 
-def test_grid_column_picks_rows_whose_cell_names_the_column():
-    mapping = ImportMapping(
-        shape="grid_column",
-        match="Saturday",
-        columns=[
-            ImportColumn(header="Q [9am]", option_id="o0"),
-            ImportColumn(header="Q [1pm]", option_id="o1"),
-        ],
-    )
-    config = {"options": _options("9am", "1pm")}
-    parsed = _parse(
-        "multi_select_checkbox",
-        config,
-        mapping,
-        **{"Q [9am]": "Saturday, Sunday", "Q [1pm]": "Sunday"},
-    )
-    assert parsed.value == ["o0"]
-    radio = _parse(
-        "single_select_radio", config, mapping, **{"Q [9am]": "Saturday", "Q [1pm]": "Saturday"}
-    )
-    assert radio.value is None and len(radio.problems) == 1
-
-
 def test_ranked_shapes():
     by_row = ImportMapping(
         shape="ranked_rows",
@@ -169,7 +146,7 @@ def test_mapping_schema_rejects_mismatched_fields():
     with pytest.raises(ValidationError):
         ImportMapping(shape="grid", columns=[ImportColumn(header="Q [Sat]")])
     with pytest.raises(ValidationError):
-        ImportMapping(shape="column", columns=[ImportColumn(header="Q")], match="Saturday")
+        ImportMapping(shape="column", columns=[ImportColumn(header="Q")], rank_labels=["1st"])
     with pytest.raises(ValidationError):
         ImportMapping(shape="ranked_rows", columns=[ImportColumn(header="Q", option_id="o0")])
 
