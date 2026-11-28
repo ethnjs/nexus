@@ -1,9 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Banner } from "@/components/ui/Banner";
-import { Button } from "@/components/ui/Button";
-import { Card } from "@/components/ui/Card";
+import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Dropdown } from "@/components/ui/Dropdown";
 import {
   ApiError,
@@ -14,16 +12,53 @@ import {
 } from "@/lib/api";
 import { useToast } from "@/lib/useToast";
 
-const IDENTITY_FIELDS: { key: keyof ImportIdentity; label: string; helper?: string }[] = [
-  { key: "email", label: "Email" },
-  { key: "first_name", label: "First name" },
-  { key: "last_name", label: "Last name" },
-  { key: "full_name", label: "Full name", helper: "Used when there's no first and last name." },
-  { key: "phone", label: "Phone" },
+type IdentityKey = keyof ImportIdentity;
+
+// Grouped into a few rows, so a dozen pickers don't push the questions off the page.
+const PERSON_ROWS: { label: string; helper?: string; keys: [IdentityKey, string][] }[] = [
   {
-    key: "timestamp",
+    label: "Email",
+    helper: "Finds each row's account, or invites one.",
+    keys: [["email", "Email"]],
+  },
+  {
+    label: "Name",
+    helper: "A full name is used when there's no first and last name.",
+    keys: [
+      ["first_name", "First name"],
+      ["last_name", "Last name"],
+      ["full_name", "Full name"],
+    ],
+  },
+  {
+    label: "Contact",
+    keys: [
+      ["phone", "Phone"],
+      ["pronouns", "Pronouns"],
+    ],
+  },
+  {
+    label: "School or work",
+    helper:
+      "An affiliation on the university list is a student's university; anything else, or a non-student's, is their employer.",
+    keys: [
+      ["affiliation", "Affiliation"],
+      ["student_status", "Year in school"],
+      ["major", "Major"],
+      ["graduation_year", "Graduation year"],
+    ],
+  },
+  {
+    label: "Event day",
+    keys: [
+      ["shirt_size", "Shirt size"],
+      ["dietary_restriction", "Dietary restriction"],
+    ],
+  },
+  {
     label: "Timestamp",
     helper: "Becomes the submitted time, and picks the newest row when an email repeats.",
+    keys: [["timestamp", "Timestamp"]],
   },
 ];
 
@@ -31,57 +66,33 @@ export function sheetUrl(spreadsheetId: string): string {
   return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
 }
 
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description?: ReactNode;
-  children: ReactNode;
-}) {
+function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Card radius="lg" style={{ padding: "20px 24px", marginBottom: "16px" }}>
-      <h2
-        style={{
-          fontFamily: "var(--font-serif)",
-          fontSize: "17px",
-          fontWeight: 500,
-          marginBottom: description ? "4px" : "14px",
-        }}
-      >
-        {title}
-      </h2>
-      {description && (
-        <p
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "13px",
-            color: "var(--color-text-secondary)",
-            lineHeight: 1.5,
-            marginBottom: "14px",
-          }}
-        >
-          {description}
-        </p>
-      )}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      style={{
+        fontFamily: "var(--font-sans)",
+        fontSize: "13px",
+        color: "var(--color-text-primary)",
+        textDecoration: "underline",
+      }}
+    >
       {children}
-    </Card>
+    </a>
   );
 }
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div style={{ display: "flex", gap: "12px", fontFamily: "var(--font-sans)", fontSize: "13px" }}>
-      <span style={{ width: "110px", flexShrink: 0, color: "var(--color-text-tertiary)" }}>
-        {label}
-      </span>
-      <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{children}</span>
-    </div>
-  );
-}
+const valueStyle = {
+  fontFamily: "var(--font-sans)",
+  fontSize: "13px",
+  color: "var(--color-text-secondary)",
+  lineHeight: "20px",
+} as const;
 
-/** Where an import form's rows come from, and which columns identify each row's person. */
+/** Where an import form's rows come from, and which columns describe each row's person.
+ *  Person columns save as they're picked, like any settings row. */
 export function ImportSourcePanel({
   form,
   settings,
@@ -95,11 +106,9 @@ export function ImportSourcePanel({
 }) {
   const { source } = settings;
   const { show } = useToast();
-  const [identity, setIdentity] = useState<ImportIdentity>(source.identity);
-  const [savingIdentity, setSavingIdentity] = useState(false);
   const [tabs, setTabs] = useState<string[] | null>(null);
-  const [changingTab, setChangingTab] = useState(false);
-  const locked = !!lockedReason;
+  const [saving, setSaving] = useState(false);
+  const locked = !!lockedReason || saving;
 
   const spreadsheetId = source.kind === "google_sheet" ? source.spreadsheet_id : null;
   useEffect(() => {
@@ -110,36 +119,18 @@ export function ImportSourcePanel({
       .catch(() => setTabs(null));
   }, [spreadsheetId, form.tournament_id]);
 
-  const identityDirty = IDENTITY_FIELDS.some(
-    ({ key }) => (identity[key] ?? null) !== (source.identity[key] ?? null),
-  );
-
-  async function saveIdentity() {
-    setSavingIdentity(true);
+  async function save(body: { identity?: ImportIdentity; sheet_tab?: string }) {
+    setSaving(true);
     try {
-      const saved = await importsApi.updateSettings(form.id, { identity });
-      onSettingsChange(saved);
-      setIdentity(saved.source.identity);
-      show("Saved");
+      onSettingsChange(await importsApi.updateSettings(form.id, body));
     } catch (err) {
       show(err instanceof ApiError ? err.message : "Failed to save.", "error");
     } finally {
-      setSavingIdentity(false);
+      setSaving(false);
     }
   }
 
-  async function changeTab(tab: string) {
-    setChangingTab(true);
-    try {
-      onSettingsChange(await importsApi.updateSettings(form.id, { sheet_tab: tab }));
-    } catch (err) {
-      show(err instanceof ApiError ? err.message : "Failed to change the tab.", "error");
-    } finally {
-      setChangingTab(false);
-    }
-  }
-
-  // A column the source no longer has stays pickable, so the TD sees what's set.
+  // A column the source no longer has stays listed, so the TD sees what's set.
   function columnOptions(current: string | null | undefined, optional: boolean) {
     const options = source.headers.map((h) => ({ value: h, label: h }));
     if (current && !source.headers.includes(current))
@@ -149,110 +140,92 @@ export function ImportSourcePanel({
 
   return (
     <>
-      <Section title="Source">
-        <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {source.kind === "google_sheet" && spreadsheetId ? (
-            <>
-              <Detail label="Google Sheet">
-                <a
-                  href={sheetUrl(spreadsheetId)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: "var(--color-text-primary)", textDecoration: "underline" }}
-                >
-                  Open the sheet
-                </a>
-              </Detail>
-              <Detail label="Tab">
-                {tabs && tabs.length > 1 ? (
-                  <Dropdown
-                    options={tabs.map((t) => ({ value: t, label: t }))}
-                    value={source.sheet_tab ?? ""}
-                    onChange={changeTab}
-                    locked={locked || changingTab}
-                    width={260}
-                  />
-                ) : (
-                  source.sheet_tab
-                )}
-              </Detail>
-            </>
+      <SettingsSection title="Source">
+        <SettingsRow
+          label={source.kind === "google_sheet" ? "Google Sheet" : "Uploaded file"}
+          helper={
+            source.kind === "google_sheet"
+              ? "Read again at every dry run and import."
+              : "Choose the file again each time you run the import."
+          }
+        >
+          {spreadsheetId ? (
+            <ExternalLink href={sheetUrl(spreadsheetId)}>Open the sheet</ExternalLink>
           ) : (
-            <>
-              <Detail label="Uploaded file">
-                {source.file_type?.toUpperCase()}. Choose the file again each time you run the
-                import.
-              </Detail>
-              {source.sheet_tab && <Detail label="Sheet">{source.sheet_tab}</Detail>}
-            </>
+            <span style={valueStyle}>{source.file_type?.toUpperCase()}</span>
           )}
-          {source.google_form_id && (
-            <Detail label="Google Form">
-              <a
-                href={`https://docs.google.com/forms/d/${source.google_form_id}/edit`}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ color: "var(--color-text-primary)", textDecoration: "underline" }}
-              >
-                Open the form
-              </a>
-              . Its questions' option labels are locked, since cells match them.
-            </Detail>
-          )}
-          <Detail label="Columns">
+        </SettingsRow>
+        {(source.kind === "google_sheet" || source.sheet_tab) && (
+          <SettingsRow label={source.kind === "google_sheet" ? "Tab" : "Sheet"}>
+            {tabs && tabs.length > 1 ? (
+              <Dropdown
+                options={tabs.map((t) => ({ value: t, label: t }))}
+                value={source.sheet_tab ?? ""}
+                onChange={(tab) => save({ sheet_tab: tab })}
+                locked={locked}
+                variant="secondary"
+                fullWidth
+              />
+            ) : (
+              <span style={valueStyle}>{source.sheet_tab}</span>
+            )}
+          </SettingsRow>
+        )}
+        {source.google_form_id && (
+          <SettingsRow
+            label="Google Form"
+            helper="Its option labels are locked, since the source's cells match them."
+          >
+            <ExternalLink href={`https://docs.google.com/forms/d/${source.google_form_id}/edit`}>
+              Open the form
+            </ExternalLink>
+          </SettingsRow>
+        )}
+        <SettingsRow label="Columns" last>
+          <span style={valueStyle}>
             {source.headers.length > 0
               ? `${source.headers.length}, as of the last time the source was read`
               : "None loaded yet. A dry run reads them."}
-          </Detail>
-        </div>
-      </Section>
+          </span>
+        </SettingsRow>
+      </SettingsSection>
 
-      <Section
-        title="Who each row is"
-        description="These columns find or invite each row's person. They're never stored as answers, and they fill in only the accounts an import creates."
-      >
-        {source.headers.length === 0 && (
-          <div style={{ marginBottom: "14px" }}>
-            <Banner variant="info" message="Run a dry run to load the source's columns." />
-          </div>
-        )}
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-            gap: "14px",
-          }}
-        >
-          {IDENTITY_FIELDS.map(({ key, label, helper }) => (
-            <Dropdown
-              key={key}
-              label={label}
-              required={key === "email"}
-              searchable
-              options={columnOptions(identity[key], key !== "email")}
-              value={identity[key] ?? ""}
-              onChange={(value) => setIdentity((prev) => ({ ...prev, [key]: value || null }))}
-              helper={helper}
-              placeholder="None"
-              locked={locked}
-              fullWidth
-            />
-          ))}
-        </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "16px" }}>
-          <Button
-            type="button"
-            variant="primary"
-            size="md"
-            onClick={saveIdentity}
-            loading={savingIdentity}
-            disabled={locked || !identityDirty || !identity.email}
-            title={lockedReason}
+      <SettingsSection title="Person columns">
+        {PERSON_ROWS.map((row, index) => (
+          <SettingsRow
+            key={row.label}
+            label={row.label}
+            helper={row.helper}
+            last={index === PERSON_ROWS.length - 1}
           >
-            Save
-          </Button>
-        </div>
-      </Section>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: row.keys.length > 1 ? "1fr 1fr" : "1fr",
+                gap: "10px",
+              }}
+            >
+              {row.keys.map(([key, label]) => (
+                <Dropdown
+                  key={key}
+                  label={row.keys.length > 1 ? label : undefined}
+                  options={columnOptions(source.identity[key], key !== "email")}
+                  value={source.identity[key] ?? ""}
+                  onChange={(value) =>
+                    save({ identity: { ...source.identity, [key]: value || null } })
+                  }
+                  placeholder="None"
+                  locked={locked}
+                  variant="secondary"
+                  searchable
+                  wrapOptions
+                  fullWidth
+                />
+              ))}
+            </div>
+          </SettingsRow>
+        ))}
+      </SettingsSection>
     </>
   );
 }

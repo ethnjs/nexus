@@ -21,13 +21,7 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 // rather than stretching edge to edge.
 export const CONTENT_MAX_WIDTH = 800;
 
-export type FormTab = "questions" | "source" | "responses";
-
-const TAB_PATH: Record<FormTab, string> = {
-  questions: "edit",
-  source: "source",
-  responses: "responses",
-};
+export type FormTab = "questions" | "responses";
 
 const FORM_TABS_HEIGHT = 64;
 
@@ -153,12 +147,14 @@ export function SubHeader({
           <TabStrip<FormTab>
             tabs={[
               { key: "questions", label: "Questions" },
-              ...(isImport ? [{ key: "source" as const, label: "Source" }] : []),
               { key: "responses", label: `Responses (${form.response_count})` },
             ]}
             activeKey={activeTab}
             onChange={(tab) => {
-              if (tab !== activeTab) guard(() => router.push(`/forms/${form.id}/${TAB_PATH[tab]}`));
+              if (tab !== activeTab)
+                guard(() =>
+                  router.push(`/forms/${form.id}/${tab === "questions" ? "edit" : "responses"}`),
+                );
             }}
           />
         </div>
