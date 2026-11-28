@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
+import { IconExternalLink } from "@/components/ui/Icons";
 import { ApiError, type Form, type ImportSettings, importsApi } from "@/lib/api";
 import { useToast } from "@/lib/useToast";
 
@@ -19,7 +20,7 @@ function OpenButton({ href, children }: { href: string; children: ReactNode }) {
       size="sm"
       onClick={() => window.open(href, "_blank", "noopener,noreferrer")}
     >
-      {children}
+      {children} <IconExternalLink size={11} />
     </Button>
   );
 }
