@@ -762,6 +762,7 @@ function QuestionEditBody({
         customValuesEnabled={customValuesEnabled}
         errors={errors}
         allowArchive={allowArchive}
+        labelsLockedReason={extension.labelsLockedReason}
       />
     );
   }
@@ -793,6 +794,7 @@ function QuestionEditBody({
             allowOther={
               OTHER_TYPES.includes(field.question_type) && extension.allowsOther !== false
             }
+            labelsLockedReason={extension.labelsLockedReason}
           />
         )}
         {/* Ranks applies to ranked_choice whichever editor renders the rows —
@@ -886,12 +888,14 @@ function GridEditBody({
   customValuesEnabled,
   errors,
   allowArchive,
+  labelsLockedReason,
 }: {
   field: QuestionFieldData;
   onFieldChange: (updates: FieldUpdate) => void;
   customValuesEnabled?: boolean;
   errors: string[];
   allowArchive: boolean;
+  labelsLockedReason?: string;
 }) {
   const multiple = field.question_type === "grid_multiple";
   const lists = [
@@ -915,6 +919,7 @@ function GridEditBody({
               syncValueWithLabel={!customValuesEnabled}
               allowArchive={allowArchive}
               errors={errors}
+              labelsLockedReason={labelsLockedReason}
             />
           </div>
         ))}

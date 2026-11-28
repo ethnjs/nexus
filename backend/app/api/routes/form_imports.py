@@ -77,6 +77,10 @@ def read_upload_bytes(file: UploadFile) -> bytes:
     return data
 
 
+def _sheet_url(spreadsheet_id: str) -> str:
+    return f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
+
+
 def read_sheet(
     google: GoogleImportClient, sheet_url: str, tab: str | None
 ) -> tuple[str, str, SourceTable]:
@@ -201,7 +205,12 @@ def create_import_form(
         else:
             assert sheet_url is not None
             spreadsheet_id, tab, table = read_sheet(google, sheet_url, tab)
-            source = {"kind": "google_sheet", "spreadsheet_id": spreadsheet_id, "sheet_tab": tab}
+            source: dict = {
+                "kind": "google_sheet",
+                "spreadsheet_id": spreadsheet_id,
+                "sheet_tab": tab,
+            }
+        source["headers"] = table.headers
         google_form = None
         if form_url:
             source["google_form_id"] = parse_form_url(form_url)
@@ -280,6 +289,11 @@ def require_import_form(
     return form
 
 
+def _remember_headers(form: FormModel, headers: list[str]) -> None:
+    assert form.import_source is not None
+    form.import_source = {**form.import_source, "headers": headers}
+
+
 def _settings(db: Session, form: FormModel) -> ImportSettingsRead:
     fields = (
         db.query(FormField)
@@ -306,9 +320,11 @@ def update_import_settings(
     payload: ImportSettingsUpdate,
     db: Session = Depends(get_db),
     form: FormModel = Depends(require_import_form),
+    google: GoogleImportClient = Depends(get_google_client),
 ):
-    """Changes which columns identify each person, or which tab or sheet is read. Columns are
-    checked against the source when the import runs, since rows aren't stored."""
+    """Changes which columns identify each person, or which tab or sheet is read. A Google
+    Sheet's new tab is read for its headers; an XLSX's are read at its next dry run or import.
+    Columns are checked against the source when the import runs, since rows aren't stored."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None
@@ -317,7 +333,15 @@ def update_import_settings(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A CSV has no sheets"
         )
     merged = {**form.import_source, **payload.model_dump(exclude_unset=True, exclude_none=True)}
-    form.import_source = ImportSource.model_validate(merged).model_dump(exclude_none=True)
+    source = ImportSource.model_validate(merged)
+    if payload.sheet_tab is not None and source.kind == "google_sheet":
+        assert source.spreadsheet_id is not None
+        try:
+            _, _, table = read_sheet(google, _sheet_url(source.spreadsheet_id), payload.sheet_tab)
+        except ImportSourceError as e:
+            raise _unprocessable(e) from e
+        source.headers = table.headers
+    form.import_source = source.model_dump(exclude_none=True)
     db.commit()
     return _settings(db, form)
 
@@ -364,15 +388,26 @@ def import_rows(
         else:
             assert source.spreadsheet_id is not None and source.sheet_tab is not None
             table = google.sheet_table(source.spreadsheet_id, source.sheet_tab)
+    except ImportSourceError as e:
+        raise _unprocessable(e) from e
+
+    # The source was read, so its headers are kept even when the run fails or is a dry run:
+    # a TD fixing a renamed column needs the new names in the builder.
+    try:
         result = run_import(db, form, table, form.tournament.timezone, dry_run)
     except ImportSourceError as e:
         db.rollback()
+        _remember_headers(form, table.headers)
+        db.commit()
         raise _unprocessable(e) from e
 
     if dry_run:
         db.rollback()
+        _remember_headers(form, table.headers)
+        db.commit()
         return result.report
 
+    _remember_headers(form, table.headers)
     report = result.report
     log_action(
         db,

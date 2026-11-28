@@ -77,6 +77,14 @@ def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
     form = db.get(Form, res.json()["id"])
     assert (form.kind, form.status) == ("import", "draft")
     assert form.import_source["kind"] == "upload"
+    assert form.import_source["headers"] == [
+        "Timestamp",
+        "Email Address",
+        "Name",
+        "Shirt",
+        "Avail [Sat]",
+        "Avail [Sun]",
+    ]
     assert form.import_source["identity"] == {
         "email": "Email Address",
         "full_name": "Name",
@@ -91,7 +99,9 @@ def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
     assert fields[1].import_mapping["shape"] == "grid"
 
 
-def test_needs_both_forms_and_members_permissions(client, db, td_tournament, other_user):
+def test_needs_both_forms_and_members_permissions(client, db, td_user, td_tournament, other_user):
+    login(client, "td@test.com", "tdpass")
+    form, fields = _created(client, db, td_tournament)
     grant_role(db, td_tournament, other_user, "Runner")
     db.query(TournamentRole).filter_by(
         tournament_id=td_tournament.id, label="Runner"
@@ -102,6 +112,10 @@ def test_needs_both_forms_and_members_permissions(client, db, td_tournament, oth
     assert (
         client.get(f"/tournaments/{td_tournament.id}/imports/service-account/").status_code == 403
     )
+    assert client.get(f"/forms/{form.id}/import/").status_code == 403
+    # Saving without the mappings would clear them, so the builder's save is gated too.
+    put = client.put(f"/forms/{form.id}/fields/", json={"fields": [_entry(f) for f in fields]})
+    assert put.status_code == 403
 
 
 def test_email_column(client, td_user, td_tournament):
@@ -143,6 +157,16 @@ def test_google_sheet_with_form(client, db, td_user, td_tournament, google):
     assert respondent_link.status_code == 422
     both = _create(client, td_tournament, sheet_url=sheet)
     assert both.status_code == 422
+
+    # Picking another tab reads its headers.
+    google.read_tabs.clear()
+    form.import_source = {**form.import_source, "headers": []}
+    db.commit()
+    res = client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Notes"})
+    assert google.read_tabs == ["Notes"]
+    assert res.json()["source"]["headers"] == ["Email Address", "Shirt"]
+    missing = client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Gone"})
+    assert missing.status_code == 422
 
 
 def test_tabs(client, td_user, td_tournament, google):
@@ -397,6 +421,9 @@ def test_import_source_rejections(client, db, td_user, td_tournament):
     )
     assert no_email.status_code == 422
     assert "Email Address" in no_email.json()["detail"]
+    # The failed run still read the source, so the builder sees its new columns.
+    db.expire_all()
+    assert db.get(Form, form.id).import_source["headers"] == ["Name", "Shirt"]
 
 
 def test_imported_answers_show_on_members_and_claim_emails(

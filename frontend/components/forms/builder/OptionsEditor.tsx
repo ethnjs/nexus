@@ -181,6 +181,8 @@ interface OptionsEditorProps {
   noun?: "option" | "row" | "column";
   /** Overrides the bullet questionType would pick. */
   bulletType?: BulletType;
+  /** Set when labels can't change, as the reason; no rows can be added either. */
+  labelsLockedReason?: string;
   /** This field's validation messages (useFormValidation's per-field issues) —
       only consulted to gate the two option-shaped ones ("needs a label"/
       "must be unique") so a row's own Input.error stays blank until a Save
@@ -211,6 +213,7 @@ export function OptionsEditor({
   allowOther = false,
   noun = "option",
   bulletType: bulletOverride,
+  labelsLockedReason,
 }: OptionsEditorProps) {
   // `options` carries archived entries too, but they're not part of the list
   // a respondent sees — they're listed separately below so they don't join
@@ -363,11 +366,14 @@ export function OptionsEditor({
               placeholder={Noun}
               allowArchive={allowArchive}
               autoFocus={option.clientKey === focusKey}
+              labelLockedReason={labelsLockedReason}
               onChange={(label) => updateOption(option.clientKey, label)}
               onRemove={() =>
                 allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
               }
-              onEnter={() => addOptionAfter(option.clientKey)}
+              onEnter={() => {
+                if (!labelsLockedReason) addOptionAfter(option.clientKey);
+              }}
             />
           ))}
         </SortableContext>
@@ -391,14 +397,16 @@ export function OptionsEditor({
           />
         ))}
       </DndContext>
-      <AddOptionRow
-        noun={noun}
-        bulletType={bulletType}
-        number={liveOptions.length + otherOptions.length + 1}
-        displayStyle={displayStyle}
-        onClick={addOption}
-        onAddOther={canAddOther ? addOther : undefined}
-      />
+      {!labelsLockedReason && (
+        <AddOptionRow
+          noun={noun}
+          bulletType={bulletType}
+          number={liveOptions.length + otherOptions.length + 1}
+          displayStyle={displayStyle}
+          onClick={addOption}
+          onAddOther={canAddOther ? addOther : undefined}
+        />
+      )}
       <ArchivedOptions
         options={archivedOptions}
         onUnarchive={(clientKey) => setArchived(clientKey, false)}
@@ -569,6 +577,7 @@ function OptionRow({
   allowArchive,
   autoFocus,
   fixed = false,
+  labelLockedReason,
   placeholder = "Option",
   onChange,
   onRemove,
@@ -591,6 +600,8 @@ function OptionRow({
   autoFocus: boolean;
   /** The Other row: its label is fixed and it can't be dragged. */
   fixed?: boolean;
+  /** The label can't change, for this reason; the row still drags. */
+  labelLockedReason?: string;
   onChange: (label: string) => void;
   /** Archives or deletes depending on allowArchive — the row only knows it's
       the "take this out of the list" action. */
@@ -682,8 +693,8 @@ function OptionRow({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           error={error}
-          locked={fixed}
-          title={fixed ? "Respondents type their own answer" : undefined}
+          locked={fixed || !!labelLockedReason}
+          title={fixed ? "Respondents type their own answer" : labelLockedReason}
           size="md"
           fullWidth
         />

@@ -21,7 +21,13 @@ import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 // rather than stretching edge to edge.
 export const CONTENT_MAX_WIDTH = 800;
 
-export type FormTab = "questions" | "responses";
+export type FormTab = "questions" | "source" | "responses";
+
+const TAB_PATH: Record<FormTab, string> = {
+  questions: "edit",
+  source: "source",
+  responses: "responses",
+};
 
 const FORM_TABS_HEIGHT = 64;
 
@@ -50,6 +56,7 @@ export function SubHeader({
   maxWidth?: number;
 }) {
   const router = useRouter();
+  const isImport = form.kind === "import";
   const [editingPrerequisites, setEditingPrerequisites] = useState(false);
   // Leaving the builder mid-edit must still prompt — the tabs are separate routes.
   const { guard } = useUnsavedChanges();
@@ -92,17 +99,23 @@ export function SubHeader({
               title={nameLockedReason ?? "Click to edit name"}
               locked={!!nameLockedReason}
             />
-            <Badge variant={STATUS_BADGE_VARIANT[form.status]}>{form.status}</Badge>
+            {isImport && form.status === "draft" ? (
+              <Badge variant="default">Import</Badge>
+            ) : (
+              <Badge variant={STATUS_BADGE_VARIANT[form.status]}>{form.status}</Badge>
+            )}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => window.open(`/forms/${form.id}/preview`, "_blank")}
-            >
-              <IconEye size={14} /> Preview
-            </Button>
+            {!isImport && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => window.open(`/forms/${form.id}/preview`, "_blank")}
+              >
+                <IconEye size={14} /> Preview
+              </Button>
+            )}
             <StatusControl
               form={form}
               onUpdated={onUpdated}
@@ -112,9 +125,11 @@ export function SubHeader({
             <FormActionsMenu
               form={form}
               items={
-                form.owner_type === "tournament"
-                  ? ["copy-link", "prerequisites", "allow-edits", "onboarding", "copy-json"]
-                  : ["copy-link", "allow-edits", "copy-json"]
+                isImport
+                  ? ["copy-json"]
+                  : form.owner_type === "tournament"
+                    ? ["copy-link", "prerequisites", "allow-edits", "onboarding", "copy-json"]
+                    : ["copy-link", "allow-edits", "copy-json"]
               }
               onAllowEditsChange={(allow) => onUpdated({ ...form, allow_response_edits: allow })}
               onOnboardingChange={(order) => onUpdated({ ...form, onboarding_order: order })}
@@ -138,14 +153,12 @@ export function SubHeader({
           <TabStrip<FormTab>
             tabs={[
               { key: "questions", label: "Questions" },
+              ...(isImport ? [{ key: "source" as const, label: "Source" }] : []),
               { key: "responses", label: `Responses (${form.response_count})` },
             ]}
             activeKey={activeTab}
             onChange={(tab) => {
-              if (tab !== activeTab)
-                guard(() =>
-                  router.push(`/forms/${form.id}/${tab === "questions" ? "edit" : "responses"}`),
-                );
+              if (tab !== activeTab) guard(() => router.push(`/forms/${form.id}/${TAB_PATH[tab]}`));
             }}
           />
         </div>

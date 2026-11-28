@@ -166,7 +166,7 @@ export function FieldToolbar({
             <IconButton size={14} />
           </Button>
         )}
-        {BRANCHING_TYPES.includes(field.question_type) && (
+        {BRANCHING_TYPES.includes(field.question_type) && extension.allowsBranching !== false && (
           <Button
             type="button"
             variant={field.branchingEnabled ? "primary" : "secondary"}

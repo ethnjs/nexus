@@ -9,11 +9,12 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 - Its questions can't be required or branch, since a row is stored whatever it leaves blank. A `track_status_*` question is the one place this lifts a rule: elsewhere it must be required.
 - `Form.import_source` (`ImportSource`) says where rows come from (an upload's file type, or a Google Sheet's id and tab), whether a Google Form supplied the questions, and the identity columns.
 - `FormField.import_mapping` (`ImportMapping`) says how a question reads the source. Shapes are listed on the schema in `app/schemas/form_import.py`. A question with no mapping takes no data.
-- Managers read and change these through `GET`/`PATCH /forms/{id}/import/` and `PUT /forms/{id}/fields/`. `GET /forms/{id}/` never includes them, so members don't see column headers or the spreadsheet id.
+- Managers read and change these through `GET`/`PATCH /forms/{id}/import/` and `PUT /forms/{id}/fields/`. `GET /forms/{id}/` never includes them, so members don't see column headers or the spreadsheet id. A `PUT` without a question's mapping clears it, so saving an import form's questions also needs manage_members, like reading the mappings does.
 
 ## Sources
 
 - Rows are never stored. Each dry run or import reads the source again: a Google Sheet is fetched, and an upload is sent again.
+- Only the headers are kept, on `ImportSource.headers`, for the builder's column pickers. Every read of the source refreshes them, even a dry run or a run that fails, and picking a Google Sheet's tab reads that tab's.
 - Uploads are multipart and capped at 4 MB, under Vercel's request limit, since they pass through the frontend's proxy. A source may have up to 5,000 rows and 200 columns.
 - Blank headers become "Column C" and repeated ones "Phone (2)", so every column has a unique name for mappings to use.
 - Google access is one service account with read-only Sheets and Forms scopes. A TD shares the sheet and form with its email (`GET /tournaments/{id}/imports/service-account/`). Credentials come from `GOOGLE_SERVICE_ACCOUNT_JSON`, or the file at `google_service_account_file` locally.

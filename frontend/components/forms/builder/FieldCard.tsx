@@ -438,6 +438,9 @@ export function FieldCard({
               allowArchive={allowArchive}
               onOpenAddon={onOpenAddon}
             />
+            {addon.FieldFooter && (
+              <addon.FieldFooter field={field} onFieldChange={onFieldChange} expanded />
+            )}
 
             <div
               style={{ height: "1px", background: "var(--color-border)", margin: "18px 0 12px" }}
@@ -527,6 +530,9 @@ export function FieldCard({
                 optionLabel={optionLabel}
               />
             </div>
+            {addon.FieldFooter && (
+              <addon.FieldFooter field={field} onFieldChange={onFieldChange} expanded={false} />
+            )}
           </Card>
         )}
       </div>

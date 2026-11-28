@@ -2026,6 +2026,9 @@ export interface FormField {
   config: FormFieldConfig | null;
   created_at: string;
   updated_at: string;
+  /** Builder state for an import form's questions, merged in from importsApi.getSettings: no
+   *  form read carries it. Undefined on every other form. */
+  import_mapping?: ImportMapping | null;
 }
 
 // One entry in a PUT .../fields/ bulk-update payload — the full target state
@@ -2040,6 +2043,8 @@ export interface FormFieldInput {
   description?: string | null;
   question_type: FormQuestionType;
   config?: FormFieldConfig | null;
+  /** Import forms only. Omitted or null, the question takes no data. */
+  import_mapping?: ImportMapping | null;
 }
 
 /** A key live on one or more forms. Forms may share a key; a member's latest answer to it wins. */
@@ -2387,6 +2392,8 @@ export interface ImportSource {
   /** Set when a Google Form supplied the questions; their option labels are then locked. */
   google_form_id?: string | null;
   identity: ImportIdentity;
+  /** The source's column headers as last read; every dry run or import refreshes them. */
+  headers: string[];
 }
 
 export interface ImportSettings {
