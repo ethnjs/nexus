@@ -149,7 +149,7 @@ export function RunImportModal({
 }) {
   const isUpload = source.kind === "upload";
   const [file, setFile] = useState<File | null>(null);
-  const [emailInvited, setEmailInvited] = useState(false);
+  const [sendEmails, setSendEmails] = useState(false);
   const [dryRun, setDryRun] = useState<ImportReport | null>(null);
   const [result, setResult] = useState<ImportReport | null>(null);
   const [running, setRunning] = useState<"dry" | "import" | null>(null);
@@ -165,7 +165,7 @@ export function RunImportModal({
     try {
       const report = await importsApi.run(formId, {
         dryRun: asDryRun,
-        emailInvited: !asDryRun && emailInvited,
+        sendEmails: !asDryRun && sendEmails,
         file,
       });
       if (asDryRun) setDryRun(report);
@@ -237,13 +237,15 @@ export function RunImportModal({
             <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
                 <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
-                  Email invited people
+                  Email people
                 </span>
                 <span style={noteStyle}>
-                  Each new account gets an email to sign up and claim their account.
+                  {dryRun.sign_up_emails + dryRun.sign_in_emails === 0
+                    ? "Nobody new joins the tournament, so no one would be emailed."
+                    : `${plural(dryRun.sign_up_emails, "new account")} would get an email to sign up and claim it, and ${plural(dryRun.sign_in_emails, "existing account")} an email to sign in. People already in the tournament aren't emailed.`}
                 </span>
               </div>
-              <Switch checked={emailInvited} onChange={setEmailInvited} />
+              <Switch checked={sendEmails} onChange={setSendEmails} />
             </div>
             <p style={noteStyle}>
               Profile details (name, phone, school, etc.) fill only the accounts this import

@@ -37,5 +37,5 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 - New memberships have `source="import"` and no roles. Track statuses come only from the answers, through the same write-through as a submission, over the questions the import read.
 - Re-importing replaces the responses of the people in the source and keeps everyone else's. `submitted_at` and each answer's `answered_at` are the row's timestamp, or the import time when it has none.
 - The real run logs `form_imported` with the ids it created, so an import can be undone later.
-- With `email_invited`, each created account gets an email asking its owner to sign up with that address. Signing up, or resetting the password, claims the invited account; see `find_claimable_user` in `app/core/users.py`.
+- With `send_emails`, each person the import adds to the tournament gets an email that links to their imported response: an unclaimed (`invited`) account is asked to sign up with that address, an active one to sign in. People already in the tournament aren't emailed, so re-running an import doesn't email anyone twice. Signing up, or resetting the password, claims the invited account; see `find_claimable_user` in `app/core/users.py`.
 - Imported answers show on members' records and exports like published forms' answers (`Form.answers_show_on_members`).

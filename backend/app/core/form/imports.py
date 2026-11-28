@@ -46,7 +46,10 @@ class ImportResult:
 
     report: ImportReport
     invited_user_ids: list[int] = field(default_factory=list)
-    invited_emails: list[str] = field(default_factory=list)
+    # Who the import added to the tournament: an unclaimed account is asked to sign up, an
+    # active one to sign in. People already in the tournament hear nothing.
+    sign_up_emails: list[str] = field(default_factory=list)
+    sign_in_emails: list[str] = field(default_factory=list)
     membership_ids: list[int] = field(default_factory=list)
     response_ids: list[str] = field(default_factory=list)
     overwritten_response_ids: list[str] = field(default_factory=list)
@@ -235,7 +238,6 @@ def run_import(
             db.flush()
             report.invited_users += 1
             result.invited_user_ids.append(user.id)
-            result.invited_emails.append(user.email)
         else:
             report.existing_users += 1
 
@@ -248,6 +250,10 @@ def run_import(
             db.flush()
             report.new_memberships += 1
             result.membership_ids.append(membership.id)
+            if user.status == "invited":
+                result.sign_up_emails.append(user.email)
+            else:
+                result.sign_in_emails.append(user.email)
 
         existing = (
             db.query(FormResponse)
@@ -284,5 +290,7 @@ def run_import(
         report.imported += 1
 
     db.flush()
+    report.sign_up_emails = len(result.sign_up_emails)
+    report.sign_in_emails = len(result.sign_in_emails)
     report.problems = sorted(problems, key=lambda p: (p.row or 0, p.skipped is False))
     return result

@@ -492,15 +492,23 @@ def test_imported_answers_show_on_members_and_claim_emails(
 ):
     login(client, "td@test.com", "tdpass")
     form, (shirt, _) = _created(client, db, td_tournament)
-    rows = [",ann@example.com,Ann Lee,M,,\n", ",other@test.com,Zed Q,M,,\n"]
+    rows = [
+        ",ann@example.com,Ann Lee,M,,\n",
+        ",other@test.com,Zed Q,M,,\n",
+        ",td@test.com,T D,M,,\n",
+    ]
     res = client.post(
         f"/forms/{form.id}/import/",
-        data={"dry_run": "false", "email_invited": "true"},
+        data={"dry_run": "false", "send_emails": "true"},
         files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
     )
-    assert res.status_code == 200
-    # Only the account the import created is emailed.
-    assert [call.args[0] for call in mock_send_email.call_args_list] == ["ann@example.com"]
+    assert (res.json()["sign_up_emails"], res.json()["sign_in_emails"]) == (1, 1)
+    # A new account is asked to sign up and an active one to sign in, each linked to their
+    # response; td@test.com was already in the tournament, so hears nothing.
+    sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
+    assert sent.keys() == {"ann@example.com", "other@test.com"}
+    assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
+    assert f"redirect=%2Fforms%2F{form.id}%2Fview" in sent["other@test.com"]
 
     db.expire_all()
     ann = db.query(User).filter_by(email="ann@example.com").one()

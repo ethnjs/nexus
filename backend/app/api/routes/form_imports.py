@@ -48,7 +48,11 @@ from app.schemas.form_import import (
     ImportSettingsUpdate,
     ImportSource,
 )
-from app.services.email_service import send_import_claim_email, send_in_background
+from app.services.email_service import (
+    send_import_claim_email,
+    send_import_sign_in_email,
+    send_in_background,
+)
 from app.services.google_import import (
     GoogleImportClient,
     parse_form_url,
@@ -358,7 +362,7 @@ def update_import_settings(
 def import_rows(
     background_tasks: BackgroundTasks,
     dry_run: Annotated[bool, Form()] = True,
-    email_invited: Annotated[bool, Form()] = False,
+    send_emails: Annotated[bool, Form()] = False,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
     form: FormModel = Depends(require_import_form),
@@ -369,8 +373,9 @@ def import_rows(
     response from the person its email names. Existing active or invited accounts are attached,
     and an email with no account gets an invited one. Re-importing overwrites the responses of
     the people in the source and keeps everyone else's. With `dry_run` (the default) nothing is
-    saved, and the report says what the import would do. With `email_invited`, each account
-    the import creates gets an email asking its owner to sign up and claim it."""
+    saved, and the report says what the import would do. With `send_emails`, each person the
+    import adds to the tournament is emailed: an unclaimed account is asked to sign up and claim
+    it, an active one to sign in."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None and form.tournament is not None
@@ -424,12 +429,14 @@ def import_rows(
             "membership_ids": result.membership_ids,
             "response_ids": result.response_ids,
             "overwritten_response_ids": result.overwritten_response_ids,
-            "emailed": result.invited_emails if email_invited else [],
+            "emailed": result.sign_up_emails + result.sign_in_emails if send_emails else [],
         },
     )
     db.commit()
-    if email_invited:
+    if send_emails:
         name = tournament_display_name(form.tournament)
-        for email in result.invited_emails:
-            send_in_background(background_tasks, send_import_claim_email, email, name)
+        for email in result.sign_up_emails:
+            send_in_background(background_tasks, send_import_claim_email, email, name, form.id)
+        for email in result.sign_in_emails:
+            send_in_background(background_tasks, send_import_sign_in_email, email, name, form.id)
     return report

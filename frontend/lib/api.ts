@@ -2432,6 +2432,9 @@ export interface ImportReport {
   existing_users: number;
   new_memberships: number;
   overwritten_responses: number;
+  /** Who `sendEmails` emails (or would): only people the import adds to the tournament. */
+  sign_up_emails: number;
+  sign_in_emails: number;
   problems: ImportProblem[];
 }
 
@@ -2476,10 +2479,10 @@ export const importsApi = {
   updateSettings: (formId: string, body: { sheet_tab: string }) =>
     api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
-  run: (formId: string, body: { dryRun: boolean; emailInvited?: boolean; file?: File | null }) => {
+  run: (formId: string, body: { dryRun: boolean; sendEmails?: boolean; file?: File | null }) => {
     const data = new FormData();
     data.append("dry_run", String(body.dryRun));
-    data.append("email_invited", String(!!body.emailInvited));
+    data.append("send_emails", String(!!body.sendEmails));
     if (body.file) data.append("file", body.file);
     return api.post<ImportReport>(`/forms/${formId}/import/`, data);
   },
