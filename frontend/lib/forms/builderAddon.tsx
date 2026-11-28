@@ -34,8 +34,8 @@ export interface FieldExtension {
   requiredLocked?: boolean;
   /** Defaults to true. */
   allowsBranching?: boolean;
-  /** Set when option (and grid row/column) labels can't change: the reason. No new
-   *  options can be added either. */
+  /** Set when options (and grid rows and columns) are fixed, as the reason: labels can't
+   *  change, and no option can be added, removed or moved. */
   labelsLockedReason?: string;
   /** Defaults to true. */
   allowsCustomValues?: boolean;

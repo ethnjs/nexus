@@ -181,7 +181,8 @@ interface OptionsEditorProps {
   noun?: "option" | "row" | "column";
   /** Overrides the bullet questionType would pick. */
   bulletType?: BulletType;
-  /** Set when labels can't change, as the reason; no rows can be added either. */
+  /** Set when the rows are fixed, as the reason: labels can't change, and no row can be
+      added, removed or moved. */
   labelsLockedReason?: string;
   /** This field's validation messages (useFormValidation's per-field issues) —
       only consulted to gate the two option-shaped ones ("needs a label"/
@@ -362,7 +363,7 @@ export function OptionsEditor({
               trailing={trailing?.(option)}
               extra={extraFor?.(option)}
               error={errorFor(option)}
-              canRemove={liveOptions.length > 1}
+              canRemove={liveOptions.length > 1 && !labelsLockedReason}
               placeholder={Noun}
               allowArchive={allowArchive}
               autoFocus={option.clientKey === focusKey}
@@ -600,7 +601,7 @@ function OptionRow({
   autoFocus: boolean;
   /** The Other row: its label is fixed and it can't be dragged. */
   fixed?: boolean;
-  /** The label can't change, for this reason; the row still drags. */
+  /** The row is fixed in place with its label, for this reason. */
   labelLockedReason?: string;
   onChange: (label: string) => void;
   /** Archives or deletes depending on allowArchive — the row only knows it's
@@ -608,9 +609,10 @@ function OptionRow({
   onRemove: () => void;
   onEnter: () => void;
 }) {
+  const pinned = fixed || !!labelLockedReason;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: option.clientKey,
-    disabled: fixed,
+    disabled: pinned,
   });
   const [hovered, setHovered] = useState(false);
   // Translate, not Transform — CSS.Transform also emits the scaleX/scaleY
@@ -668,7 +670,7 @@ function OptionRow({
             display: "flex",
             cursor: "grab",
             color: "var(--color-text-tertiary)",
-            opacity: hovered && !fixed ? 1 : 0,
+            opacity: hovered && !pinned ? 1 : 0,
             transition: "opacity 100ms ease",
             touchAction: "none",
           }}
