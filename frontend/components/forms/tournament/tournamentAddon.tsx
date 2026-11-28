@@ -156,6 +156,7 @@ function PresetOptionsEditor({
   errors,
   allowArchive,
   onOpenAddon,
+  labelsLockedReason,
 }: AddonOptionsEditorProps) {
   const { tournament } = useTournamentBuilder();
   const kind = activePresetKind(field.field_key);
@@ -196,6 +197,7 @@ function PresetOptionsEditor({
       trackStatusEnabled={kind === "track_status" || !!field.config?.track_status_enabled}
       allowArchive={allowArchive}
       onRequireTrack={onOpenAddon}
+      labelsLockedReason={labelsLockedReason}
     />
   );
 }

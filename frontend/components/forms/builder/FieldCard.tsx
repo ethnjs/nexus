@@ -373,6 +373,7 @@ export function FieldCard({
                 variant="inline"
                 value={field.label}
                 onChange={(label) => onFieldChange({ label })}
+                locked={!!extension.wordingLockedReason}
                 placeholder="Question"
                 fullWidth
                 error={labelError}
@@ -397,6 +398,7 @@ export function FieldCard({
                   variant="rich"
                   value={field.description ?? ""}
                   onChange={(description) => onFieldChange({ description })}
+                  locked={!!extension.wordingLockedReason}
                   placeholder="Description"
                   size="sm"
                   fullWidth

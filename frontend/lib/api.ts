@@ -2395,6 +2395,8 @@ export interface ImportMapping {
   rank_labels?: string[] | null;
   /** Each destination is one question's. */
   lands_in?: ImportDestination | null;
+  /** The question came from the Google Form, so its wording and options stay as the form's. */
+  from_google_form?: boolean | null;
 }
 
 export interface ImportSource {

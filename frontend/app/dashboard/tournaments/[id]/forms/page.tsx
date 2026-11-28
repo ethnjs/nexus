@@ -439,16 +439,30 @@ export default function FormsPage() {
           title="No forms yet"
           description="Create a form to start collecting responses from members."
           action={
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setCreating(true)}
-              disabled={isArchived}
-              title={archivedReason}
-            >
-              <IconPlus size={14} /> New Form
-            </Button>
+            <div style={{ display: "flex", gap: "8px" }}>
+              {canImport && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setImporting(true)}
+                  disabled={isArchived}
+                  title={archivedReason}
+                >
+                  <IconUpload size={14} /> Import
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setCreating(true)}
+                disabled={isArchived}
+                title={archivedReason}
+              >
+                <IconPlus size={14} /> New Form
+              </Button>
+            </div>
           }
         />
       ) : (

@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useImportSource } from "@/components/forms/import/importAddon";
-import { destinationLabel, LandsIn } from "@/components/forms/import/LandsIn";
+import { destinationLabel, SavesTo } from "@/components/forms/import/SavesTo";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
 import type {
@@ -73,6 +73,7 @@ function newMapping(shape: ImportMappingShape, field: EditableField): ImportMapp
   return {
     shape,
     columns: [],
+    ...(field.import_mapping?.from_google_form ? { from_google_form: true } : {}),
     ...(shape === "grid_column" ? { match: "" } : {}),
     ...(shape === "ranked_rows"
       ? { rank_labels: Array.from({ length: ranks }, (_, i) => String(i + 1)) }
@@ -232,6 +233,7 @@ export function ImportMappingEditor({
       {mapping?.shape === "grid_column" && (
         <Input
           font="sans"
+          variant="secondary"
           label="Picked when its cell includes"
           value={mapping.match ?? ""}
           onChange={(e) => setMapping({ ...mapping, match: e.target.value })}
@@ -244,6 +246,7 @@ export function ImportMappingEditor({
       {mapping?.shape === "ranked_rows" && (
         <Input
           font="sans"
+          variant="secondary"
           label="Cell text for each rank"
           value={(mapping.rank_labels ?? []).join(", ")}
           onChange={(e) =>
@@ -314,7 +317,7 @@ export function ImportMappingEditor({
         </div>
       )}
 
-      <LandsIn
+      <SavesTo
         field={field}
         mapping={mapping}
         allFields={allFields}

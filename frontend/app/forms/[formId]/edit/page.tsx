@@ -64,11 +64,7 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
 
   const addon = useMemo(
     () =>
-      importSettings
-        ? importAddon(importSettings.source)
-        : form?.tournament_id != null
-          ? tournamentAddon
-          : undefined,
+      importSettings ? importAddon : form?.tournament_id != null ? tournamentAddon : undefined,
     [importSettings, form?.tournament_id],
   );
 
