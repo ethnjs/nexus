@@ -83,6 +83,12 @@ export interface AddonFieldFooterProps {
   allFields: EditableField[];
 }
 
+export interface AddonAsideProps {
+  fields: EditableField[];
+  /** Opens a question's card and scrolls to it. */
+  onOpenField: (clientKey: string) => void;
+}
+
 export interface FormBuilderAddon {
   /** Wraps the builder and loads whatever the add-on's hooks and components read. */
   Provider: ComponentType<{ form: Form; children: ReactNode }>;
@@ -97,6 +103,8 @@ export interface FormBuilderAddon {
   Toolbar: ComponentType<AddonToolbarProps> | null;
   /** Rendered at the foot of every question card. */
   FieldFooter?: ComponentType<AddonFieldFooterProps>;
+  /** Rendered beside the question list, with its live questions. */
+  Aside?: ComponentType<AddonAsideProps>;
   /** Validation the core runs alongside its own. */
   issuesFor: (field: ExtendableField, fields: ExtendableField[]) => string[];
   /** Messages shown in the add-on's popover instead of on the field card. */

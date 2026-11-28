@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext } from "react";
+import { ImportChecklist } from "@/components/forms/import/ImportChecklist";
 import { ImportMappingEditor } from "@/components/forms/import/ImportMappingEditor";
 import { tournamentAddon } from "@/components/forms/tournament/tournamentAddon";
 import type { ImportSource } from "@/lib/api";
@@ -29,6 +30,7 @@ function withImport(labelsLocked: boolean): FormBuilderAddon {
       ...(labelsLocked ? { labelsLockedReason: LABELS_LOCKED_REASON } : {}),
     }),
     FieldFooter: ImportMappingEditor,
+    Aside: ImportChecklist,
   };
 }
 

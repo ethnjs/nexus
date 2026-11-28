@@ -588,6 +588,15 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
 
   return (
     <SuspendCardScrollContext.Provider value={suspendCardScroll}>
+      {addon.Aside && (
+        <addon.Aside
+          fields={fields}
+          onOpenField={(clientKey) => {
+            setExpandedKey(clientKey);
+            setPendingScrollKey(clientKey);
+          }}
+        />
+      )}
       <div
         ref={listRef}
         style={{
