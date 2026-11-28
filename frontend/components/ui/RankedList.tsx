@@ -184,6 +184,7 @@ export function RankedList({
               maxResults={remainingOptions.length}
               error={error}
               size="md"
+              font="sans"
             />
           </div>
         </div>

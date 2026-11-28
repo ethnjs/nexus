@@ -75,20 +75,36 @@ def _grid_is_incomplete(field: FormField, value: Any) -> bool:
     return any(_is_blank(value.get(row_id)) for row_id in _live_ids((field.config or {})["rows"]))
 
 
+def _ranking_is_incomplete(field: FormField, value: Any) -> bool:
+    """A required ranking needs one pick, or every rank under require_all_ranks. Archived
+    options can leave fewer live options than ranks, which then caps how many are needed."""
+    if _is_blank(value):
+        return True
+    config = field.config or {}
+    if not config.get("require_all_ranks", True):
+        return False
+    needed = min(config["ranks"], len(_live_ids(config["options"])))
+    return not isinstance(value, dict) or len(value) < needed
+
+
 def missing_required_field_keys(fields: list[FormField], answers: dict[str, Any]) -> list[str]:
-    """field_keys of reachable, required fields left blank in `answers`."""
+    """field_keys of reachable, required fields left unanswered in `answers`."""
     reachable = compute_reachable_field_ids(fields, answers)
     return [
         field.field_key
         for field in fields
         if field.id in reachable
         and (field.config or {}).get("required")
-        and (
-            _grid_is_incomplete(field, answers.get(field.id))
-            if field.question_type in GRID_QUESTION_TYPES
-            else _is_blank(answers.get(field.id))
-        )
+        and _is_incomplete(field, answers.get(field.id))
     ]
+
+
+def _is_incomplete(field: FormField, value: Any) -> bool:
+    if field.question_type in GRID_QUESTION_TYPES:
+        return _grid_is_incomplete(field, value)
+    if field.question_type == "ranked_choice":
+        return _ranking_is_incomplete(field, value)
+    return _is_blank(value)
 
 
 def invalid_grid_answer_field_keys(fields: list[FormField], answers: dict[str, Any]) -> list[str]:

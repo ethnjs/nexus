@@ -859,7 +859,7 @@ function QuestionEditBody({
                 ? "Can't exceed the number of options."
                 : undefined;
             return (
-              <div style={{ marginTop: "12px" }}>
+              <div style={{ marginTop: "12px", display: "flex", gap: "12px" }}>
                 <div style={{ width: "100px" }}>
                   <Input
                     font="sans"
@@ -880,6 +880,25 @@ function QuestionEditBody({
                     fullWidth
                   />
                 </div>
+                {field.config?.required && (
+                  <div style={{ width: "140px" }}>
+                    <Dropdown
+                      label="Required"
+                      value={field.config.require_all_ranks === false ? "one" : "all"}
+                      onChange={(v) =>
+                        onFieldChange({
+                          config: { ...field.config, require_all_ranks: v === "all" },
+                        })
+                      }
+                      options={[
+                        { value: "all", label: "All ranks" },
+                        { value: "one", label: "At least one" },
+                      ]}
+                      size="sm"
+                      fullWidth
+                    />
+                  </div>
+                )}
               </div>
             );
           })()}

@@ -217,6 +217,33 @@ class TestMissingRequiredFieldKeys:
         fields = [_field("1", 1, config={"required": True})]
         assert missing_required_field_keys(fields, {"1": "hello"}) == []
 
+    def test_ranked_choice_required_modes(self):
+        options = [
+            {"option_id": "a", "value": "A", "label": "A"},
+            {"option_id": "b", "value": "B", "label": "B"},
+            {"option_id": "c", "value": "C", "label": "C", "is_archived": True},
+        ]
+
+        def ranked(**config):
+            return [
+                _field(
+                    "1",
+                    1,
+                    question_type="ranked_choice",
+                    config={"required": True, "ranks": 3, "options": options, **config},
+                )
+            ]
+
+        partial = {"1": {"1": "a"}}
+        full = {"1": {"1": "a", "2": "b"}}
+        # No key means all ranks, capped at the two live options.
+        assert missing_required_field_keys(ranked(), partial) == ["field_1"]
+        assert missing_required_field_keys(ranked(), full) == []
+        at_least_one = ranked(require_all_ranks=False)
+        assert missing_required_field_keys(at_least_one, partial) == []
+        assert missing_required_field_keys(at_least_one, {}) == ["field_1"]
+        assert missing_required_field_keys(ranked(required=False), partial) == []
+
 
 class TestDuplicateRankedChoiceFieldKeys:
     def _ranked_field(self, id, field_key=None):

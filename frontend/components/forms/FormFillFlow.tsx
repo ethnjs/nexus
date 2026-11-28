@@ -25,15 +25,18 @@ function isBlank(value: unknown): boolean {
   return false;
 }
 
-// A started ranking must fill every slot, even on an optional question.
 function fieldErrorMessage(field: FormField, value: unknown): string | undefined {
   const required = !!field.config?.required;
   if (field.question_type === "ranked_choice") {
-    const ranks = field.config?.ranks ?? 0;
     const pickedCount =
       value && typeof value === "object" ? Object.keys(value as object).length : 0;
-    if (pickedCount === 0) return required ? "This can't be empty." : undefined;
-    if (pickedCount < ranks) return "All ranks must be filled.";
+    if (!required) return undefined;
+    if (pickedCount === 0) return "This can't be empty.";
+    // Archived options can leave fewer live options than ranks; mirrors _ranking_is_incomplete.
+    const liveOptions = (field.config?.options ?? []).filter((o) => !o.is_archived).length;
+    const needed = Math.min(field.config?.ranks ?? 0, liveOptions);
+    if (field.config?.require_all_ranks !== false && pickedCount < needed)
+      return "All ranks must be filled.";
     return undefined;
   }
   if (field.question_type === "grid_single" || field.question_type === "grid_multiple") {
