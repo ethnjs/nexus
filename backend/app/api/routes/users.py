@@ -215,6 +215,13 @@ def admin_update_user(
                 detail="You cannot deactivate your own account here — use account settings",
             )
 
+    if updates.get("status") == "active" and user.status == "invited":
+        # It has no password yet; its owner activates it by signing up with that email.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An invited account becomes active when its owner signs up",
+        )
+
     # Deactivated and locked users lose their Discord roles; reactivated ones get them back.
     if "status" in updates and updates["status"] != user.status:
         mark_user_everywhere(db, user.id)

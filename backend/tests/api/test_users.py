@@ -178,6 +178,16 @@ class TestAdminUpdateUser:
         assert res.status_code == 200
         assert res.json()["status"] == "deactivated"
 
+    def test_invited_account_cannot_be_made_active(self, client, admin_user, db):
+        alice = _db_user(db)
+        alice.status = "invited"
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        res = client.patch(f"/admin/users/{alice.id}/", json={"status": "active"})
+        assert res.status_code == 400
+        db.expire_all()
+        assert db.get(User, alice.id).status == "invited"
+
     def test_disabled_user_cannot_login(self, client, admin_user, db):
         # Confirms disabling actually revokes access, not just flips a flag
         alice = _db_user(db, email="alice@example.com")
