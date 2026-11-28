@@ -356,7 +356,8 @@ def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):
     csv = (
         b"Email,Name,University/Employer,Year in school,T-shirt size\n"
         b"stu@example.com,Stu Dent,PTU,Sophomore,Large\n"
-        b"td@test.com,Someone Else,Acme,Alumni,S\n"
+        b"td@test.com,Someone Else,Acme,Alumni,Huge\n"
+        b"new@example.com,New Person,,,Huge\n"
     )
     form_id = _create(
         client, td_tournament, files={"file": ("people.csv", csv, "text/csv")}
@@ -366,7 +367,9 @@ def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):
         data={"dry_run": "false"},
         files={"file": ("people.csv", csv, "text/csv")},
     )
-    assert res.json()["imported"] == 2
+    assert res.json()["imported"] == 3
+    # An unreadable profile cell matters only for an account the import creates.
+    assert [p["email"] for p in res.json()["problems"]] == ["new@example.com"]
     db.expire_all()
     stu = db.query(User).filter_by(email="stu@example.com").one()
     assert (stu.university_id, stu.student_status, stu.year_level, stu.shirt_size) == (

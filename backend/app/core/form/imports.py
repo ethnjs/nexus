@@ -219,6 +219,10 @@ def run_import(
             )
             continue
         if user is None:
+            problems += [
+                ImportProblem(row=row.number, email=person.email, message=m)
+                for m in person.profile_problems
+            ]
             user = User(
                 email=person.email,
                 first_name=person.first_name,
