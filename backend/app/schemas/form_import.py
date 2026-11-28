@@ -146,4 +146,8 @@ class ImportReport(BaseModel):
     existing_users: int
     new_memberships: int
     overwritten_responses: int
+    # The emails `send_emails` sends (or would): sign up for an unclaimed account, sign in for
+    # an active one, each only to someone the import adds to the tournament.
+    sign_up_emails: int = 0
+    sign_in_emails: int = 0
     problems: list[ImportProblem]

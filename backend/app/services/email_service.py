@@ -504,22 +504,50 @@ async def send_invite_email(
     )
 
 
-async def send_import_claim_email(to: str, tournament_name: str) -> None:
+def _import_email(
+    to: str, tournament_name: str, form_id: str, paragraph: str, cta_label: str, path: str
+) -> _Email:
+    # The link fills in their email and lands them on their imported response afterwards.
+    query = urlencode({"email": to, "redirect": f"/forms/{form_id}/view"})
+    return _Email(
+        subject=f"You've been added to {tournament_name}",
+        heading=f"You've been added to {tournament_name}",
+        paragraphs=[paragraph],
+        cta_label=cta_label,
+        cta_url=f"{_cta_url(path)}?{query}",
+        # Not "you can ignore this": their details are already on NEXUS, and they may want
+        # them removed.
+        footnote=f"If you weren't expecting this, email {_SUPPORT_EMAIL}.",
+    )
+
+
+async def send_import_claim_email(to: str, tournament_name: str, form_id: str) -> None:
     """To someone an import added to a tournament, whose account waits for them to claim it."""
     await _send_email(
         to,
-        _Email(
-            subject=f"You've been added to {tournament_name}",
-            heading=f"You've been added to {tournament_name}",
-            paragraphs=[
-                "You have been added as a volunteer on NEXUS, a volunteer management system "
-                "for Science Olympiad.",
-            ],
-            cta_label="Create account",
-            cta_url=f"{_cta_url('/sign-up')}?{urlencode({'email': to})}",
-            # Not "you can ignore this": their details are already on NEXUS, and they may want
-            # them removed.
-            footnote=f"If you weren't expecting this, email {_SUPPORT_EMAIL}.",
+        _import_email(
+            to,
+            tournament_name,
+            form_id,
+            "You have been added as a volunteer on NEXUS, a volunteer management system for "
+            "Science Olympiad.",
+            "Create account",
+            "/sign-up",
+        ),
+    )
+
+
+async def send_import_sign_in_email(to: str, tournament_name: str, form_id: str) -> None:
+    """To someone with an active account whom an import added to a tournament."""
+    await _send_email(
+        to,
+        _import_email(
+            to,
+            tournament_name,
+            form_id,
+            "You have been added as a volunteer on NEXUS. Sign in to see your information.",
+            "Sign in",
+            "/sign-in",
         ),
     )
 

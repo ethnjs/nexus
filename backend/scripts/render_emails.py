@@ -20,6 +20,7 @@ OLD = "current-address@example.com"
 TOKEN = "placeholder-token"
 CODE = "123456"
 TOURNAMENT = "2026 SoCal Invitational"
+FORM_ID = "AbCdEfGhIjKl"
 
 Sent = tuple[str, str, str, str]
 
@@ -44,7 +45,8 @@ async def _render_all() -> list[Sent]:
         await email_service.send_discord_unlinked_notice(TO, "tdhandle")
         await email_service.send_password_changed_notice(TO)
         await email_service.send_invite_email(TO, TOURNAMENT, join_url, ["Event Supervisor"])
-        await email_service.send_import_claim_email(TO, TOURNAMENT)
+        await email_service.send_import_claim_email(TO, TOURNAMENT, FORM_ID)
+        await email_service.send_import_sign_in_email(TO, TOURNAMENT, FORM_ID)
     return sent
 
 
