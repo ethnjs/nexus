@@ -723,6 +723,16 @@ def bulk_update_fields(
                 status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
             )
         _reject_required_and_branching(payload)
+        destinations = [
+            e.import_mapping.lands_in
+            for e in payload.fields
+            if e.import_mapping is not None and e.import_mapping.lands_in is not None
+        ]
+        if len(destinations) != len(set(destinations)):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Two questions land in the same place",
+            )
     elif any(entry.import_mapping is not None for entry in payload.fields):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

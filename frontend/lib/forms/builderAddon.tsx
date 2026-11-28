@@ -80,6 +80,7 @@ export interface AddonFieldFooterProps {
   onFieldChange: (updates: Partial<EditableField>) => void;
   /** The card is open for editing; otherwise it's the collapsed preview. */
   expanded: boolean;
+  allFields: EditableField[];
 }
 
 export interface FormBuilderAddon {

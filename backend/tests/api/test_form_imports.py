@@ -87,18 +87,17 @@ def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
         "Avail [Sat]",
         "Avail [Sun]",
     ]
-    assert form.import_source["identity"] == {
-        "email": "Email Address",
-        "full_name": "Name",
-        "timestamp": "Timestamp",
-    }
     assert db.query(TournamentForm).filter_by(form_id=form.id).one()
     fields = db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
-    assert [(f.field_key, f.question_type) for f in fields] == [
-        ("shirt", "single_select_dropdown"),
-        ("avail", "grid_single"),
+    # Person columns become questions too, first, landing where they belong.
+    assert [(f.field_key, f.question_type, f.import_mapping.get("lands_in")) for f in fields] == [
+        ("email_address", "short_text", "email"),
+        ("name", "short_text", "full_name"),
+        ("timestamp", "short_text", "timestamp"),
+        ("shirt", "single_select_dropdown", None),
+        ("avail", "grid_single", None),
     ]
-    assert fields[1].import_mapping["shape"] == "grid"
+    assert fields[-1].import_mapping["shape"] == "grid"
 
 
 def test_needs_both_forms_and_members_permissions(client, db, td_user, td_tournament, other_user):
@@ -146,7 +145,7 @@ def test_google_sheet_with_form(client, db, td_user, td_tournament, google):
     assert form.import_source["spreadsheet_id"] == "abc123"
     assert (form.title, form.description) == ("Interest", "Thanks for helping!")
     assert form.import_source["google_form_id"] == "form9"
-    shirt = db.query(FormField).filter_by(form_id=form.id).one()
+    shirt = db.query(FormField).filter_by(form_id=form.id, label="Shirt").one()
     # The form supplies every option, not just the ones answered.
     assert [o["label"] for o in shirt.config["options"]] == ["S", "M", "L"]
 
@@ -192,9 +191,18 @@ def test_tabs(client, td_user, td_tournament, google):
 
 
 def _created(client, db, tournament):
+    """The form and its questions that land nowhere; see `_people` for the rest."""
     form = db.get(Form, _create(client, tournament).json()["id"])
-    fields = db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
-    return form, fields
+    return form, [f for f in _fields(db, form) if not f.import_mapping.get("lands_in")]
+
+
+def _fields(db, form):
+    return db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
+
+
+def _people(db, form):
+    """PUT entries for the questions that land in a destination, which an import needs."""
+    return [_entry(f) for f in _fields(db, form) if f.import_mapping.get("lands_in")]
 
 
 def _entry(field, **overrides):
@@ -214,14 +222,11 @@ def test_import_settings_read_and_update(client, db, td_user, td_tournament):
     form, fields = _created(client, db, td_tournament)
 
     settings = client.get(f"/forms/{form.id}/import/").json()
-    assert settings["source"]["identity"]["email"] == "Email Address"
     shirt_mapping = settings["mappings"][fields[0].id]
     assert (shirt_mapping["shape"], shirt_mapping["columns"][0]["header"]) == ("column", "Shirt")
+    landed = {m["lands_in"] for m in settings["mappings"].values()}
+    assert landed == {"email", "timestamp", "full_name", None}
 
-    identity = {"email": "Email Address", "first_name": "Name"}
-    res = client.patch(f"/forms/{form.id}/import/", json={"identity": identity})
-    saved = res.json()["source"]["identity"]
-    assert {k: v for k, v in saved.items() if v} == identity
     assert client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "x"}).status_code == 422
 
     standard = Form(
@@ -235,6 +240,7 @@ def test_import_settings_read_and_update(client, db, td_user, td_tournament):
 def test_saving_fields_checks_and_keeps_mappings(client, db, td_user, td_tournament):
     login(client, "td@test.com", "tdpass")
     form, (shirt, grid) = _created(client, db, td_tournament)
+    people = _people(db, form)
     url = f"/forms/{form.id}/fields/"
 
     assert client.put(url, json={"fields": [_entry(shirt), _entry(grid)]}).status_code == 200
@@ -251,9 +257,14 @@ def test_saving_fields_checks_and_keeps_mappings(client, db, td_user, td_tournam
         config={"required": False, "max_length": 50},
         import_mapping=grid.import_mapping,
     )
+    grid_landing = {**grid.import_mapping, "lands_in": "major"}
+    twice = {"shape": "column", "columns": [{"header": "Shirt"}], "lands_in": "email"}
     for bad in (
         [_entry(shirt), _entry(grid, import_mapping=unknown_row)],
         [text_with_grid_mapping, _entry(grid)],
+        # Only a column mapping lands, and each destination is one question's.
+        [_entry(shirt), _entry(grid, import_mapping=grid_landing)],
+        [*people, _entry(shirt, import_mapping=twice), _entry(grid)],
     ):
         assert client.put(url, json={"fields": bad}).status_code == 422
 
@@ -330,7 +341,7 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     assert answers[shirt.id]["label"] == "M"
     # The bad Shirt cell drops only that answer; the grid still imports.
     other_answers = {a.field_id for a in _response(db, form, other_user).answers}
-    assert other_answers == {grid.id}
+    assert {shirt.id, grid.id} & other_answers == {grid.id}
     # An existing account is attached, never rewritten.
     assert other_user.first_name != "Zed"
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
@@ -409,7 +420,7 @@ def test_reimport_overwrites_people_in_the_file_and_keeps_the_rest(
     ann = db.query(User).filter_by(email="ann@example.com").one()
     bo = db.query(User).filter_by(email="bo@example.com").one()
     assert shirt.id not in {a.field_id for a in _response(db, form, ann).answers}
-    assert {a.field_id for a in _response(db, form, bo).answers} == {shirt.id}
+    assert shirt.id in {a.field_id for a in _response(db, form, bo).answers}
 
 
 def test_import_writes_through_track_status(client, db, td_user, td_tournament):
@@ -433,7 +444,8 @@ def test_import_writes_through_track_status(client, db, td_user, td_tournament):
         "import_mapping": {"shape": "column", "columns": [{"header": "Avail [Sun]"}]},
     }
     res = client.put(
-        f"/forms/{form.id}/fields/", json={"fields": [_entry(shirt), _entry(grid), attending]}
+        f"/forms/{form.id}/fields/",
+        json={"fields": [*_people(db, form), _entry(shirt), _entry(grid), attending]},
     )
     assert res.status_code == 200
     _run(client, form, [",ann@example.com,Ann Lee,M,AM,Yes\n"])
@@ -459,6 +471,14 @@ def test_import_source_rejections(client, db, td_user, td_tournament):
     db.expire_all()
     assert db.get(Form, form.id).import_source["headers"] == ["Name", "Shirt"]
 
+    # Without a question landing in Account email, no row can be matched.
+    form = db.get(Form, form.id)
+    shirt, grid = (f for f in _fields(db, form) if not f.import_mapping.get("lands_in"))
+    client.put(f"/forms/{form.id}/fields/", json={"fields": [_entry(shirt), _entry(grid)]})
+    unmatched = _run(client, form, [",ann@example.com,Ann Lee,M,AM,PM\n"], dry_run=True)
+    assert unmatched.status_code == 422
+    assert "Account email" in unmatched.json()["detail"]
+
 
 def test_imported_answers_show_on_members_and_claim_emails(
     client, db, td_user, td_tournament, other_user, mock_send_email
@@ -481,4 +501,5 @@ def test_imported_answers_show_on_members_and_claim_emails(
     custom = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()[
         "custom_responses"
     ]
-    assert [(a["field_key"], a["value"]["label"]) for a in custom] == [("shirt", "M")]
+    shirt = next(a for a in custom if a["field_key"] == "shirt")
+    assert shirt["value"]["label"] == "M"

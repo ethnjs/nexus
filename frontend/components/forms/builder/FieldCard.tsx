@@ -439,7 +439,12 @@ export function FieldCard({
               onOpenAddon={onOpenAddon}
             />
             {addon.FieldFooter && (
-              <addon.FieldFooter field={field} onFieldChange={onFieldChange} expanded />
+              <addon.FieldFooter
+                field={field}
+                onFieldChange={onFieldChange}
+                expanded
+                allFields={allFields}
+              />
             )}
 
             <div
@@ -531,7 +536,12 @@ export function FieldCard({
               />
             </div>
             {addon.FieldFooter && (
-              <addon.FieldFooter field={field} onFieldChange={onFieldChange} expanded={false} />
+              <addon.FieldFooter
+                field={field}
+                onFieldChange={onFieldChange}
+                expanded={false}
+                allFields={allFields}
+              />
             )}
           </Card>
         )}

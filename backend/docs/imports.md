@@ -7,8 +7,8 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 - An import form is a `Form` with `kind="import"`. Only imports fill it: it's never published, submitting or editing a response returns 409, and it can't join onboarding or have prerequisites (422).
 - It has a `TournamentForm` row like any tournament form, so a member who was imported sees their response as completed and read-only. Everyone else gets a 404.
 - Its questions can't be required or branch, since a row is stored whatever it leaves blank. A `track_status_*` question is the one place this lifts a rule: elsewhere it must be required.
-- `Form.import_source` (`ImportSource`) says where rows come from (an upload's file type, or a Google Sheet's id and tab), whether a Google Form supplied the questions, and the identity columns.
-- `FormField.import_mapping` (`ImportMapping`) says how a question reads the source. Shapes are listed on the schema in `app/schemas/form_import.py`. A question with no mapping takes no data.
+- `Form.import_source` (`ImportSource`) says where rows come from (an upload's file type, or a Google Sheet's id and tab), and whether a Google Form supplied the questions.
+- `FormField.import_mapping` (`ImportMapping`) says how a question reads the source, and with `lands_in`, where a column question's cells also land: Account email (matches or invites the row's person, and is required to run), Submitted time, or a profile column. Each destination is one question's, and the question keeps its answers too. Shapes are listed on the schema in `app/schemas/form_import.py`. A question with no mapping takes no data.
 - Managers read and change these through `GET`/`PATCH /forms/{id}/import/` and `PUT /forms/{id}/fields/`. `GET /forms/{id}/` never includes them, so members don't see column headers or the spreadsheet id. A `PUT` without a question's mapping clears it, so saving an import form's questions also needs manage_members, like reading the mappings does.
 
 ## Sources
@@ -23,7 +23,7 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 ## Inference
 
 - Creating an import form proposes its questions (`infer_fields`). With a Google Form, the import form takes its title and description, its questions come first, in its order, with their types and full option lists. Then every column the form didn't cover is guessed from its values: `Title [Row]` groups become grids, cells joined with ", " become checkboxes, a few repeated values become a dropdown, and the rest become text.
-- Person columns (`ImportIdentity`: email, name, phone, timestamp, and profile columns such as pronouns, affiliation, year in school, major, graduation year, shirt size and dietary restriction) are picked from the headers and never become questions.
+- Person columns (email, name, phone, timestamp, and profile columns such as pronouns, affiliation, year in school, major, graduation year, shirt size and dietary restriction) are picked from the headers and become the first questions, landing in their destinations. `identity_of` in `imports.py` gathers them back into an `ImportIdentity` for a run.
 - When a Google Form supplied the options, the builder locks their labels, because cells match option labels. Otherwise labels stay editable. Display cleanup goes in each option's `value`.
 
 ## Running an import

@@ -44,13 +44,25 @@ def _live(choices: list[dict]) -> list[dict]:
     return [c for c in choices if not c.get("is_archived")]
 
 
+# A destination takes a cell's raw text, so only questions with one answer per cell land.
+DESTINATION_QUESTION_TYPES = {
+    "short_text",
+    "long_text",
+    "single_select_radio",
+    "single_select_dropdown",
+}
+
+
 def validate_import_mapping(question_type: str, config: dict, mapping: ImportMapping) -> None:
-    """The mapping suits the question: its shape fits the type, and every option it names is
-    one of the question's live options (a grid's rows)."""
+    """The mapping suits the question: its shape fits the type, a destination is on a question
+    with one answer per cell, and every option it names is one of the question's live options
+    (a grid's rows)."""
     if question_type not in SHAPE_QUESTION_TYPES[mapping.shape]:
         raise FormFieldValidationError(
             f"a {mapping.shape} mapping can't fill a {question_type} question"
         )
+    if mapping.lands_in is not None and question_type not in DESTINATION_QUESTION_TYPES:
+        raise FormFieldValidationError(f"a {question_type} question can't land in a profile")
     targets = config.get("rows" if mapping.shape == "grid" else "options") or []
     live_ids = {c["option_id"] for c in _live(targets)}
     named = [c.option_id for c in mapping.columns if c.option_id is not None]

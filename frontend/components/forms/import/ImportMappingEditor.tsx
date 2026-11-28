@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useImportSource } from "@/components/forms/import/importAddon";
+import { destinationLabel, LandsIn } from "@/components/forms/import/LandsIn";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
 import type {
@@ -95,12 +96,20 @@ function newOptionId(): string {
 
 function summary(mapping: ImportMapping | null | undefined): string {
   if (!mapping || mapping.columns.length === 0) return "No column picked yet";
-  if (mapping.shape === "column") return `Reads ${mapping.columns[0].header}`;
+  if (mapping.shape === "column")
+    return mapping.lands_in
+      ? `Reads ${mapping.columns[0].header} into ${destinationLabel(mapping.lands_in)}`
+      : `Reads ${mapping.columns[0].header}`;
   return `Reads ${mapping.columns.length} columns`;
 }
 
 /** Edits how one question on an import form reads the source, and summarizes it when collapsed. */
-export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFieldFooterProps) {
+export function ImportMappingEditor({
+  field,
+  onFieldChange,
+  expanded,
+  allFields,
+}: AddonFieldFooterProps) {
   const source = useImportSource();
   const fitting = shapesFor(field.question_type);
   const stored = field.import_mapping ?? null;
@@ -297,6 +306,13 @@ export function ImportMappingEditor({ field, onFieldChange, expanded }: AddonFie
           })}
         </div>
       )}
+
+      <LandsIn
+        field={field}
+        mapping={mapping}
+        allFields={allFields}
+        onFieldChange={onFieldChange}
+      />
 
       {missing.length > 0 && (
         <p style={{ ...noteStyle, color: "var(--color-danger)" }}>

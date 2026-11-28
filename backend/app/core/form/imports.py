@@ -23,10 +23,10 @@ from app.models.models import (
     utcnow,
 )
 from app.schemas.form_import import (
+    ImportIdentity,
     ImportMapping,
     ImportProblem,
     ImportReport,
-    ImportSource,
 )
 
 # An email whose account is in these states attaches; anything else is skipped.
@@ -52,12 +52,21 @@ class ImportResult:
     overwritten_response_ids: list[str] = field(default_factory=list)
 
 
-def _missing_columns(source: ImportSource, fields: list[FormField], headers: set[str]):
-    missing_identity = [h for h in source.identity.model_dump().values() if h and h not in headers]
-    if missing_identity:
-        raise ImportSourceError(
-            f"The source has no column named {', '.join(repr(h) for h in missing_identity)}."
-        )
+def identity_of(fields: list[FormField]) -> ImportIdentity:
+    """The column each destination reads, from the questions that land in one."""
+    columns = {
+        f.import_mapping["lands_in"]: f.import_mapping["columns"][0]["header"]
+        for f in fields
+        if f.import_mapping and f.import_mapping.get("lands_in")
+    }
+    if "email" not in columns:
+        raise ImportSourceError("No question lands in Account email, so rows can't be matched.")
+    return ImportIdentity.model_validate(columns)
+
+
+def _missing_columns(identity: ImportIdentity, fields: list[FormField], headers: set[str]):
+    if identity.email not in headers:
+        raise ImportSourceError(f"The source has no column named {identity.email!r}.")
     problems = []
     for f in fields:
         assert f.import_mapping is not None
@@ -84,7 +93,7 @@ def _universities(db: Session) -> dict[str, int]:
 
 def _parse_rows(
     table: SourceTable,
-    source: ImportSource,
+    identity: ImportIdentity,
     fields: list[FormField],
     timezone: str,
     universities: dict[str, int],
@@ -95,7 +104,7 @@ def _parse_rows(
     for index, cells in enumerate(table.rows):
         number = index + 2
         by_header: dict[str, Cell] = dict(zip(table.headers, cells, strict=True))
-        person = parse_person(source.identity, by_header, timezone, universities)
+        person = parse_person(identity, by_header, timezone, universities)
         if person.email is None:
             # The email problem comes first; nothing else matters for a row that won't import.
             problems.append(ImportProblem(row=number, message=person.problems[0], skipped=True))
@@ -151,7 +160,6 @@ def run_import(
     """Writes every row's person, membership, response and write-through. Doesn't commit or
     roll back; the caller does one or the other by `dry_run`."""
     assert form.import_source is not None and form.tournament_id is not None
-    source = ImportSource.model_validate(form.import_source)
     fields = (
         db.query(FormField)
         .filter(FormField.form_id == form.id, FormField.is_archived == False)  # noqa: E712
@@ -159,14 +167,15 @@ def run_import(
         .all()
     )
     mapped = [f for f in fields if f.import_mapping]
-    problems = _missing_columns(source, mapped, set(table.headers))
+    identity = identity_of(mapped)
+    problems = _missing_columns(identity, mapped, set(table.headers))
     present = [
         f
         for f in mapped
         if f.import_mapping is not None
         and all(c["header"] in table.headers for c in f.import_mapping["columns"])
     ]
-    parsed, row_problems = _parse_rows(table, source, present, timezone, _universities(db))
+    parsed, row_problems = _parse_rows(table, identity, present, timezone, _universities(db))
     rows, duplicate_problems = _latest_per_email(parsed)
     problems += row_problems + duplicate_problems
 

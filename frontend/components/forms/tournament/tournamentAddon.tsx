@@ -113,7 +113,7 @@ function TournamentBuilderProvider({ form, children }: { form: Form; children: R
   );
 }
 
-function useTournamentBuilder(): TournamentBuilderData {
+export function useTournamentBuilder(): TournamentBuilderData {
   return useContext(TournamentBuilderContext);
 }
 
