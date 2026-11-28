@@ -91,9 +91,9 @@ def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
     fields = db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
     # Person columns become questions too, first, landing where they belong.
     assert [(f.field_key, f.question_type, f.import_mapping.get("lands_in")) for f in fields] == [
-        ("email_address", "short_text", "email"),
-        ("name", "short_text", "full_name"),
-        ("timestamp", "short_text", "timestamp"),
+        ("account_email", "short_text", "email"),
+        ("account_full_name", "short_text", "full_name"),
+        ("account_timestamp", "short_text", "timestamp"),
         ("shirt", "single_select_dropdown", None),
         ("avail", "grid_single", None),
     ]
@@ -503,3 +503,5 @@ def test_imported_answers_show_on_members_and_claim_emails(
     ]
     shirt = next(a for a in custom if a["field_key"] == "shirt")
     assert shirt["value"]["label"] == "M"
+    # The email, name and timestamp questions saved to the account, which already shows them.
+    assert {a["field_key"] for a in custom} == {"shirt"}

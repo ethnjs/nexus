@@ -412,7 +412,9 @@ def get_custom_form_answers_bulk(
     by_membership: dict[int, dict[str, MembershipCustomAnswerRead]] = {}
     for answer, field, form, membership_id in rows:
         assert membership_id is not None
-        if any(pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS):
+        if field.saves_to_account or any(
+            pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
+        ):
             continue
         by_membership.setdefault(membership_id, {})[field.field_key] = MembershipCustomAnswerRead(
             form_title=form.title or form.name,

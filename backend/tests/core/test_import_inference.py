@@ -93,6 +93,14 @@ def test_form_questions_come_first_and_trim_titles():
         ("Shirt", "single_select_radio", None),
         ("Extra", "short_text", None),
     ]
+    # The form's own questions are marked, so the builder keeps their wording and options.
+    assert [bool(f.import_mapping.from_google_form) for f in inferred.fields] == [
+        True,
+        False,
+        True,
+        True,
+        False,
+    ]
     shirt = inferred.fields[3]
     assert [o["label"] for o in shirt.config["options"]] == ["S", "M", "Other"]
     assert shirt.config["options"][-1]["is_other"] is True
@@ -101,4 +109,4 @@ def test_form_questions_come_first_and_trim_titles():
 def test_field_keys_are_unique():
     table = _table(["Email", "Event pick", "Event-pick", "!!!"], ["a@x.com", "", "", ""])
     keys = field_keys(infer_fields(table).fields)
-    assert keys == ["email", "event_pick", "event_pick_2", "column_d"]
+    assert keys == ["account_email", "event_pick", "event_pick_2", "column_d"]

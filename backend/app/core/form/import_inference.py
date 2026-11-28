@@ -143,7 +143,7 @@ def _from_question(question: GoogleQuestion, headers: set[str]) -> InferredField
                 "rows": rows,
                 "columns": _choices([c.strip() for c in question.options]),
             },
-            import_mapping=ImportMapping(shape="grid", columns=columns),
+            import_mapping=ImportMapping(shape="grid", columns=columns, from_google_form=True),
         )
 
     if title not in headers:
@@ -160,7 +160,9 @@ def _from_question(question: GoogleQuestion, headers: set[str]) -> InferredField
         question_type=question_type,
         description=question.description,
         config=config,
-        import_mapping=ImportMapping(shape="column", columns=[ImportColumn(header=title)]),
+        import_mapping=ImportMapping(
+            shape="column", columns=[ImportColumn(header=title)], from_google_form=True
+        ),
     )
 
 
@@ -281,10 +283,16 @@ def infer_fields(
 
 
 def field_keys(fields: list[InferredField]) -> list[str]:
-    """A unique key per field, slugified from its label."""
+    """A unique key per field, slugified from its label; `account_<destination>` for a question
+    saved to the account, whose key shows on no member record."""
     keys: list[str] = []
     for i, f in enumerate(fields):
-        base = slugify(f.label) or f"column_{column_letter(i).lower()}"
+        lands_in = f.import_mapping.lands_in
+        base = (
+            f"account_{lands_in}"
+            if lands_in
+            else slugify(f.label) or f"column_{column_letter(i).lower()}"
+        )
         key, n = base, 2
         while key in keys:
             suffix = f"_{n}"
