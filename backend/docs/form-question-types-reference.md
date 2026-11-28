@@ -57,7 +57,7 @@ Availability answers stored bare `option_id`s until revision 17852c91b77c, which
 | `single_select_radio` | `required`, `options`, `display_style` (`"list"` or `"buttons"`), `track_status_enabled`, `show_shift_times` | one snapshot | yes |
 | `single_select_dropdown` | `required`, `options` | one snapshot | yes |
 | `multi_select_checkbox` | `required`, `options`, `display_style`, `track_status_enabled`, `show_shift_times` | list of snapshots | no |
-| `ranked_choice` | `required`, `options`, `ranks` | `{"1": snapshot, "2": snapshot}` | no |
+| `ranked_choice` | `required`, `require_all_ranks` (default `true`), `options`, `ranks` | `{"1": snapshot, "2": snapshot}` | no |
 | `short_text`, `long_text` | `required`, `max_length` | string | no |
 | `grid_single` | `required`, `rows`, `columns`, `one_per_column` | `{row_id: snapshot}` | no |
 | `grid_multiple` | `required`, `rows`, `columns` | `{row_id: [snapshots]}` | no |

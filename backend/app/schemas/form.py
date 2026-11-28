@@ -175,6 +175,8 @@ class MultiSelectCheckboxConfig(BaseModel):
 class RankedChoiceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     required: bool
+    # When required: every rank must be filled, or else at least one.
+    require_all_ranks: bool = True
     ranks: int = Field(gt=0)
     options: list[PlainOption]
 
