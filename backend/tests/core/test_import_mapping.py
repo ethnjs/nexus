@@ -259,7 +259,7 @@ def test_parse_person_profile():
         "year_level": 1,
     }
     # A student's unlisted school is left out, not taken for an employer.
-    assert person.problems == ["'Nowhere College' isn't on the university list"]
+    assert person.profile_problems == ["'Nowhere College' isn't on the university list"]
 
     row.update({"Grad": Cell("soon"), "Shirt": Cell("huge")})
-    assert len(parse_person(identity, row, "UTC", {}).problems) == 3
+    assert len(parse_person(identity, row, "UTC", {}).profile_problems) == 3

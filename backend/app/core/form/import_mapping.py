@@ -260,7 +260,8 @@ def parse_timestamp(cell: Cell, timezone: str) -> datetime | None:
 class RowPerson:
     """Who a row is about. `email` is None when the row has no usable address, and then the row
     can't import; `problems` lists what else couldn't be read. `profile` holds User columns
-    for an account the import creates."""
+    for an account the import creates, and `profile_problems` what of it couldn't be read, which
+    matters only for such an account."""
 
     email: str | None
     first_name: str | None = None
@@ -269,6 +270,7 @@ class RowPerson:
     submitted_at: datetime | None = None
     profile: dict[str, Any] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    profile_problems: list[str] = field(default_factory=list)
 
 
 SHIRT_SIZES = {
@@ -397,7 +399,7 @@ def parse_person(
         first, _, last = full.partition(" ")
         person.first_name, person.last_name = first, last.strip() or None
     person.phone = text(identity.phone)
-    person.profile = _profile(identity, text, universities or {}, person.problems)
+    person.profile = _profile(identity, text, universities or {}, person.profile_problems)
 
     if identity.timestamp:
         stamp = row.get(identity.timestamp)
