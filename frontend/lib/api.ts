@@ -2385,6 +2385,15 @@ export interface ImportIdentity {
   full_name?: string | null;
   phone?: string | null;
   timestamp?: string | null;
+  pronouns?: string | null;
+  /** A university when it's on the list and the person is a student, else an employer. */
+  affiliation?: string | null;
+  /** Year in school; anything that isn't one marks a non-student. */
+  student_status?: string | null;
+  major?: string | null;
+  graduation_year?: string | null;
+  shirt_size?: string | null;
+  dietary_restriction?: string | null;
 }
 
 export interface ImportSource {

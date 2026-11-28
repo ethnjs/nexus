@@ -4,13 +4,14 @@ import { notFound, useRouter } from "next/navigation";
 import { use, useEffect, useMemo, useState } from "react";
 import { FieldList } from "@/components/forms/builder/FieldList";
 import { TitleCard } from "@/components/forms/builder/TitleCard";
-import { importAddon } from "@/components/forms/import/importAddon";
+import { ImportSourcePanel } from "@/components/forms/import/ImportSourcePanel";
+import { ImportSourceContext, importAddon } from "@/components/forms/import/importAddon";
 import { NoFormAccess } from "@/components/forms/NoFormAccess";
 import { CONTENT_MAX_WIDTH, SubHeader } from "@/components/forms/SubHeader";
 import { tournamentAddon } from "@/components/forms/tournament/tournamentAddon";
 import { Banner } from "@/components/ui/Banner";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { type Form, formsApi, type ImportSource, importsApi } from "@/lib/api";
+import { type Form, formsApi, type ImportSettings, importsApi } from "@/lib/api";
 import { builderLoadFailure } from "@/lib/forms/builderLoad";
 import { FORM_ARCHIVED_REASON } from "@/lib/forms/formStatusActions";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
@@ -20,8 +21,9 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
   const router = useRouter();
 
   const [form, setForm] = useState<Form | null>(null);
-  // An import form's source; its questions' mappings are merged into `form.fields` at load.
-  const [importSource, setImportSource] = useState<ImportSource | null>(null);
+  // An import form's source settings; its questions' mappings are merged into `form.fields`
+  // at load, and the builder owns them from then on.
+  const [importSettings, setImportSettings] = useState<ImportSettings | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [noAccess, setNoAccess] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -35,7 +37,7 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
           return;
         }
         const settings = await importsApi.getSettings(formId);
-        setImportSource(settings.source);
+        setImportSettings(settings);
         setForm({
           ...loaded,
           fields: loaded.fields.map((f) => ({
@@ -62,12 +64,12 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
 
   const addon = useMemo(
     () =>
-      importSource
-        ? importAddon(importSource)
+      importSettings
+        ? importAddon(importSettings.source)
         : form?.tournament_id != null
           ? tournamentAddon
           : undefined,
-    [importSource, form?.tournament_id],
+    [importSettings, form?.tournament_id],
   );
 
   if (missing) notFound();
@@ -115,8 +117,18 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
             <Banner variant="warning" message={lockedReason} />
           </div>
         )}
+        {importSettings && (
+          <ImportSourcePanel
+            form={form}
+            settings={importSettings}
+            onSettingsChange={setImportSettings}
+            lockedReason={lockedReason}
+          />
+        )}
         <TitleCard form={form} onUpdated={setForm} locked={!!lockedReason} />
-        <FieldList form={form} lockedReason={lockedReason} addon={addon} />
+        <ImportSourceContext.Provider value={importSettings?.source ?? null}>
+          <FieldList form={form} lockedReason={lockedReason} addon={addon} />
+        </ImportSourceContext.Provider>
       </div>
     </div>
   );
