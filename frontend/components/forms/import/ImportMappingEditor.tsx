@@ -31,18 +31,15 @@ const SHAPES: { shape: ImportMappingShape; label: string; types: FormQuestionTyp
   },
   { shape: "grid", label: "A column per row", types: ["grid_single", "grid_multiple"] },
   {
-    shape: "grid_column",
-    label: "A column per option, picked by its text",
-    types: ["multi_select_checkbox", "single_select_radio"],
-  },
-  {
     shape: "ranked_rows",
-    label: "A column per option, holding its rank",
+    // A Google ranking grid: `Rank [Anatomy]` holds "1st choice".
+    label: "Ranking grid",
     types: ["ranked_choice"],
   },
   {
     shape: "ranked_cells",
-    label: "A column per rank, naming the option",
+    // "1st choice", "2nd choice" questions, each naming an option.
+    label: "Separate choice columns",
     types: ["ranked_choice"],
   },
 ];
@@ -74,7 +71,6 @@ function newMapping(shape: ImportMappingShape, field: EditableField): ImportMapp
     shape,
     columns: [],
     ...(field.import_mapping?.from_google_form ? { from_google_form: true } : {}),
-    ...(shape === "grid_column" ? { match: "" } : {}),
     ...(shape === "ranked_rows"
       ? { rank_labels: Array.from({ length: ranks }, (_, i) => String(i + 1)) }
       : {}),
@@ -230,19 +226,6 @@ export function ImportMappingEditor({
         />
       )}
 
-      {mapping?.shape === "grid_column" && (
-        <Input
-          font="sans"
-          variant="secondary"
-          label="Picked when its cell includes"
-          value={mapping.match ?? ""}
-          onChange={(e) => setMapping({ ...mapping, match: e.target.value })}
-          placeholder="e.g. Saturday"
-          helper="Each option's column is checked for this text."
-          fullWidth
-        />
-      )}
-
       {mapping?.shape === "ranked_rows" && (
         <Input
           font="sans"
@@ -261,9 +244,7 @@ export function ImportMappingEditor({
         />
       )}
 
-      {(mapping?.shape === "grid" ||
-        mapping?.shape === "grid_column" ||
-        mapping?.shape === "ranked_rows") && (
+      {(mapping?.shape === "grid" || mapping?.shape === "ranked_rows") && (
         <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
           {targetsOf(field, mapping.shape).map((option, index) => {
             const column = option.option_id
