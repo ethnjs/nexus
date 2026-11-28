@@ -26,6 +26,8 @@ interface UnsavedChangesValue {
   guard: (proceed: () => void) => void;
   /** Run a full-page navigation the user already chose to make, skipping the browser's leave prompt. */
   leave: (navigate: () => void) => void;
+  /** The registered subtree has unsaved changes. */
+  dirty: boolean;
 }
 
 // Default is a pass-through so Topbar/UserAvatar still work on routes that
@@ -34,6 +36,7 @@ const UnsavedChangesContext = createContext<UnsavedChangesValue>({
   setGuard: () => {},
   guard: (proceed) => proceed(),
   leave: (navigate) => navigate(),
+  dirty: false,
 });
 
 export function useUnsavedChanges() {
@@ -116,7 +119,10 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     navigate();
   }, []);
 
-  const value = useMemo(() => ({ setGuard: setGuardState, guard, leave }), [guard, leave]);
+  const value = useMemo(
+    () => ({ setGuard: setGuardState, guard, leave, dirty }),
+    [guard, leave, dirty],
+  );
 
   // Discarding already confirmed leaving; logout's reload mustn't prompt again.
   function handleLeave() {
