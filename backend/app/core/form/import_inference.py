@@ -88,19 +88,15 @@ def infer_identity(headers: list[str], email: str | None = None) -> ImportIdenti
     )
 
 
-def _land(fields: list[InferredField], identity: ImportIdentity) -> list[InferredField]:
-    """Points each person column's question at its destination, and puts those questions first
-    in the destinations' order. A question whose type takes no destination keeps none."""
+def _land(fields: list[InferredField], identity: ImportIdentity) -> None:
+    """Points each person column's question at its destination. A question whose type takes no
+    destination keeps none."""
     destination = {header: key for key, header in identity.model_dump().items() if header}
-    landed: dict[str, InferredField] = {}
     for f in fields:
         mapping = f.import_mapping
         key = destination.get(mapping.columns[0].header) if mapping.shape == "column" else None
         if key is not None and f.question_type in DESTINATION_QUESTION_TYPES:
             mapping.lands_in = key
-            landed[key] = f
-    first = [landed[k] for k in ImportIdentity.model_fields if k in landed]
-    return first + [f for f in fields if f not in first]
 
 
 # ---------------------------------------------------------------------------
@@ -235,8 +231,8 @@ def _from_grid_columns(
 def infer_fields(
     table: SourceTable, form: GoogleForm | None = None, email_column: str | None = None
 ) -> InferredImport:
-    """Person columns' questions first, landing in their destinations; then the Google Form's
-    questions in its order, then any column the form didn't cover, in column order."""
+    """The Google Form's questions in its order, then any column the form didn't cover, in
+    column order. Person columns' questions land in their destinations."""
     identity = infer_identity(table.headers, email_column)
     remaining = list(table.headers)
     fields: list[InferredField] = []
@@ -278,7 +274,7 @@ def infer_fields(
     for f in fields:
         f.label = f.label[:255]  # FormField.label's length; the mapping keeps the full header
     if identity is not None:
-        fields = _land(fields, identity)
+        _land(fields, identity)
     return InferredImport(identity=identity, fields=fields)
 
 

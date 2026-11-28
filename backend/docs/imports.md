@@ -23,7 +23,7 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 ## Inference
 
 - Creating an import form proposes its questions (`infer_fields`). With a Google Form, the import form takes its title and description, its questions come first, in its order, with their types and full option lists. Then every column the form didn't cover is guessed from its values: `Title [Row]` groups become grids, cells joined with ", " become checkboxes, a few repeated values become a dropdown, and the rest become text.
-- Person columns (email, name, phone, timestamp, and profile columns such as pronouns, affiliation, year in school, major, graduation year, shirt size and dietary restriction) are picked from the headers and become the first questions, landing in their destinations. `identity_of` in `imports.py` gathers them back into an `ImportIdentity` for a run.
+- Person columns (email, name, phone, timestamp, and profile columns such as pronouns, affiliation, year in school, major, graduation year, shirt size and dietary restriction) are picked from the headers and become questions where their columns fall, landing in their destinations. `identity_of` in `imports.py` gathers them back into an `ImportIdentity` for a run.
 - When a Google Form supplied the options, the builder locks their labels, because cells match option labels. Otherwise labels stay editable. Display cleanup goes in each option's `value`.
 
 ## Running an import
