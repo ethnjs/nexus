@@ -350,113 +350,66 @@ export function OptionsEditor({
         )
       : undefined);
 
+  const rows = (
+    <>
+      <SortableContext
+        items={liveOptions.map((o) => o.clientKey)}
+        strategy={verticalListSortingStrategy}
+      >
+        {liveOptions.map((option, index) => (
+          <OptionRow
+            key={option.clientKey}
+            option={option}
+            bulletType={bulletType}
+            number={index + 1}
+            displayStyle={displayStyle}
+            trailing={trailing?.(option)}
+            extra={extraFor?.(option)}
+            error={errorFor(option)}
+            canRemove={liveOptions.length > 1 && !labelsLockedReason}
+            placeholder={Noun}
+            allowArchive={allowArchive}
+            autoFocus={option.clientKey === focusKey}
+            labelLockedReason={labelsLockedReason}
+            onChange={(label) => updateOption(option.clientKey, label)}
+            onRemove={() =>
+              allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
+            }
+            onEnter={() => {
+              if (!labelsLockedReason) addOptionAfter(option.clientKey);
+            }}
+          />
+        ))}
+      </SortableContext>
+      {otherOptions.map((option) => (
+        <OptionRow
+          key={option.clientKey}
+          option={option}
+          bulletType={bulletType}
+          number={liveOptions.length + 1}
+          displayStyle={displayStyle}
+          trailing={trailing?.(option)}
+          canRemove={!labelsLockedReason}
+          allowArchive={allowArchive}
+          autoFocus={false}
+          fixed
+          onChange={() => {}}
+          onRemove={() =>
+            allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
+          }
+          onEnter={() => {}}
+        />
+      ))}
+    </>
+  );
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
       {sharedDnd ? (
-        <>
-          <SortableContext
-            items={liveOptions.map((o) => o.clientKey)}
-            strategy={verticalListSortingStrategy}
-          >
-            {liveOptions.map((option, index) => (
-              <OptionRow
-                key={option.clientKey}
-                option={option}
-                bulletType={bulletType}
-                number={index + 1}
-                displayStyle={displayStyle}
-                trailing={trailing?.(option)}
-                extra={extraFor?.(option)}
-                error={errorFor(option)}
-                canRemove={liveOptions.length > 1 && !labelsLockedReason}
-                placeholder={Noun}
-                allowArchive={allowArchive}
-                autoFocus={option.clientKey === focusKey}
-                labelLockedReason={labelsLockedReason}
-                onChange={(label) => updateOption(option.clientKey, label)}
-                onRemove={() =>
-                  allowArchive
-                    ? setArchived(option.clientKey, true)
-                    : removeOption(option.clientKey)
-                }
-                onEnter={() => {
-                  if (!labelsLockedReason) addOptionAfter(option.clientKey);
-                }}
-              />
-            ))}
-          </SortableContext>
-          {otherOptions.map((option) => (
-            <OptionRow
-              key={option.clientKey}
-              option={option}
-              bulletType={bulletType}
-              number={liveOptions.length + 1}
-              displayStyle={displayStyle}
-              trailing={trailing?.(option)}
-              canRemove
-              allowArchive={allowArchive}
-              autoFocus={false}
-              fixed
-              onChange={() => {}}
-              onRemove={() =>
-                allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
-              }
-              onEnter={() => {}}
-            />
-          ))}
-        </>
+        rows
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-          <SortableContext
-            items={liveOptions.map((o) => o.clientKey)}
-            strategy={verticalListSortingStrategy}
-          >
-            {liveOptions.map((option, index) => (
-              <OptionRow
-                key={option.clientKey}
-                option={option}
-                bulletType={bulletType}
-                number={index + 1}
-                displayStyle={displayStyle}
-                trailing={trailing?.(option)}
-                extra={extraFor?.(option)}
-                error={errorFor(option)}
-                canRemove={liveOptions.length > 1 && !labelsLockedReason}
-                placeholder={Noun}
-                allowArchive={allowArchive}
-                autoFocus={option.clientKey === focusKey}
-                labelLockedReason={labelsLockedReason}
-                onChange={(label) => updateOption(option.clientKey, label)}
-                onRemove={() =>
-                  allowArchive
-                    ? setArchived(option.clientKey, true)
-                    : removeOption(option.clientKey)
-                }
-                onEnter={() => {
-                  if (!labelsLockedReason) addOptionAfter(option.clientKey);
-                }}
-              />
-            ))}
-          </SortableContext>
-          {otherOptions.map((option) => (
-            <OptionRow
-              key={option.clientKey}
-              option={option}
-              bulletType={bulletType}
-              number={liveOptions.length + 1}
-              displayStyle={displayStyle}
-              trailing={trailing?.(option)}
-              canRemove
-              allowArchive={allowArchive}
-              autoFocus={false}
-              fixed
-              onChange={() => {}}
-              onRemove={() =>
-                allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
-              }
-              onEnter={() => {}}
-            />
-          ))}
+          {rows}
         </DndContext>
       )}
       {!labelsLockedReason && (
@@ -748,13 +701,26 @@ function OptionRow({
             displayStyle={displayStyle}
           />
         </div>
+        {fixed && (
+          <span
+            style={{
+              flexShrink: 0,
+              lineHeight: "36px",
+              fontFamily: "var(--font-sans)",
+              fontSize: "13px",
+              color: "var(--color-text-primary)",
+            }}
+          >
+            {option.label}:
+          </span>
+        )}
         <Input
           font="sans"
           ref={inputRef}
-          value={option.label}
+          value={fixed ? "" : option.label}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          placeholder={fixed ? "Their own answer" : placeholder}
           error={error}
           locked={fixed || !!labelLockedReason}
           title={fixed ? "Respondents type their own answer" : labelLockedReason}
