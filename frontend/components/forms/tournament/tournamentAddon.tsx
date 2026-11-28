@@ -217,7 +217,6 @@ function extendField(field: ExtendableField): FieldExtension {
     allowsCustomValues: allowsCustomValues(kind),
     allowsOther: false,
     // Ranking one event twice means nothing, and the backend rejects the config.
-    hideAllowDuplicates: kind === "event_preference",
     newOption: isEntityBackedPreset(kind) ? newEntityOption : undefined,
     keepsKeyOnDuplicate: true,
     OptionsEditor: kind === "lunch" ? undefined : PresetOptionsEditor,

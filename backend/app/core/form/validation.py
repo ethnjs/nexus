@@ -553,24 +553,10 @@ def validate_event_preference_options(
     selected option into rows keyed by event id, so an event split across
     options would make "which option did they pick" ambiguous.
 
-    A ranked_choice event_preference field must also have
-    `allow_duplicates: false` — ranking the same event at two ranks is never
-    meaningful, and it's what lets the write-through table use a plain
-    (membership, key, event) unique constraint with no rank in it. Options are
-    already guaranteed mutually exclusive by the check above, so this is
-    enforced at answer time too (see duplicate_ranked_choice_field_keys) —
-    this is just the config-time half of the same rule.
-
     Chapter-owned forms have no tournament event catalog to validate against,
     so this is a no-op there, same as availability."""
     if tournament_id is None:
         return
-
-    if question_type == "ranked_choice":
-        _require(
-            not config.get("allow_duplicates"),
-            "event_preference ranked_choice fields must have allow_duplicates set to false",
-        )
 
     options = config.get("options") or []
     if not options:

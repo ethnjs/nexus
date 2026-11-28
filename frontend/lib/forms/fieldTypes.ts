@@ -73,7 +73,7 @@ const CONFIG_KEYS_BY_TYPE: Record<FormQuestionType, (keyof FormFieldConfig)[]> =
     "show_shift_times",
     "options",
   ],
-  ranked_choice: ["required", "ranks", "allow_duplicates", "options"],
+  ranked_choice: ["required", "ranks", "options"],
   grid_single: ["required", "one_per_column", "rows", "columns"],
   grid_multiple: ["required", "rows", "columns"],
 };

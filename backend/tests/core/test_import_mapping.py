@@ -123,7 +123,7 @@ def test_ranked_shapes():
             ImportColumn(header="Q [B]", option_id="o1"),
         ],
     )
-    config = {"options": _options("A", "B"), "allow_duplicates": False}
+    config = {"options": _options("A", "B")}
     assert _parse("ranked_choice", config, by_row, **{"Q [A]": "2nd", "Q [B]": "1st"}).value == {
         "2": "o0",
         "1": "o1",
