@@ -43,8 +43,11 @@ function readGoogleHandoff(): { email: string; challenge: CodeChallenge | null }
 }
 
 function SignInContent() {
+  const searchParams = useSearchParams();
+  // An import's email links here with the address the member was matched by.
+  const linkedEmail = searchParams.get("email");
   const [handoff] = useState(readGoogleHandoff);
-  const [email, setEmail] = useState(handoff?.email ?? "");
+  const [email, setEmail] = useState(handoff?.email ?? linkedEmail ?? "");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>(
@@ -56,7 +59,6 @@ function SignInContent() {
   const passwordRef = useRef<HTMLInputElement>(null);
 
   const router = useRouter();
-  const searchParams = useSearchParams();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const storageKey = challengeKey(email);
 
@@ -161,7 +163,7 @@ function SignInContent() {
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus
+          autoFocus={!linkedEmail}
           error={errors.email}
           fullWidth
         />
@@ -180,6 +182,7 @@ function SignInContent() {
               setErrors((er) => ({ ...er, password: undefined }));
             }}
             autoComplete="current-password"
+            autoFocus={!!linkedEmail}
             error={errors.password}
             fullWidth
           />

@@ -20,6 +20,8 @@ interface CredentialsFormProps {
   submitLabel: string;
   loading?: boolean;
   formError?: string;
+  /** The email came filled in, so the cursor starts on the password. */
+  focusPassword?: boolean;
 }
 
 export function CredentialsForm({
@@ -29,6 +31,7 @@ export function CredentialsForm({
   submitLabel,
   loading = false,
   formError,
+  focusPassword = false,
 }: CredentialsFormProps) {
   const showEmail = email !== undefined && !!onEmailChange;
 
@@ -77,7 +80,7 @@ export function CredentialsForm({
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus
+          autoFocus={!focusPassword}
           error={errors.email}
           fullWidth
         />
@@ -94,7 +97,7 @@ export function CredentialsForm({
           setErrors((er) => ({ ...er, password: undefined }));
         }}
         autoComplete="new-password"
-        autoFocus={!showEmail}
+        autoFocus={!showEmail || focusPassword}
         error={errors.password}
         fullWidth
       />
