@@ -18,12 +18,13 @@ export default function SignUpPage() {
 }
 
 function SignUpContent() {
-  const [email, setEmail] = useState("");
+  const searchParams = useSearchParams();
+  // An import's claim email links here with the address its account was created under.
+  const [email, setEmail] = useState(searchParams.get("email") ?? "");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
 
-  const searchParams = useSearchParams();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const onboardingHref = redirect
     ? `/onboarding?redirect=${encodeURIComponent(redirect)}`

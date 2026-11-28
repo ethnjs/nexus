@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from html import escape
 from typing import Concatenate
+from urllib.parse import urlencode
 
 import resend
 from fastapi import BackgroundTasks
@@ -96,6 +97,12 @@ def _with_support_link(text: str) -> str:
     return escape(text).replace(_SUPPORT_EMAIL, link)
 
 
+def _footer_lines(email: _Email) -> list[str]:
+    # A footnote that already names the support address makes the support line a repeat.
+    support = [] if _SUPPORT_EMAIL in email.footnote else [_SUPPORT_LINE]
+    return [*support, _ORG_LINE]
+
+
 def _render_text(email: _Email) -> str:
     return "\n\n".join(
         [
@@ -104,7 +111,7 @@ def _render_text(email: _Email) -> str:
             *([f"Your code: {email.code}"] if email.code else []),
             *([f"{email.cta_label}: {email.cta_url}"] if email.cta_url else []),
             email.footnote,
-            f"{_SUPPORT_LINE}\n{_ORG_LINE}",
+            "\n".join(_footer_lines(email)),
         ]
     )
 
@@ -135,7 +142,7 @@ def _render_html(email: _Email) -> str:
     )
     footer = "".join(
         f'<p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:{_COLOR_TEXT_TERTIARY};font-family:{_FONT_SANS};">{_with_support_link(line)}</p>'
-        for line in (_SUPPORT_LINE, _ORG_LINE)
+        for line in _footer_lines(email)
     )
 
     return f"""\
@@ -505,15 +512,14 @@ async def send_import_claim_email(to: str, tournament_name: str) -> None:
             subject=f"You've been added to {tournament_name}",
             heading=f"You've been added to {tournament_name}",
             paragraphs=[
-                f"{tournament_name} added you as a volunteer on NEXUS, where it organizes "
-                "its volunteers.",
-                f"Create your account with this email address ({to}) to see your "
-                "information and what's next.",
+                "You have been added as a volunteer on NEXUS, a volunteer management system "
+                "for Science Olympiad.",
             ],
             cta_label="Create account",
-            cta_url=_cta_url("/sign-up"),
-            footnote=f"If you weren't expecting this, you can ignore this email, or email "
-            f"{_SUPPORT_EMAIL}.",
+            cta_url=f"{_cta_url('/sign-up')}?{urlencode({'email': to})}",
+            # Not "you can ignore this": their details are already on NEXUS, and they may want
+            # them removed.
+            footnote=f"If you weren't expecting this, email {_SUPPORT_EMAIL}.",
         ),
     )
 
