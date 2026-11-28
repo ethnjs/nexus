@@ -237,9 +237,7 @@ def create_import_form(
         owner_type="tournament",
         tournament_id=tournament_id,
         kind="import",
-        import_source=ImportSource.model_validate(
-            {**source, "identity": inferred.identity}
-        ).model_dump(exclude_none=True),
+        import_source=ImportSource.model_validate(source).model_dump(exclude_none=True),
         created_by=current_user.id,
     )
     db.add(form)
@@ -323,19 +321,17 @@ def update_import_settings(
     form: FormModel = Depends(require_import_form),
     google: GoogleImportClient = Depends(get_google_client),
 ):
-    """Changes which columns identify each person, or which tab or sheet is read. A Google
-    Sheet's new tab is read for its headers; an XLSX's are read at its next dry run or import.
-    Columns are checked against the source when the import runs, since rows aren't stored."""
+    """Changes which tab or sheet is read. A Google Sheet's new tab is read for its headers;
+    an XLSX's are read at its next dry run or import."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None
-    if payload.sheet_tab is not None and form.import_source.get("file_type") == "csv":
+    if form.import_source.get("file_type") == "csv":
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A CSV has no sheets"
         )
-    merged = {**form.import_source, **payload.model_dump(exclude_unset=True, exclude_none=True)}
-    source = ImportSource.model_validate(merged)
-    if payload.sheet_tab is not None and source.kind == "google_sheet":
+    source = ImportSource.model_validate({**form.import_source, "sheet_tab": payload.sheet_tab})
+    if source.kind == "google_sheet":
         assert source.spreadsheet_id is not None
         try:
             _, _, table = read_sheet(google, _sheet_url(source.spreadsheet_id), payload.sheet_tab)
@@ -355,7 +351,9 @@ def update_import_settings(
 @router.post(
     "/forms/{form_id}/import/",
     response_model=ImportReport,
-    responses={422: {"description": "The source can't be read, or lacks an identity column"}},
+    responses={
+        422: {"description": "The source can't be read, or no question lands in Account email"}
+    },
 )
 def import_rows(
     background_tasks: BackgroundTasks,

@@ -2359,6 +2359,23 @@ export const formsApi = {
 
 export type ImportMappingShape = "column" | "grid" | "grid_column" | "ranked_rows" | "ranked_cells";
 
+/** Where a column question's cells land besides its answers: the account they match or invite,
+ *  the submitted time, or a profile column of an account the import creates. */
+export type ImportDestination =
+  | "email"
+  | "timestamp"
+  | "first_name"
+  | "last_name"
+  | "full_name"
+  | "phone"
+  | "pronouns"
+  | "affiliation"
+  | "student_status"
+  | "major"
+  | "graduation_year"
+  | "shirt_size"
+  | "dietary_restriction";
+
 export interface ImportColumn {
   header: string;
   /** The option (or grid row) this column fills; unset where the column is the whole question or a rank. */
@@ -2373,24 +2390,8 @@ export interface ImportMapping {
   match?: string | null;
   /** ranked_rows only: cell text for rank 1, 2, 3... */
   rank_labels?: string[] | null;
-}
-
-export interface ImportIdentity {
-  email: string;
-  first_name?: string | null;
-  last_name?: string | null;
-  full_name?: string | null;
-  phone?: string | null;
-  timestamp?: string | null;
-  pronouns?: string | null;
-  /** A university when it's on the list and the person is a student, else an employer. */
-  affiliation?: string | null;
-  /** Year in school; anything that isn't one marks a non-student. */
-  student_status?: string | null;
-  major?: string | null;
-  graduation_year?: string | null;
-  shirt_size?: string | null;
-  dietary_restriction?: string | null;
+  /** Each destination is one question's. */
+  lands_in?: ImportDestination | null;
 }
 
 export interface ImportSource {
@@ -2400,7 +2401,6 @@ export interface ImportSource {
   sheet_tab?: string | null;
   /** Set when a Google Form supplied the questions; their option labels are then locked. */
   google_form_id?: string | null;
-  identity: ImportIdentity;
   /** The source's column headers as last read; every dry run or import refreshes them. */
   headers: string[];
 }
@@ -2469,7 +2469,7 @@ export const importsApi = {
     return api.post<Form>(`/tournaments/${tournamentId}/forms/imports/`, data);
   },
   getSettings: (formId: string) => api.get<ImportSettings>(`/forms/${formId}/import/`),
-  updateSettings: (formId: string, body: { identity?: ImportIdentity; sheet_tab?: string }) =>
+  updateSettings: (formId: string, body: { sheet_tab: string }) =>
     api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
   run: (formId: string, body: { dryRun: boolean; emailInvited?: boolean; file?: File | null }) => {

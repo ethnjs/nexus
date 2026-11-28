@@ -53,12 +53,13 @@ def test_columns_without_a_form():
     )
     inferred = infer_fields(table)
     assert [(f.label, f.question_type) for f in inferred.fields] == [
+        ("Email", "short_text"),
         ("Shirt", "single_select_dropdown"),
         ("Events", "multi_select_checkbox"),
         ("Notes", "short_text"),
         ("Avail", "grid_single"),
     ]
-    shirt, events, _, grid = inferred.fields
+    _, shirt, events, _, grid = inferred.fields
     # "M" and "m" are one option, matched the way cells are.
     assert [o["label"] for o in shirt.config["options"]] == ["M"]
     assert [o["label"] for o in events.config["options"]] == ["Anatomy", "Forensics"]
@@ -85,16 +86,19 @@ def test_form_questions_come_first_and_trim_titles():
     )
     inferred = infer_fields(table, form)
     assert inferred.identity is not None and inferred.identity.email == "Email (school preferred)"
-    assert [(f.label, f.question_type) for f in inferred.fields] == [
-        ("Rank", "grid_single"),
-        ("Shirt", "single_select_radio"),
-        ("Extra", "short_text"),
+    assert [(f.label, f.question_type, f.import_mapping.lands_in) for f in inferred.fields] == [
+        ("Email (school preferred)", "short_text", "email"),
+        ("Timestamp", "short_text", "timestamp"),
+        ("Rank", "grid_single", None),
+        ("Shirt", "single_select_radio", None),
+        ("Extra", "short_text", None),
     ]
-    shirt = inferred.fields[1]
+    shirt = inferred.fields[3]
     assert [o["label"] for o in shirt.config["options"]] == ["S", "M", "Other"]
     assert shirt.config["options"][-1]["is_other"] is True
 
 
 def test_field_keys_are_unique():
     table = _table(["Email", "Event pick", "Event-pick", "!!!"], ["a@x.com", "", "", ""])
-    assert field_keys(infer_fields(table).fields) == ["event_pick", "event_pick_2", "column_c"]
+    keys = field_keys(infer_fields(table).fields)
+    assert keys == ["email", "event_pick", "event_pick_2", "column_d"]

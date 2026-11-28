@@ -4,6 +4,24 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MappingShape = Literal["column", "grid", "grid_column", "ranked_rows", "ranked_cells"]
 
+# Where a question's cells land besides its answers: the account they match or invite, the
+# response's submitted time, or a profile column of an account the import creates.
+Destination = Literal[
+    "email",
+    "timestamp",
+    "first_name",
+    "last_name",
+    "full_name",
+    "phone",
+    "pronouns",
+    "affiliation",
+    "student_status",
+    "major",
+    "graduation_year",
+    "shirt_size",
+    "dietary_restriction",
+]
+
 
 class ImportColumn(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -30,6 +48,8 @@ class ImportMapping(BaseModel):
     match: str | None = None
     # Cell text for rank 1, 2, 3...
     rank_labels: list[str] | None = None
+    # A column mapping's raw cell text also lands here; each destination is one question's.
+    lands_in: Destination | None = None
 
     @model_validator(mode="after")
     def _shape_fields(self) -> Self:
@@ -44,12 +64,14 @@ class ImportMapping(BaseModel):
             raise ValueError("match is set on a grid_column mapping and nowhere else")
         if (self.rank_labels is not None) != (self.shape == "ranked_rows"):
             raise ValueError("rank_labels is set on a ranked_rows mapping and nowhere else")
+        if self.lands_in is not None and self.shape != "column":
+            raise ValueError("only a column mapping lands in a destination")
         return self
 
 
 class ImportIdentity(BaseModel):
-    """Source columns about each row's person. Never stored as form answers: email matches an
-    account, and the rest fill in the profile of only the invited Users an import creates."""
+    """The source column each destination reads, gathered from the questions' mappings: email
+    matches an account, and the profile columns fill in only the Users an import creates."""
 
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=1)
@@ -82,7 +104,6 @@ class ImportSource(BaseModel):
     sheet_tab: str | None = None
     # Set when the questions came from a Google Form, whose option labels are then locked.
     google_form_id: str | None = None
-    identity: ImportIdentity
     # The source's column headers as last read, for the builder's column pickers. Rows are
     # never stored; every read of the source refreshes these.
     headers: list[str] = Field(default_factory=list)
@@ -107,9 +128,8 @@ class ImportSettingsRead(BaseModel):
 
 class ImportSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    identity: ImportIdentity | None = None
     # A Google Sheet's tab, or an XLSX upload's sheet.
-    sheet_tab: str | None = Field(default=None, min_length=1)
+    sheet_tab: str = Field(min_length=1)
 
 
 class ImportProblem(BaseModel):
