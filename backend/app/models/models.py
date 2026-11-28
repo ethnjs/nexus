@@ -2314,6 +2314,13 @@ class FormField(Base):
     # cells parse into answers. Null on a standard form.
     import_mapping: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
+    @property
+    def saves_to_account(self) -> bool:
+        """An import question whose cells land in the account or response (email, a profile
+        column, the submitted time). Its answers stay on the response but stay off members'
+        records and exports, which show that data from the account already."""
+        return bool(self.import_mapping and self.import_mapping.get("lands_in"))
+
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow

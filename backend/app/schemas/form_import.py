@@ -50,6 +50,8 @@ class ImportMapping(BaseModel):
     rank_labels: list[str] | None = None
     # A column mapping's raw cell text also lands here; each destination is one question's.
     lands_in: Destination | None = None
+    # The question came from the Google Form, so its wording and options are the form's.
+    from_google_form: bool | None = None
 
     @model_validator(mode="after")
     def _shape_fields(self) -> Self:

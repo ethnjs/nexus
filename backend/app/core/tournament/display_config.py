@@ -832,7 +832,8 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     custom_keys = {
         field.field_key
         for field, _form in field_rows
-        if not any(
+        if not field.saves_to_account
+        and not any(
             pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
         )
     }
