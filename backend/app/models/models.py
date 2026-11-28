@@ -785,6 +785,11 @@ class TournamentMembership(Base):
     )
 
     @property
+    def is_invited(self) -> bool:
+        """The member's account waits for its owner to sign up and claim it."""
+        return self.user.status == "invited"
+
+    @property
     def held_roles(self) -> list["TournamentRole"]:
         """Every distinct role this member holds, anywhere in the tournament.
 

@@ -41,9 +41,8 @@ export {
 // squeezing a cell until it wraps — an `fr` track alone happily shrinks to
 // nothing, which is what had phone wrapping.
 const WIDTHS = {
-  // Floor is higher than a plain text column's: the avatar and its gap take
-  // ~32px before a single character of the name is drawn.
-  name: "minmax(160px, 1.1fr)",
+  // Never narrower than the longest name with its avatar and Invited badge, like email.
+  name: "minmax(max-content, 1.1fr)",
   // Free-text columns are never narrower than their longest value: nothing is
   // cut off, and the table scrolls sideways instead (see Table.module.css's
   // .scroll). Low flex on email, since the spare width is better spent on Roles.

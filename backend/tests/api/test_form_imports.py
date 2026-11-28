@@ -346,6 +346,10 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     assert other_user.first_name != "Zed"
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
     assert entry.extra_data["invited_user_ids"] == [ann.id]
+    # The roster marks the account the import created, and only that one.
+    roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
+    invited = {m["user"]["email"] for m in roster if m["is_invited"]}
+    assert invited == {"ann@example.com"}
 
 
 def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):
