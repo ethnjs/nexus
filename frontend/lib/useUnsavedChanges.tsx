@@ -23,6 +23,8 @@ interface UnsavedChangesValue {
   setGuard: (guard: NavGuard | null) => void;
   /** Wrap any programmatic navigation (router.push, logout) that leaves the guarded subtree. */
   guard: (proceed: () => void) => void;
+  /** The registered subtree has unsaved changes. */
+  dirty: boolean;
 }
 
 // Default is a pass-through so Topbar/UserAvatar still work on routes that
@@ -30,6 +32,7 @@ interface UnsavedChangesValue {
 const UnsavedChangesContext = createContext<UnsavedChangesValue>({
   setGuard: () => {},
   guard: (proceed) => proceed(),
+  dirty: false,
 });
 
 export function useUnsavedChanges() {
@@ -103,7 +106,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("click", handleClick, true);
   }, [dirty, stayWithin, router]);
 
-  const value = useMemo(() => ({ setGuard: setGuardState, guard }), [guard]);
+  const value = useMemo(() => ({ setGuard: setGuardState, guard, dirty }), [guard, dirty]);
 
   function handleLeave() {
     const run = pending?.run;

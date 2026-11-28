@@ -11,7 +11,7 @@ import { CONTENT_MAX_WIDTH, SubHeader } from "@/components/forms/SubHeader";
 import { tournamentAddon } from "@/components/forms/tournament/tournamentAddon";
 import { Banner } from "@/components/ui/Banner";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { type Form, formsApi, type ImportSettings, importsApi } from "@/lib/api";
+import { type Form, formsApi, type ImportReport, type ImportSettings, importsApi } from "@/lib/api";
 import { builderLoadFailure } from "@/lib/forms/builderLoad";
 import { FORM_ARCHIVED_REASON } from "@/lib/forms/formStatusActions";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
@@ -62,6 +62,22 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
     }
   }
 
+  // Every read of the source refreshes its stored headers, and an import adds responses.
+  // Only those two are taken, so the builder keeps its fields and their mappings.
+  function handleImportRead(report: ImportReport | null) {
+    importsApi
+      .getSettings(formId)
+      .then(setImportSettings)
+      .catch(() => {});
+    if (report && !report.dry_run)
+      formsApi
+        .getForEdit(formId)
+        .then((fresh) =>
+          setForm((prev) => (prev ? { ...prev, response_count: fresh.response_count } : prev)),
+        )
+        .catch(() => {});
+  }
+
   const addon = useMemo(
     () =>
       importSettings ? importAddon : form?.tournament_id != null ? tournamentAddon : undefined,
@@ -104,6 +120,8 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
         onDeleted={handleDeleted}
         locked={locked}
         activeTab="questions"
+        importSource={importSettings?.source}
+        onImportRead={handleImportRead}
       />
       <div
         style={{ maxWidth: `${CONTENT_MAX_WIDTH}px`, margin: "0 auto", padding: "22px 24px 120px" }}

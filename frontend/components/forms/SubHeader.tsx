@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FormActionsMenu } from "@/components/forms/FormActionsMenu";
+import { RunImportModal } from "@/components/forms/import/RunImportModal";
 import { StatusControl } from "@/components/forms/StatusControl";
 import { PrerequisitesModal } from "@/components/tournament/forms/PrerequisitesModal";
 import { Badge } from "@/components/ui/Badge";
@@ -11,7 +12,13 @@ import { Card } from "@/components/ui/Card";
 import { EditableText } from "@/components/ui/EditableText";
 import { IconArrowLeft, IconEye } from "@/components/ui/Icons";
 import { TabStrip } from "@/components/ui/TabStrip";
-import { type Form, type FormStatus, formsApi } from "@/lib/api";
+import {
+  type Form,
+  type FormStatus,
+  formsApi,
+  type ImportReport,
+  type ImportSource,
+} from "@/lib/api";
 import { FORM_ARCHIVED_REASON } from "@/lib/forms/formStatusActions";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
@@ -38,10 +45,15 @@ export function SubHeader({
   locked = false,
   activeTab,
   maxWidth = CONTENT_MAX_WIDTH,
+  importSource,
+  onImportRead,
 }: {
   form: Form;
   onUpdated: (form: Form) => void;
   onDeleted: () => void;
+  /** An import form's source, which gives a draft its Run import button. */
+  importSource?: ImportSource | null;
+  onImportRead?: (report: ImportReport | null) => void;
   /** Archived tournament — name and status are frozen. An archived form
    *  freezes its name too, but keeps its status control so it can be restored. */
   locked?: boolean;
@@ -52,8 +64,9 @@ export function SubHeader({
   const router = useRouter();
   const isImport = form.kind === "import";
   const [editingPrerequisites, setEditingPrerequisites] = useState(false);
+  const [runningImport, setRunningImport] = useState(false);
   // Leaving the builder mid-edit must still prompt — the tabs are separate routes.
-  const { guard } = useUnsavedChanges();
+  const { guard, dirty } = useUnsavedChanges();
   const backHref =
     form.owner_type === "tournament" ? `/dashboard/tournaments/${form.tournament_id}/forms` : null;
   const nameLockedReason = locked
@@ -115,6 +128,20 @@ export function SubHeader({
               onUpdated={onUpdated}
               onDeleted={onDeleted}
               lockedReason={locked ? ARCHIVED_REASON : undefined}
+              action={
+                importSource && form.status === "draft"
+                  ? {
+                      label: "Run import",
+                      onClick: () => setRunningImport(true),
+                      // The import reads the saved questions, not the builder's draft.
+                      disabledReason: locked
+                        ? ARCHIVED_REASON
+                        : dirty
+                          ? "Save your changes first"
+                          : undefined,
+                    }
+                  : undefined
+              }
             />
             <FormActionsMenu
               form={form}
@@ -166,6 +193,15 @@ export function SubHeader({
           lockedReason={locked ? ARCHIVED_REASON : undefined}
           onClose={() => setEditingPrerequisites(false)}
           onSaved={(prerequisites) => onUpdated({ ...form, prerequisites })}
+        />
+      )}
+      {runningImport && importSource && (
+        <RunImportModal
+          formId={form.id}
+          source={importSource}
+          onClose={() => setRunningImport(false)}
+          onSourceRead={(report) => onImportRead?.(report)}
+          onViewResponses={() => router.push(`/forms/${form.id}/responses`)}
         />
       )}
     </>
