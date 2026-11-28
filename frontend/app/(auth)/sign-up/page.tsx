@@ -19,8 +19,9 @@ export default function SignUpPage() {
 
 function SignUpContent() {
   const searchParams = useSearchParams();
-  // An import's claim email links here with the address its account was created under.
-  const [email, setEmail] = useState(searchParams.get("email") ?? "");
+  // An import's email links here with the address its account was created under.
+  const linkedEmail = searchParams.get("email");
+  const [email, setEmail] = useState(linkedEmail ?? "");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
@@ -81,6 +82,7 @@ function SignUpContent() {
             submitLabel="Sign up"
             loading={loading}
             formError={formError}
+            focusPassword={!!linkedEmail}
           />
         </>
       )}
