@@ -219,7 +219,7 @@ class TestMissingRequiredFieldKeys:
 
 
 class TestDuplicateRankedChoiceFieldKeys:
-    def _ranked_field(self, id, allow_duplicates=False, field_key=None):
+    def _ranked_field(self, id, field_key=None):
         return _field(
             id,
             1,
@@ -227,21 +227,16 @@ class TestDuplicateRankedChoiceFieldKeys:
             config={
                 "required": False,
                 "ranks": 3,
-                "allow_duplicates": allow_duplicates,
                 "options": [],
             },
             field_key=field_key,
         )
 
-    def test_repeated_option_across_ranks_rejected_by_default(self):
+    def test_repeated_option_across_ranks_rejected(self):
         fields = [self._ranked_field("1")]
         assert duplicate_ranked_choice_field_keys(
             fields, {"1": {"1": "opt_a", "2": "opt_b", "3": "opt_a"}}
         ) == ["field_1"]
-
-    def test_repeated_option_allowed_when_config_permits(self):
-        fields = [self._ranked_field("1", allow_duplicates=True)]
-        assert duplicate_ranked_choice_field_keys(fields, {"1": {"1": "opt_a", "2": "opt_a"}}) == []
 
     def test_no_repeats_passes(self):
         fields = [self._ranked_field("1")]

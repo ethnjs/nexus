@@ -218,7 +218,7 @@ def parse_answer(
             option_id = options.get(normalize(text))
             if option_id is None:
                 problems.append(_not_an_option(label, text))
-            elif not config.get("allow_duplicates") and option_id in ranks.values():
+            elif option_id in ranks.values():
                 problems.append(f"{label}: {text!r} is ranked twice")
             else:
                 ranks[str(i + 1)] = option_id

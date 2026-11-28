@@ -3941,7 +3941,6 @@ class TestWriteThroughOnSubmit:
             config={
                 "required": False,
                 "ranks": 2,
-                "allow_duplicates": False,
                 "options": [
                     {"option_id": "opt_e1", "value": [e1.id], "label": "Anatomy"},
                     {"option_id": "opt_e2", "value": [e2.id], "label": "Astronomy"},

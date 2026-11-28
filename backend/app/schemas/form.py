@@ -176,7 +176,6 @@ class RankedChoiceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     required: bool
     ranks: int = Field(gt=0)
-    allow_duplicates: bool
     options: list[PlainOption]
 
     @field_validator("options")

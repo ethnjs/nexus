@@ -158,15 +158,10 @@ def invalid_other_answer_field_keys(fields: list[FormField], answers: dict[str, 
 def duplicate_ranked_choice_field_keys(
     fields: list[FormField], answers: dict[str, Any]
 ) -> list[str]:
-    """field_keys of ranked_choice fields whose answer repeats the same
-    option_id at more than one rank, for a field whose config doesn't allow
-    it. `allow_duplicates` is a required RankedChoiceConfig field, but until
-    now nothing server-side actually read it — only the picker UI
-    (RankedList.tsx) used it client-side to trim its remaining-options pool.
-    This is the enforcement that makes it real."""
+    """field_keys of ranked_choice fields whose answer gives one option more than one rank."""
     offenders = []
     for field in fields:
-        if field.question_type != "ranked_choice" or (field.config or {}).get("allow_duplicates"):
+        if field.question_type != "ranked_choice":
             continue
         value = answers.get(field.id)
         if not isinstance(value, dict):

@@ -1998,7 +1998,6 @@ export interface FormFieldConfig {
   confirm_label?: string;
   options?: FormFieldOption[];
   ranks?: number;
-  allow_duplicates?: boolean;
   max_length?: number;
   // single_select_radio and multi_select_checkbox only — long option labels
   // don't fit ButtonGroup's pill layout well, so the TD can fall back to a

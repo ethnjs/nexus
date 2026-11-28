@@ -2579,8 +2579,8 @@ class TournamentMembershipTrackStatus(Base):
 # TournamentMembershipEventPreference — write-through target for a form's
 # "event_preference_{suffix}" answers. One row per (membership, key, event):
 # an event may only appear in one option per field (see
-# validate_event_preference_options), and a ranked_choice event_preference
-# field is required to have allow_duplicates=false, so an event can never
+# validate_event_preference_options), and a ranked_choice answer never gives
+# an option two ranks, so an event can never
 # legitimately need two rows under the same key — rank is stored per row but
 # isn't part of the uniqueness, unlike a naive (membership, key, event, rank)
 # scheme would need.

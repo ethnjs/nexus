@@ -694,7 +694,6 @@ function QuestionBody({
           ranks={ranks}
           value={interactive ? ((value as Record<string, string> | undefined) ?? {}) : {}}
           onChange={(next) => editable && onChange?.(next)}
-          allowDuplicates={!!config.allow_duplicates}
           locked={!editable}
           error={error}
         />
@@ -847,9 +846,7 @@ function QuestionEditBody({
           />
         )}
         {/* Ranks applies to ranked_choice whichever editor renders the rows —
-            the rank mechanics are a property of the question type. An add-on
-            can hide the duplicate-ranks toggle where duplicates can never be
-            allowed (hidden rather than shown disabled). */}
+            the rank mechanics are a property of the question type. */}
         {field.question_type === "ranked_choice" &&
           (() => {
             const options = liveOptions;
@@ -862,9 +859,7 @@ function QuestionEditBody({
                 ? "Can't exceed the number of options."
                 : undefined;
             return (
-              <div
-                style={{ marginTop: "12px", display: "flex", alignItems: "flex-end", gap: "20px" }}
-              >
+              <div style={{ marginTop: "12px" }}>
                 <div style={{ width: "100px" }}>
                   <Input
                     font="sans"
@@ -885,32 +880,6 @@ function QuestionEditBody({
                     fullWidth
                   />
                 </div>
-                {!extension.hideAllowDuplicates && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      paddingBottom: "9px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontFamily: "var(--font-sans)",
-                        fontSize: "13px",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
-                      Allow duplicate ranks
-                    </span>
-                    <Switch
-                      checked={!!field.config?.allow_duplicates}
-                      onChange={(checked) =>
-                        onFieldChange({ config: { ...field.config, allow_duplicates: checked } })
-                      }
-                    />
-                  </div>
-                )}
               </div>
             );
           })()}
@@ -1048,7 +1017,7 @@ function GridEditBody({
 // Acknowledgment's edit body — the one piece of its config with no default
 // on the backend (AcknowledgmentConfig.confirm_label has no fallback, unlike
 // every other type-specific config key here), so it needs a real editor
-// rather than silently defaulting at save time like ranks/allow_duplicates.
+// rather than silently defaulting at save time like ranks.
 function AcknowledgmentBody({
   field,
   onFieldChange,

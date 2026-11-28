@@ -232,7 +232,6 @@ class TestValidateFieldConfig:
                 {
                     "required": False,
                     "ranks": 1,
-                    "allow_duplicates": False,
                     "options": [
                         {"option_id": "a", "value": "Other", "label": "Other", "is_other": True}
                     ],
@@ -295,13 +294,14 @@ class TestValidateFieldConfig:
                 },
             )
 
-    def test_ranked_choice_missing_allow_duplicates_rejected(self):
+    def test_ranked_choice_rejects_the_removed_allow_duplicates(self):
         with pytest.raises(FormFieldValidationError):
             validate_field_config(
                 "ranked_choice",
                 {
                     "required": True,
                     "ranks": 1,
+                    "allow_duplicates": True,
                     "options": [{"option_id": "opt_1", "value": "a", "label": "A"}],
                 },
             )
@@ -313,7 +313,6 @@ class TestValidateFieldConfig:
                 {
                     "required": True,
                     "ranks": 3,
-                    "allow_duplicates": False,
                     "options": [{"option_id": "opt_1", "value": "a", "label": "A"}],
                 },
             )
@@ -324,7 +323,6 @@ class TestValidateFieldConfig:
             {
                 "required": True,
                 "ranks": 2,
-                "allow_duplicates": False,
                 "options": [
                     {"option_id": "opt_1", "value": "a", "label": "A"},
                     {"option_id": "opt_2", "value": "b", "label": "B"},
@@ -651,30 +649,6 @@ class TestValidateEventPreferenceOptions:
         }
         with pytest.raises(FormFieldValidationError, match="more than one option"):
             validate_event_preference_options(db, td_tournament.id, "multi_select_checkbox", config)
-
-    def test_ranked_choice_allow_duplicates_true_rejected(self, db, td_user, td_tournament):
-        event = _make_event(db, td_tournament)
-        db.commit()
-        config = {"allow_duplicates": True, "options": [{"value": [event.id], "label": event.name}]}
-        with pytest.raises(FormFieldValidationError, match="allow_duplicates"):
-            validate_event_preference_options(db, td_tournament.id, "ranked_choice", config)
-
-    def test_ranked_choice_allow_duplicates_false_passes(self, db, td_user, td_tournament):
-        event = _make_event(db, td_tournament)
-        db.commit()
-        config = {
-            "allow_duplicates": False,
-            "options": [{"value": [event.id], "label": event.name}],
-        }
-        validate_event_preference_options(db, td_tournament.id, "ranked_choice", config)  # no raise
-
-    def test_non_ranked_choice_ignores_allow_duplicates(self, db, td_user, td_tournament):
-        event = _make_event(db, td_tournament)
-        db.commit()
-        config = {"allow_duplicates": True, "options": [{"value": [event.id], "label": event.name}]}
-        validate_event_preference_options(
-            db, td_tournament.id, "multi_select_checkbox", config
-        )  # no raise
 
 
 # ---------------------------------------------------------------------------
