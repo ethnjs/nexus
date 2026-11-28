@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { newOption } from "@/components/forms/builder/OptionsEditor";
 import { newEntityOption } from "@/components/forms/tournament/EntityOptionsEditor";
 import { TrackPicker } from "@/components/tournament/TrackPicker";
@@ -357,20 +357,27 @@ export function PresetPopover({
 }
 
 /** The settings a preset takes (its track, key and switches), for whichever preset the field has. */
+// The params' field background: the default gray in the preset popover, white where they sit
+// on a gray section (an import question's source section).
+const ParamsVariant = createContext<"primary" | "secondary">("primary");
+
 export function PresetParams({
   field,
   onFieldChange,
   tracks,
   showErrors,
+  variant = "primary",
 }: {
   field: EditableField;
   onFieldChange: (updates: Partial<EditableField>) => void;
   tracks: TournamentTrack[];
   showErrors: boolean;
+  /** The params' field background; see ParamsVariant. */
+  variant?: "primary" | "secondary";
 }) {
   const presetKind = activePresetKind(field.field_key);
   return (
-    <>
+    <ParamsVariant.Provider value={variant}>
       {presetKind === "availability" && (
         <>
           <AvailabilityParams
@@ -440,7 +447,7 @@ export function PresetParams({
       {presetKind === "track_status" && (
         <TrackStatusParams field={field} onFieldChange={onFieldChange} showErrors={showErrors} />
       )}
-    </>
+    </ParamsVariant.Provider>
   );
 }
 
@@ -453,6 +460,7 @@ function TrackStatusParams({
   onFieldChange: (updates: Partial<EditableField>) => void;
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const { suffix: parsedSuffix } = parseTrackStatusFieldKey(field.field_key);
   const [suffix, setSuffix] = useState(parsedSuffix);
   function handleChange(value: string) {
@@ -461,6 +469,7 @@ function TrackStatusParams({
   }
   return (
     <Input
+      variant={variant}
       label="Key"
       required
       placeholder="e.g. volunteer interest"
@@ -489,6 +498,7 @@ function AvailabilityParams({
   tracks: TournamentTrack[];
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const parsed = parseAvailabilityFieldKey(field.field_key);
   const [suffix, setSuffixState] = useState(parsed.suffix);
   // Competition days only: a cosmetic track has no shifts, so an
@@ -515,6 +525,7 @@ function AvailabilityParams({
         soleReason="Only one competition day track"
       />
       <Input
+        variant={variant}
         label="Key (optional)"
         placeholder="e.g. confirmation"
         value={suffix}
@@ -546,9 +557,11 @@ function PresetTrackPicker({
   showErrors: boolean;
   soleReason: string;
 }) {
+  const variant = useContext(ParamsVariant);
   if (isSimpleMode(allTracks) && value !== null) return null;
   return (
     <TrackPicker
+      variant={variant}
       label="Track"
       required
       size="sm"
@@ -607,6 +620,7 @@ function LunchParams({
   tracks: TournamentTrack[];
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const parsed = parseLunchFieldKey(field.field_key);
   const [trackId, setTrackIdState] = useState(parsed.trackId);
   const [category, setCategoryState] = useState(parsed.category);
@@ -632,6 +646,7 @@ function LunchParams({
         soleReason="Only one track"
       />
       <Input
+        variant={variant}
         font="sans"
         label="Category"
         required
