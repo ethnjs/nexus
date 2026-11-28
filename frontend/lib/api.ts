@@ -1354,6 +1354,8 @@ export interface MembershipFull extends MembershipBase {
 
   tournament_id: number;
   source?: MembershipSource;
+  /** An import created the account and its owner hasn't claimed it. */
+  is_invited: boolean;
   join_code?: MembershipJoinCodeInfo | null;
   // null = unanswered. Declining deletes the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
@@ -1386,7 +1388,10 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
   updated_at: string;
   user: UserFull;
 } & Partial<
-    Pick<MembershipFull, "source" | "join_code" | "hidden_sections" | "assignments" | "onboarding">
+    Pick<
+      MembershipFull,
+      "source" | "is_invited" | "join_code" | "hidden_sections" | "assignments" | "onboarding"
+    >
   >;
 
 /** A MembershipMe as the member sections can render it, or null when the

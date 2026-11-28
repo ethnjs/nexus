@@ -3,6 +3,7 @@
 import { useParams } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExportButton } from "@/components/tournament/exports/ExportButton";
+import { InvitedBadge } from "@/components/tournament/members/InvitedBadge";
 import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
 import styles from "@/components/tournament/members/MembersTable.module.css";
 import {
@@ -220,6 +221,7 @@ const MemberRow = memo(function MemberRow({
         >
           {name}
         </span>
+        {membership.is_invited && <InvitedBadge />}
       </div>
       {columns.map((column) => (
         <div

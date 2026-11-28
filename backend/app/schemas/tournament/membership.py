@@ -296,6 +296,7 @@ class MembershipFullResponse(MembershipBaseResponse):
 
     tournament_id: int
     source: str
+    is_invited: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
     # isn't "join_code". Supersedes the bare join_code_id FK.
     join_code: MembershipJoinCodeInfo | None = None
