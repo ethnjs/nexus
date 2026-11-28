@@ -185,6 +185,9 @@ interface OptionsEditorProps {
   /** Set when the rows are fixed, as the reason: labels can't change, and no row can be
       added, removed or moved. */
   labelsLockedReason?: string;
+  /** Dragging belongs to a DndContext the caller wraps around several lists, so a row can
+      move between them (a grid's rows and columns). */
+  sharedDnd?: boolean;
   /** This field's validation messages (useFormValidation's per-field issues) —
       only consulted to gate the two option-shaped ones ("needs a label"/
       "must be unique") so a row's own Input.error stays blank until a Save
@@ -216,6 +219,7 @@ export function OptionsEditor({
   noun = "option",
   bulletType: bulletOverride,
   labelsLockedReason,
+  sharedDnd = false,
 }: OptionsEditorProps) {
   // `options` carries archived entries too, but they're not part of the list
   // a respondent sees — they're listed separately below so they don't join
@@ -349,56 +353,113 @@ export function OptionsEditor({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext
-          items={liveOptions.map((o) => o.clientKey)}
-          strategy={verticalListSortingStrategy}
-        >
-          {liveOptions.map((option, index) => (
+      {sharedDnd ? (
+        <>
+          <SortableContext
+            items={liveOptions.map((o) => o.clientKey)}
+            strategy={verticalListSortingStrategy}
+          >
+            {liveOptions.map((option, index) => (
+              <OptionRow
+                key={option.clientKey}
+                option={option}
+                bulletType={bulletType}
+                number={index + 1}
+                displayStyle={displayStyle}
+                trailing={trailing?.(option)}
+                extra={extraFor?.(option)}
+                error={errorFor(option)}
+                canRemove={liveOptions.length > 1 && !labelsLockedReason}
+                placeholder={Noun}
+                allowArchive={allowArchive}
+                autoFocus={option.clientKey === focusKey}
+                labelLockedReason={labelsLockedReason}
+                onChange={(label) => updateOption(option.clientKey, label)}
+                onRemove={() =>
+                  allowArchive
+                    ? setArchived(option.clientKey, true)
+                    : removeOption(option.clientKey)
+                }
+                onEnter={() => {
+                  if (!labelsLockedReason) addOptionAfter(option.clientKey);
+                }}
+              />
+            ))}
+          </SortableContext>
+          {otherOptions.map((option) => (
             <OptionRow
               key={option.clientKey}
               option={option}
               bulletType={bulletType}
-              number={index + 1}
+              number={liveOptions.length + 1}
               displayStyle={displayStyle}
               trailing={trailing?.(option)}
-              extra={extraFor?.(option)}
-              error={errorFor(option)}
-              canRemove={liveOptions.length > 1 && !labelsLockedReason}
-              placeholder={Noun}
+              canRemove
               allowArchive={allowArchive}
-              autoFocus={option.clientKey === focusKey}
-              labelLockedReason={labelsLockedReason}
-              onChange={(label) => updateOption(option.clientKey, label)}
+              autoFocus={false}
+              fixed
+              onChange={() => {}}
               onRemove={() =>
                 allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
               }
-              onEnter={() => {
-                if (!labelsLockedReason) addOptionAfter(option.clientKey);
-              }}
+              onEnter={() => {}}
             />
           ))}
-        </SortableContext>
-        {otherOptions.map((option) => (
-          <OptionRow
-            key={option.clientKey}
-            option={option}
-            bulletType={bulletType}
-            number={liveOptions.length + 1}
-            displayStyle={displayStyle}
-            trailing={trailing?.(option)}
-            canRemove
-            allowArchive={allowArchive}
-            autoFocus={false}
-            fixed
-            onChange={() => {}}
-            onRemove={() =>
-              allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
-            }
-            onEnter={() => {}}
-          />
-        ))}
-      </DndContext>
+        </>
+      ) : (
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          <SortableContext
+            items={liveOptions.map((o) => o.clientKey)}
+            strategy={verticalListSortingStrategy}
+          >
+            {liveOptions.map((option, index) => (
+              <OptionRow
+                key={option.clientKey}
+                option={option}
+                bulletType={bulletType}
+                number={index + 1}
+                displayStyle={displayStyle}
+                trailing={trailing?.(option)}
+                extra={extraFor?.(option)}
+                error={errorFor(option)}
+                canRemove={liveOptions.length > 1 && !labelsLockedReason}
+                placeholder={Noun}
+                allowArchive={allowArchive}
+                autoFocus={option.clientKey === focusKey}
+                labelLockedReason={labelsLockedReason}
+                onChange={(label) => updateOption(option.clientKey, label)}
+                onRemove={() =>
+                  allowArchive
+                    ? setArchived(option.clientKey, true)
+                    : removeOption(option.clientKey)
+                }
+                onEnter={() => {
+                  if (!labelsLockedReason) addOptionAfter(option.clientKey);
+                }}
+              />
+            ))}
+          </SortableContext>
+          {otherOptions.map((option) => (
+            <OptionRow
+              key={option.clientKey}
+              option={option}
+              bulletType={bulletType}
+              number={liveOptions.length + 1}
+              displayStyle={displayStyle}
+              trailing={trailing?.(option)}
+              canRemove
+              allowArchive={allowArchive}
+              autoFocus={false}
+              fixed
+              onChange={() => {}}
+              onRemove={() =>
+                allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
+              }
+              onEnter={() => {}}
+            />
+          ))}
+        </DndContext>
+      )}
       {!labelsLockedReason && (
         <AddOptionRow
           noun={noun}
