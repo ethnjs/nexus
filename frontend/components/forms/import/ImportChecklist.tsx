@@ -14,17 +14,20 @@ const textStyle = {
   lineHeight: "16px",
 } as const;
 
-/** How many of the source's columns a question reads, each listed with the question reading
- *  it, which a click opens. Also flags a form with no question landing in Account email. */
+/** How many of the source's columns a question reads, each listed by the question reading it,
+ *  which a click opens. Also flags a form with no question landing in Account email. */
 export function ImportChecklist({ fields, onOpenField }: AddonAsideProps) {
   const source = useImportSource();
-  const readers = new Map<string, { clientKey: string; label: string }>();
+  // A column read by a one-column question goes by the question, since a sheet cuts a long
+  // question short in its header; a grid's columns keep their own names to tell them apart.
+  const readers = new Map<string, { clientKey: string; name: string }>();
   for (const field of fields) {
-    for (const column of field.import_mapping?.columns ?? []) {
+    const columns = field.import_mapping?.columns ?? [];
+    for (const column of columns) {
       if (!readers.has(column.header))
         readers.set(column.header, {
           clientKey: field.clientKey,
-          label: toPlainText(field.label) || "Untitled question",
+          name: columns.length === 1 ? toPlainText(field.label) || column.header : column.header,
         });
     }
   }
@@ -106,20 +109,8 @@ export function ImportChecklist({ fields, onOpenField }: AddonAsideProps) {
                       overflowWrap: "anywhere",
                     }}
                   >
-                    {header}
+                    {reader?.name ?? header}
                   </span>
-                  {reader && reader.label !== header && (
-                    <span
-                      style={{
-                        ...textStyle,
-                        display: "block",
-                        color: "var(--color-text-tertiary)",
-                        overflowWrap: "anywhere",
-                      }}
-                    >
-                      {reader.label}
-                    </span>
-                  )}
                 </span>
               </button>
             );

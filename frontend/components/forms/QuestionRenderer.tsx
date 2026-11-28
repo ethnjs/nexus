@@ -29,6 +29,7 @@ import type {
   FormFieldConfig,
   FormFieldOption,
   FormQuestionType,
+  ImportMapping,
   ResolvedShiftOption,
 } from "@/lib/api";
 import type { BranchTarget } from "@/lib/forms/branching";
@@ -58,6 +59,7 @@ export interface QuestionFieldData {
   question_type: FormQuestionType;
   config: FormFieldConfig | null;
   field_key?: string;
+  import_mapping?: ImportMapping | null;
 }
 
 type FieldUpdate = Partial<QuestionFieldData>;
@@ -737,6 +739,7 @@ function QuestionEditBody({
     field_key: field.field_key ?? "",
     question_type: field.question_type,
     config: field.config,
+    import_mapping: field.import_mapping,
   };
   const extension = useFieldExtension(extendable);
   const AddonOptionsEditor = extension.OptionsEditor;
@@ -789,6 +792,7 @@ function QuestionEditBody({
             errors={errors}
             allowArchive={allowArchive}
             onOpenAddon={onOpenAddon}
+            labelsLockedReason={extension.labelsLockedReason}
           />
         ) : (
           <OptionsEditor

@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
+import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { ApiError, type Form, type ImportSettings, importsApi } from "@/lib/api";
 import { useToast } from "@/lib/useToast";
@@ -10,21 +11,16 @@ export function sheetUrl(spreadsheetId: string): string {
   return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
 }
 
-function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
+function OpenButton({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      style={{
-        fontFamily: "var(--font-sans)",
-        fontSize: "13px",
-        color: "var(--color-text-primary)",
-        textDecoration: "underline",
-      }}
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => window.open(href, "_blank", "noopener,noreferrer")}
     >
       {children}
-    </a>
+    </Button>
   );
 }
 
@@ -84,7 +80,7 @@ export function ImportSourcePanel({
         }
       >
         {spreadsheetId ? (
-          <ExternalLink href={sheetUrl(spreadsheetId)}>Open the sheet</ExternalLink>
+          <OpenButton href={sheetUrl(spreadsheetId)}>Open sheet</OpenButton>
         ) : (
           <span style={valueStyle}>{source.file_type?.toUpperCase()}</span>
         )}
@@ -97,7 +93,6 @@ export function ImportSourcePanel({
               value={source.sheet_tab ?? ""}
               onChange={(tab) => save({ sheet_tab: tab })}
               locked={locked}
-              variant="secondary"
               fullWidth
             />
           ) : (
@@ -108,11 +103,11 @@ export function ImportSourcePanel({
       {source.google_form_id && (
         <SettingsRow
           label="Google Form"
-          helper="Its option labels are locked, since the source's cells match them."
+          helper="Questions taken from it keep its wording and options, since the source's cells match them."
         >
-          <ExternalLink href={`https://docs.google.com/forms/d/${source.google_form_id}/edit`}>
-            Open the form
-          </ExternalLink>
+          <OpenButton href={`https://docs.google.com/forms/d/${source.google_form_id}/edit`}>
+            Open form
+          </OpenButton>
         </SettingsRow>
       )}
       <SettingsRow label="Columns" last>

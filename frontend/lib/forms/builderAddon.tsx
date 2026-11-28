@@ -8,6 +8,7 @@ import type {
   FormFieldConfig,
   FormFieldOption,
   FormQuestionType,
+  ImportMapping,
 } from "@/lib/api";
 import type { BranchTarget } from "@/lib/forms/branching";
 import type { EditableField } from "@/lib/forms/editableField";
@@ -22,6 +23,8 @@ export interface ExtendableField {
   field_key: string;
   question_type: FormQuestionType;
   config: FormFieldConfig | null;
+  /** An import form's question only. */
+  import_mapping?: ImportMapping | null;
 }
 
 /** How an add-on changes one field. Every key is optional; absent means core behavior. */
@@ -37,6 +40,8 @@ export interface FieldExtension {
   /** Set when options (and grid rows and columns) are fixed, as the reason: labels can't
    *  change, and no option can be added, removed or moved. */
   labelsLockedReason?: string;
+  /** Set when the question's wording and description can't change, as the reason. */
+  wordingLockedReason?: string;
   /** Defaults to true. */
   allowsCustomValues?: boolean;
   hideAllowDuplicates?: boolean;
@@ -60,6 +65,8 @@ export interface AddonOptionsEditorProps {
   allowArchive: boolean;
   /** Opens this field's add-on popover with its incomplete state flagged. */
   onOpenAddon?: () => void;
+  /** See FieldExtension.labelsLockedReason. */
+  labelsLockedReason?: string;
 }
 
 export interface AddonToolbarProps {
