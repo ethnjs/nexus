@@ -115,9 +115,16 @@ export function ImportMappingEditor({
   const stored = field.import_mapping ?? null;
   const fits = !stored || fitting.some((s) => s.shape === stored.shape);
   // A type change can leave a mapping the new type can't take, which would fail the save.
+  // Likewise a removed option, or a grid row dragged into the columns, leaves a column naming
+  // an option the question no longer has.
+  const liveIds = stored ? new Set(targetsOf(field, stored.shape).map((o) => o.option_id)) : null;
+  const pruned = stored?.columns.filter((c) => !c.option_id || liveIds?.has(c.option_id));
+  const stale = !!stored && !!pruned && pruned.length !== stored.columns.length;
   useEffect(() => {
     if (!fits) onFieldChange({ import_mapping: null });
-  }, [fits, onFieldChange]);
+    else if (stale && stored && pruned)
+      onFieldChange({ import_mapping: { ...stored, columns: pruned } });
+  }, [fits, stale, stored, pruned, onFieldChange]);
   // With one shape to choose from there's nothing to pick: go straight to its columns.
   const mapping =
     fits && stored ? stored : fitting.length === 1 ? newMapping(fitting[0].shape, field) : null;
