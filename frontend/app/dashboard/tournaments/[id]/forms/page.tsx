@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { copyFormLink, FormActionsMenu } from "@/components/forms/FormActionsMenu";
 import { CreatorHoverCard } from "@/components/tournament/CreatorHoverCard";
 import { FormFlowModal } from "@/components/tournament/forms/flow/FormFlowModal";
+import { ImportFormModal } from "@/components/tournament/forms/ImportFormModal";
 import { NewFormModal } from "@/components/tournament/forms/NewFormModal";
 import { PrerequisitesModal } from "@/components/tournament/forms/PrerequisitesModal";
 import { Badge } from "@/components/ui/Badge";
@@ -12,7 +13,14 @@ import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconForms, IconLink, IconLock, IconMembers, IconPlus } from "@/components/ui/Icons";
+import {
+  IconForms,
+  IconLink,
+  IconLock,
+  IconMembers,
+  IconPlus,
+  IconUpload,
+} from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import table from "@/components/ui/Table.module.css";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -63,6 +71,7 @@ function FormRow({
   lockedReason?: string;
 }) {
   const summary = prerequisiteSummary(form.prerequisites, roleLabel);
+  const isImport = form.kind === "import";
   const { show } = useToast();
 
   async function copyLink() {
@@ -100,7 +109,7 @@ function FormRow({
             Onboarding #{form.onboarding_order}
           </Badge>
         )}
-        {!form.allow_response_edits && (
+        {!form.allow_response_edits && !isImport && (
           <span style={{ flexShrink: 0, display: "flex" }}>
             <Tooltip
               variant="info"
@@ -114,9 +123,15 @@ function FormRow({
           </span>
         )}
       </span>
-      <Badge variant={STATUS_BADGE_VARIANT[form.status]} style={{ justifySelf: "center" }}>
-        {form.status}
-      </Badge>
+      {isImport && form.status === "draft" ? (
+        <Badge variant="default" style={{ justifySelf: "center" }}>
+          Import
+        </Badge>
+      ) : (
+        <Badge variant={STATUS_BADGE_VARIANT[form.status]} style={{ justifySelf: "center" }}>
+          {form.status}
+        </Badge>
+      )}
       <span
         title={summary ?? undefined}
         style={{
@@ -181,7 +196,13 @@ function FormRow({
           variant="secondary"
           size="sm"
           iconOnly
-          title={form.status === "published" ? "Copy link" : "Publish the form to share its link."}
+          title={
+            isImport
+              ? "Only imports fill an import form, so it has no link."
+              : form.status === "published"
+                ? "Copy link"
+                : "Publish the form to share its link."
+          }
           disabled={form.status !== "published"}
           onClick={copyLink}
         >
@@ -189,7 +210,9 @@ function FormRow({
         </Button>
         <FormActionsMenu
           form={form}
-          items={["edit", "preview", "prerequisites", "allow-edits", "onboarding"]}
+          items={
+            isImport ? ["edit"] : ["edit", "preview", "prerequisites", "allow-edits", "onboarding"]
+          }
           // Which moves exist depends on the status and on whether anyone has
           // responded — the same rules the builder's status menu uses.
           statusActions={formStatusActions(form, lockedReason)}
@@ -264,11 +287,17 @@ export default function FormsPage() {
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
   const canManageForms =
     currentUser?.role === "admin" || !!membership?.is_owner || hasPermission("manage_forms");
+  // Imports also create members, so they need both permissions.
+  const canImport =
+    currentUser?.role === "admin" ||
+    !!membership?.is_owner ||
+    (hasPermission("manage_forms") && hasPermission("manage_members"));
   const { isArchived, archivedReason } = useArchiveLock();
 
   const [forms, setForms] = useState<FormListItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   // The overview's setup checklist links here with ?flow=onboarding.
   const [showFlow, setShowFlow] = useState(useSearchParams().get("flow") === "onboarding");
   const [deleteTarget, setDeleteTarget] = useState<FormListItem | null>(null);
@@ -352,6 +381,7 @@ export default function FormsPage() {
   function handleCreated(form: Form) {
     window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
     setCreating(false);
+    setImporting(false);
     // The builder opened in the other tab, so this list would otherwise sit
     // here without the row that was just created.
     loadForms();
@@ -365,6 +395,18 @@ export default function FormsPage() {
         <Button type="button" variant="secondary" size="md" onClick={() => setShowFlow(true)}>
           Form flow
         </Button>
+        {canImport && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => setImporting(true)}
+            disabled={isArchived}
+            title={archivedReason}
+          >
+            <IconUpload size={14} /> Import
+          </Button>
+        )}
         <Button
           type="button"
           variant="primary"
@@ -456,7 +498,7 @@ export default function FormsPage() {
       {showFlow && (
         <FormFlowModal
           tournamentId={tournamentId}
-          forms={forms}
+          forms={forms.filter((f) => f.kind !== "import")}
           lockedReason={archivedReason}
           onClose={() => setShowFlow(false)}
           onChanged={loadForms}
@@ -467,6 +509,14 @@ export default function FormsPage() {
         <NewFormModal
           tournamentId={tournamentId}
           onClose={() => setCreating(false)}
+          onCreated={handleCreated}
+        />
+      )}
+
+      {importing && (
+        <ImportFormModal
+          tournamentId={tournamentId}
+          onClose={() => setImporting(false)}
           onCreated={handleCreated}
         />
       )}
