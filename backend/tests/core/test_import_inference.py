@@ -88,20 +88,20 @@ def test_form_questions_come_first_and_trim_titles():
     assert inferred.identity is not None and inferred.identity.email == "Email (school preferred)"
     assert [(f.label, f.question_type, f.import_mapping.lands_in) for f in inferred.fields] == [
         ("Email (school preferred)", "short_text", "email"),
-        ("Timestamp", "short_text", "timestamp"),
         ("Rank", "grid_single", None),
         ("Shirt", "single_select_radio", None),
+        ("Timestamp", "short_text", "timestamp"),
         ("Extra", "short_text", None),
     ]
     # The form's own questions are marked, so the builder keeps their wording and options.
     assert [bool(f.import_mapping.from_google_form) for f in inferred.fields] == [
         True,
+        True,
+        True,
         False,
-        True,
-        True,
         False,
     ]
-    shirt = inferred.fields[3]
+    shirt = inferred.fields[2]
     assert [o["label"] for o in shirt.config["options"]] == ["S", "M", "Other"]
     assert shirt.config["options"][-1]["is_other"] is True
 

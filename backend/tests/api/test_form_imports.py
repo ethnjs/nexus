@@ -89,11 +89,11 @@ def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
     ]
     assert db.query(TournamentForm).filter_by(form_id=form.id).one()
     fields = db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
-    # Person columns become questions too, first, landing where they belong.
+    # Person columns become questions too, in column order, landing where they belong.
     assert [(f.field_key, f.question_type, f.import_mapping.get("lands_in")) for f in fields] == [
+        ("account_timestamp", "short_text", "timestamp"),
         ("account_email", "short_text", "email"),
         ("account_full_name", "short_text", "full_name"),
-        ("account_timestamp", "short_text", "timestamp"),
         ("shirt", "single_select_dropdown", None),
         ("avail", "grid_single", None),
     ]
