@@ -331,6 +331,18 @@ function QuestionBody({
   ) {
     return (
       <div style={{ display: "flex", alignItems: "center", gap: "4px", flex: 1, minWidth: 0 }}>
+        <span
+          style={{
+            flexShrink: 0,
+            marginRight: "4px",
+            fontFamily: "var(--font-sans)",
+            // The option labels' size (RadioList/CheckboxList below).
+            fontSize: "16px",
+            color: "var(--color-text-primary)",
+          }}
+        >
+          {OTHER_LABEL}:
+        </span>
         <div style={{ flex: 1 }}>
           <Input
             font="sans"
@@ -342,7 +354,7 @@ function QuestionBody({
               e.preventDefault();
               onAddAnother();
             }}
-            placeholder={OTHER_LABEL}
+            placeholder="Your answer"
             maxLength={OTHER_TEXT_MAX_LENGTH}
             locked={!editable}
             autoFocus={autoFocus}

@@ -707,7 +707,8 @@ function OptionRow({
               flexShrink: 0,
               lineHeight: "36px",
               fontFamily: "var(--font-sans)",
-              fontSize: "13px",
+              // The option inputs' size (Input md).
+              fontSize: "14px",
               color: "var(--color-text-primary)",
             }}
           >
