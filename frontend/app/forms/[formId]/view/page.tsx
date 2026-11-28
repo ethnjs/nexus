@@ -131,6 +131,7 @@ export default function FormViewPage() {
   const editLockedReason = useMemo(() => {
     if (!form || !existing) return undefined;
     return responseEditLockedReason({
+      kind: form.kind,
       status: form.status,
       allow_response_edits: form.allow_response_edits,
       tournamentArchived: !!form.tournament_is_archived,
