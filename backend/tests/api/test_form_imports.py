@@ -20,6 +20,7 @@ from app.models.models import (
     TournamentMembership,
     TournamentMembershipTrackStatus,
     TournamentRole,
+    University,
     User,
 )
 from app.services.google_import import GoogleForm, GoogleQuestion, SheetTab
@@ -49,6 +50,7 @@ class FakeGoogle:
     def form(self, form_id):
         return GoogleForm(
             title="Interest",
+            description="Thanks for helping!",
             questions=[GoogleQuestion(title="Shirt", kind="radio", options=["S", "M", "L"])],
         )
 
@@ -142,6 +144,7 @@ def test_google_sheet_with_form(client, db, td_user, td_tournament, google):
     assert google.read_tabs == ["Form Responses 1"]
     form = db.get(Form, res.json()["id"])
     assert form.import_source["spreadsheet_id"] == "abc123"
+    assert (form.title, form.description) == ("Interest", "Thanks for helping!")
     assert form.import_source["google_form_id"] == "form9"
     shirt = db.query(FormField).filter_by(form_id=form.id).one()
     # The form supplies every option, not just the ones answered.
@@ -332,6 +335,37 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     assert other_user.first_name != "Zed"
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
     assert entry.extra_data["invited_user_ids"] == [ann.id]
+
+
+def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):
+    university = University(name="Profile Test University", abbreviation="PTU")
+    db.add(university)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    csv = (
+        b"Email,Name,University/Employer,Year in school,T-shirt size\n"
+        b"stu@example.com,Stu Dent,PTU,Sophomore,Large\n"
+        b"td@test.com,Someone Else,Acme,Alumni,S\n"
+    )
+    form_id = _create(
+        client, td_tournament, files={"file": ("people.csv", csv, "text/csv")}
+    ).json()["id"]
+    res = client.post(
+        f"/forms/{form_id}/import/",
+        data={"dry_run": "false"},
+        files={"file": ("people.csv", csv, "text/csv")},
+    )
+    assert res.json()["imported"] == 2
+    db.expire_all()
+    stu = db.query(User).filter_by(email="stu@example.com").one()
+    assert (stu.university_id, stu.student_status, stu.year_level, stu.shirt_size) == (
+        university.id,
+        "Undergraduate",
+        2,
+        "L",
+    )
+    # An existing account's profile is never changed.
+    assert db.get(User, td_user.id).employer is None
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):

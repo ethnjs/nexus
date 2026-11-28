@@ -73,7 +73,7 @@ def test_form_from_api_maps_each_question_kind():
 
     form = form_from_api(
         {
-            "info": {"title": "Volunteer interest"},
+            "info": {"title": "Volunteer interest", "description": "Thanks for helping!"},
             "items": [
                 {"title": "Section", "pageBreakItem": {}},
                 item("Name", {"required": True, "textQuestion": {}}),
@@ -111,7 +111,7 @@ def test_form_from_api_maps_each_question_kind():
             ],
         }
     )
-    assert form.title == "Volunteer interest"
+    assert (form.title, form.description) == ("Volunteer interest", "Thanks for helping!")
     assert form.questions == [
         GoogleQuestion(title="Name", kind="short_text", required=True),
         GoogleQuestion(title="Notes", kind="long_text"),

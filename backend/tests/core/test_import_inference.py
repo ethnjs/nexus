@@ -18,6 +18,32 @@ def test_infer_identity():
     )
     assert infer_identity(["Name"]) is None
 
+    profile = infer_identity(
+        [
+            "Email",
+            "Name (First Last)",
+            "Pronouns",
+            "University/Employer",
+            "Year in school",
+            "Major",
+            "Expected graduation year",
+            "T-shirt size",
+            "Dietary restrictions",
+        ]
+    )
+    assert profile is not None
+    assert profile.model_dump(exclude_none=True) == {
+        "email": "Email",
+        "full_name": "Name (First Last)",
+        "pronouns": "Pronouns",
+        "affiliation": "University/Employer",
+        "student_status": "Year in school",
+        "major": "Major",
+        "graduation_year": "Expected graduation year",
+        "shirt_size": "T-shirt size",
+        "dietary_restriction": "Dietary restrictions",
+    }
+
 
 def test_columns_without_a_form():
     table = _table(
@@ -70,5 +96,5 @@ def test_form_questions_come_first_and_trim_titles():
 
 
 def test_field_keys_are_unique():
-    table = _table(["Email", "Shirt size", "Shirt-size", "!!!"], ["a@x.com", "", "", ""])
-    assert field_keys(infer_fields(table).fields) == ["shirt_size", "shirt_size_2", "column_c"]
+    table = _table(["Email", "Event pick", "Event-pick", "!!!"], ["a@x.com", "", "", ""])
+    assert field_keys(infer_fields(table).fields) == ["event_pick", "event_pick_2", "column_c"]
