@@ -491,10 +491,11 @@ def update_event(
         # buildings or zones waits for /reset.
         tracks_after = {detail.track_id for detail in event.track_details}
         renamed = any(field in update_data for field in ("name", "division", "event_id"))
+        dropped = tracks_before - tracks_after
+        # Member marks before structure marks, as every writer takes them, so two can't deadlock.
+        mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
         if renamed or tracks_before != tracks_after:
             mark_servers(db, tournament_id, "structure")
-        dropped = tracks_before - tracks_after
-        mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
         db.commit()
     except IntegrityError:
         db.rollback()
