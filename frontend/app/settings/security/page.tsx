@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
 import { SessionList } from "@/components/settings/SessionList";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/auth";
 import { DISCORD_VOLUNTEER_GUIDE_URL } from "@/lib/docs";
 import { useAuth } from "@/lib/useAuth";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 import { useStepUp } from "@/lib/useStepUp";
 
 export default function SecuritySettingsPage() {
@@ -172,18 +173,16 @@ export default function SecuritySettingsPage() {
 }
 
 function ConnectedAccounts() {
-  const searchParams = useSearchParams();
+  const query = useOneTimeParams("linked", "error");
   const [discord, setDiscord] = useState<OAuthIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [unlinking, setUnlinking] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const { withStepUp, stepUpModal } = useStepUp();
   const [notice, setNotice] = useState<string | null>(
-    searchParams.get("linked") === "discord" ? "Discord is connected." : null,
+    query.linked === "discord" ? "Discord is connected." : null,
   );
-  const [error, setError] = useState<string | null>(
-    discordLinkErrorMessage(searchParams.get("error")),
-  );
+  const [error, setError] = useState<string | null>(discordLinkErrorMessage(query.error));
 
   useEffect(() => {
     usersApi

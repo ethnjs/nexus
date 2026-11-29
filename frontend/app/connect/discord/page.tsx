@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import styles from "@/components/layout/CenteredCard.module.css";
 import { Button } from "@/components/ui/Button";
@@ -9,6 +9,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { ApiError, authApi } from "@/lib/api";
 import { discordLinkErrorMessage } from "@/lib/auth";
 import { useAuth } from "@/lib/useAuth";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 import { useStepUp } from "@/lib/useStepUp";
 
 // Where the bot's link buttons point. Signed out: sign in and come back. Signed in: on to
@@ -30,11 +31,11 @@ export default function ConnectDiscordPage() {
 function ConnectDiscordContent() {
   const { user, loading } = useAuth();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const linked = searchParams.get("linked") === "discord";
-  const callbackError = discordLinkErrorMessage(searchParams.get("error"));
+  const query = useOneTimeParams("linked", "error");
+  const linked = query.linked === "discord";
+  const callbackError = discordLinkErrorMessage(query.error);
   const [startError, setStartError] = useState<string | null>(null);
-  const error = callbackError ?? startError;
+  const error = startError ?? callbackError;
   const { withStepUp, stepUpModal } = useStepUp();
   const started = useRef(false);
 

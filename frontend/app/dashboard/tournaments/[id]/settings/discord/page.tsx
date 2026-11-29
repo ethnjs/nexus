@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { DiscordBuildModal } from "@/components/tournament/settings/DiscordBuildModal";
@@ -26,6 +26,7 @@ import {
 import { DISCORD_STAFF_GUIDE_URL } from "@/lib/docs";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 import { useTournament } from "@/lib/useTournament";
 
 const LEFT = "lobot left the server.";
@@ -79,7 +80,7 @@ export default function DiscordSettingsPage() {
 function DiscordSettingsContent() {
   const params = useParams();
   const tournamentId = Number(params.id);
-  const searchParams = useSearchParams();
+  const query = useOneTimeParams("linked", "error", "owner");
   const { user: currentUser } = useAuth();
   const { selectedTournament, tracks, isSimple, isArchived } = useTournament();
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
@@ -90,16 +91,12 @@ function DiscordSettingsContent() {
   const [unavailable, setUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const linkedTrackId = Number(searchParams.get("linked")) || null;
-  const errorCode = searchParams.get("error");
   const [notice] = useState<{ variant: "success" | "error"; message: string } | null>(() => {
-    if (errorCode) {
-      return {
-        variant: "error",
-        message: installErrorMessage(errorCode, searchParams.get("owner")),
-      };
+    if (query.error) {
+      return { variant: "error", message: installErrorMessage(query.error, query.owner) };
     }
-    if (linkedTrackId) return { variant: "success", message: "The Discord server is linked." };
+    if (Number(query.linked))
+      return { variant: "success", message: "The Discord server is linked." };
     return null;
   });
 
