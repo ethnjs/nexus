@@ -49,6 +49,7 @@ class _Client(discord.Client):
         )
         self._dev_guild_id = dev_guild_id
         self._events = events
+        self.was_ready = False
 
     async def setup_hook(self) -> None:
         await self._register_commands()
@@ -106,6 +107,7 @@ class _Client(discord.Client):
 
     async def on_ready(self) -> None:
         assert self.user is not None
+        self.was_ready = True
         log.info("Connected to Discord as %s, in %d servers", self.user, len(self.guilds))
 
 
@@ -146,6 +148,8 @@ class Gateway:
                 return
             except Exception:
                 # discord.py retries a dropped connection itself, but not a failed login.
+                if client.was_ready:
+                    delay = FIRST_RETRY_SECONDS
                 log_failure(log, "The Discord gateway stopped; starting again in %.0f s", delay)
             finally:
                 await client.close()

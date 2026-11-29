@@ -67,3 +67,35 @@ async def test_stopping_ends_the_retries(starts, monkeypatch):
     await gateway.start()
     await _wait_for(lambda: len(starts) == 1)
     await asyncio.wait_for(gateway.stop(), 1.0)
+
+
+async def test_the_retry_delay_starts_over_after_a_connection(monkeypatch):
+    delays: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def sleep(seconds):
+        delays.append(seconds)
+        await real_sleep(0)
+
+    attempts = 0
+
+    async def start(self, token):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 5:
+            await asyncio.Event().wait()
+        self.was_ready = attempts == 3
+        raise discord.DiscordServerError(Mock(status=503, reason="Service Unavailable"), "")
+
+    async def close(self):
+        return None
+
+    monkeypatch.setattr(_Client, "start", start)
+    monkeypatch.setattr(_Client, "close", close)
+    monkeypatch.setattr(gateway_module.asyncio, "sleep", sleep)
+    gateway = Gateway("token", dev_guild_id=None, events=Mock())
+    await gateway.start()
+    while attempts < 5:
+        await real_sleep(0.01)
+    assert delays == [5.0, 10.0, 5.0, 10.0]
+    await gateway.stop()
