@@ -80,7 +80,22 @@ def claim_marks(
     return now, by_link
 
 
+def _lock(db: Session, ids: list[int]) -> dict[int, DiscordSyncMark]:
+    """Locks marks in the order routes write them (member before structure, each sorted), so a
+    route re-marking them mid-sync can't deadlock with the drain."""
+    rows = (
+        db.query(DiscordSyncMark)
+        .filter(DiscordSyncMark.id.in_(ids))
+        .order_by(DiscordSyncMark.kind, DiscordSyncMark.link_id, DiscordSyncMark.discord_user_id)
+        .with_for_update()
+        .populate_existing()
+        .all()
+    )
+    return {row.id: row for row in rows}
+
+
 def _settle(db: Session, ids: list[int], claimed_at: datetime) -> None:
+    _lock(db, ids)
     db.query(DiscordSyncMark).filter(
         DiscordSyncMark.id.in_(ids), DiscordSyncMark.created_at <= claimed_at
     ).delete(synchronize_session=False)
@@ -91,8 +106,9 @@ def _retry(
 ) -> None:
     now = db.scalar(select(func.clock_timestamp()))
     assert now is not None
+    rows = _lock(db, [m.id for m in marks])
     for mark in marks:
-        row = db.get(DiscordSyncMark, mark.id)
+        row = rows.get(mark.id)
         # One rewritten after the claim is a new change: it stays due now with a fresh count.
         if row is None or row.created_at > claimed_at:
             continue

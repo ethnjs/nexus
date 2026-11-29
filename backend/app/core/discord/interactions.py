@@ -176,6 +176,12 @@ def _verify(db: Session, link: DiscordGuildLink, discord_user_id: str) -> dict[s
             f"Your NEXUS account ({user_label(user)}) doesn't have a role or assignment in {where}. "
             "Contact the tournament director."
         )
+    if link.built_at is None:
+        # The drain skips an unbuilt server; the build's closing full sync verifies everyone.
+        return reply(
+            "lobot is still setting up this server. You'll be verified automatically once "
+            "it's done."
+        )
     mark_member(db, link.id, int(discord_user_id))
     db.commit()
     return reply("You're verified. Your channels will appear in a few seconds.")

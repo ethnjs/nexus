@@ -586,6 +586,7 @@ class TestVerifyButton:
         assert db.query(DiscordSyncMark).count() == 0
 
     def test_eligible_member_is_marked(self, client, db, discord_on, link, td_tournament, track_id):
+        link.built_at = utcnow()
         volunteer = _make_user(db, "vol@test.com")
         _link_discord(db, volunteer, "5011")
         grant_role(db, td_tournament, volunteer, "Volunteer", track_id=track_id)
@@ -593,6 +594,16 @@ class TestVerifyButton:
         assert _content(res) == "You're verified. Your channels will appear in a few seconds."
         mark = db.query(DiscordSyncMark).one()
         assert (mark.link_id, mark.kind, mark.discord_user_id) == (link.id, "member", 5011)
+
+    def test_an_unbuilt_server_waits_for_its_build(
+        self, client, db, discord_on, link, td_tournament, track_id
+    ):
+        volunteer = _make_user(db, "vol@test.com")
+        _link_discord(db, volunteer, "5011")
+        grant_role(db, td_tournament, volunteer, "Volunteer", track_id=track_id)
+        content = _content(_post(client, _click("nexus:verify:777", user_id="5011")))
+        assert content.startswith("lobot is still setting up this server.")
+        assert db.query(DiscordSyncMark).count() == 0
 
     def test_roles_on_another_track_dont_count(self, client, db, discord_on, link, td_tournament):
         volunteer = _make_user(db, "vol@test.com")
@@ -610,6 +621,7 @@ class TestVerifyButton:
         assert "doesn't have a role or assignment" in content
 
     def test_owner_without_roles_is_eligible(self, client, db, discord_on, link, td_user):
+        link.built_at = utcnow()
         _link_discord(db, td_user, TD_DISCORD)
         content = _content(_post(client, _click("nexus:verify:777")))
         assert content.startswith("You're verified.")
