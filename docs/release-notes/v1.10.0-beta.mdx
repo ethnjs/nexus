@@ -10,11 +10,11 @@ If your volunteers already filled out a Google Form, you can now import their re
 
 ### Imports
 
-Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person whose email is on it, and people without a NEXUS account get one waiting for them.
+Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person whose email is on it, and an account is created for those without a NEXUS account.
 
 - On the Forms page, choose **Import**, then paste a Google Sheets link or upload a file. For a Google Sheet, share it with the address shown, and add the Google Form's edit link if you have it.
 - NEXUS sets up an import form for you. With a Google Form, it copies its questions, wording and choices. Without one, it guesses a question for each column.
-- Each question shows the column it reads from and where its answers are saved: the person's account (email, name, phone), their profile (pronouns, school or employer, year in school, major, shirt size and more), a tournament data preset like Track Status, or a custom field.
+- Each question shows the column it reads from and where its answers are saved: the person's account (email, name, phone), their profile (pronouns, school or employer, year in school, major, shirt size, etc.), a tournament data preset like Track Status, or a custom field.
 - A checklist beside the builder shows which columns are used, and clicking one opens its question.
 - Choose **Run import** to check the rows first. The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything. Then import.
 - Imported people join the tournament, and their answers show on the Members page like any other form's. Members can open their imported response from their overview, but they can't edit it.
@@ -24,7 +24,7 @@ Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS.
 
 Turn on **Email people** when you import to let the people you added know.
 
-- Someone new to NEXUS gets an email to create their account, with their email already filled in.
+- Someone new to NEXUS gets an email to create their account.
 - Someone who already has an account gets an email to sign in.
 - Both emails take them to their imported response afterward.
 - Only people the import adds to the tournament are emailed, so importing again never emails anyone twice.
@@ -42,7 +42,6 @@ Add roles to an invite, and everyone who joins with it gets those roles for the 
 - Only roles without permissions can be added, so an invite link that gets shared too widely can't give out staff access. Give staff roles by hand on the Members page.
 - If a role on an invite is later given permissions, the invite shows a warning on that role and stops giving it out. Remove it from the invite or assign it by hand.
 - Adding or changing an invite's roles needs the Manage Members permission as well as Manage Invites.
-- The join page and the invite email both say which roles the invite gives.
 
 ### Email any invite
 
@@ -76,9 +75,6 @@ When a tournament has only one track, track options that could only have one ans
 ## Worth knowing
 
 - **Invite staff** is gone from General settings and from the setup checklist. Use **Send email** on the Invites page instead.
-- The setup checklist step is now **Create an Invite**. It's done once the tournament has any invite, and clicking it opens the Invites page.
 - **Sent** means the email was accepted for delivery. An address that doesn't exist can still bounce afterward, and NEXUS doesn't show bounces yet.
 - In the audit log, staff invite entries are now called **Invite email sent**.
-- Profile details from an import fill in only the accounts it creates. Importing again won't update them, even to fix a mistake, so check the dry run first.
-- The old Google Sheets sync has been removed. Use **Import** instead.
-- Ranked choice questions no longer have an option to give one choice more than one rank.
+- Profile details from an import fill in only the accounts it creates. Importing again won't update them, even to fix a mistake, so check the dry run first
