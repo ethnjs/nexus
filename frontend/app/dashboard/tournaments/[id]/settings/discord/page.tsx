@@ -291,7 +291,7 @@ function TrackDiscord({
         {settingsRows}
         <SettingsRow
           label="Add to Discord"
-          helper="Pick a server in Discord. Its owner must have linked their Discord account to NEXUS and have Manage Tournament in this tournament; otherwise lobot leaves right away. Adding lobot changes nothing in the server until you build it."
+          helper="Pick a server in Discord. Its owner must have linked their Discord account to NEXUS and have the Manage Tournament permission in this tournament. Adding lobot won't change anything in the server until you build it."
           last
           alignEnd
         >
@@ -375,8 +375,8 @@ function TrackDiscord({
         label={link.built_at ? "Reset to defaults" : "Build server"}
         helper={
           link.built_at
-            ? "Puts NEXUS's roles, channels and permissions back the way NEXUS sets them up, undoing hand edits. Shows exactly what changes first."
-            : "Creates the server's roles, categories and channels, and the #verify gate. Shows exactly what changes first."
+            ? "Puts NEXUS's roles, channels, and permissions back the way NEXUS sets them up, undoing hand edits. Shows a preview of exactly what changes first."
+            : "Creates the server's roles, categories, and channels, and the #verify gate. Shows a preview of exactly what changes first."
         }
         alignEnd
       >
@@ -390,7 +390,7 @@ function TrackDiscord({
       </SettingsRow>
       <SettingsRow
         label="Unlink"
-        helper="lobot leaves the server. The server's roles and channels stay as they are."
+        helper="lobot leaves the server. The server's roles and channels stay as they are but stop syncing."
         last
         alignEnd
       >
