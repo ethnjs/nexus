@@ -61,12 +61,12 @@ from app.schemas.discord import (
 from app.services.discord import oauth as discord_oauth
 from app.services.discord import rest as discord_rest
 from app.services.discord.oauth import DiscordOAuthError
+from app.services.discord.permissions import ADMINISTRATOR
 
 log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["discord"], dependencies=[Depends(require_discord_enabled)])
 
-ADMINISTRATOR = 1 << 3
 SESSION_KEY = "discord_install"
 
 

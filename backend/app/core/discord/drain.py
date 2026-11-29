@@ -8,7 +8,6 @@ picked up next time. A failure backs the marks off exponentially, up to an hour.
 """
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Collection, Iterable
 from dataclasses import dataclass
@@ -42,8 +41,6 @@ BATCH = 200
 # Discord rate-limits each server separately, so servers sync side by side; the cap bounds the
 # database connections and threads they hold.
 MAX_SERVERS = 5
-
-SessionScope = Callable[[], contextlib.AbstractContextManager[Session]]
 
 
 @dataclass(frozen=True)
@@ -110,7 +107,7 @@ class Syncer:
 
     def __init__(
         self,
-        session_scope: SessionScope = build.default_session_scope,
+        session_scope: build.SessionScope = build.default_session_scope,
         *,
         max_servers: int = MAX_SERVERS,
     ) -> None:
@@ -426,7 +423,7 @@ class Drain:
         *,
         wait: float = 5.0,
         syncer: PendingSync | None = None,
-        session_scope: SessionScope = build.default_session_scope,
+        session_scope: build.SessionScope = build.default_session_scope,
     ) -> None:
         self._dsn = dsn
         self._gateway = gateway
