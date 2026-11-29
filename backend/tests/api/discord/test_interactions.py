@@ -420,6 +420,7 @@ class TestSetupAndReset:
         _post(client, _click(_buttons(preview)[0]["custom_id"]))
         db.refresh(link)
         assert link.built_at is None
+        assert link.last_build_status is None
         assert _last_reply(mock_discord_rest, "click-token")["content"] == (
             "The server or NEXUS changed since the preview, so nothing was done. "
             "Run the command again for a new preview."

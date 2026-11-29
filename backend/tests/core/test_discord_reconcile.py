@@ -836,7 +836,7 @@ class TestDrain:
         create_role = mock_discord_rest.create_role
 
         async def create_while_a_build_tries_to_start(*args, **kwargs):
-            claims.append(claim_build(db, built.id))
+            claims.append(claim_build(db, built.id) is not None)
             return await create_role(*args, **kwargs)
 
         monkeypatch.setattr(mock_discord_rest, "create_role", create_while_a_build_tries_to_start)

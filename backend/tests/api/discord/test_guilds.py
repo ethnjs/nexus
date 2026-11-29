@@ -633,11 +633,46 @@ class TestBuildRoute:
         token = self._build(client, td_tournament.id, track_id).json()["preview_token"]
         guild.add_role("Tournament Owner")
         res = self._build(client, td_tournament.id, track_id, dry_run=False, preview_token=token)
-        assert res.status_code == 202
+        assert res.status_code == 409
+        assert res.json()["detail"] == PLAN_CHANGED
         db.refresh(link)
-        assert link.last_build_error == PLAN_CHANGED
+        assert link.last_build_status is None
         assert link.built_at is None
         assert mock_discord_rest.writes == []
+
+    def test_confirm_during_a_build_is_refused_without_reading_the_server(
+        self, client, db, discord_on, td_user, td_tournament, track_id, guild, mock_discord_rest
+    ):
+        from app.core.discord.build import claim_build
+
+        link = _add_link(db, td_tournament, track_id)
+        login(client, "td@test.com", "tdpass")
+        token = self._build(client, td_tournament.id, track_id).json()["preview_token"]
+        assert claim_build(db, link.id) is not None
+
+        async def unreadable(guild_id):
+            raise AssertionError("read the server while a build held it")
+
+        mock_discord_rest.guild = unreadable
+        res = self._build(client, td_tournament.id, track_id, dry_run=False, preview_token=token)
+        assert res.status_code == 409
+        assert res.json()["detail"] == "lobot is already building or syncing this server"
+
+    def test_a_failed_read_on_confirm_releases_the_claim(
+        self, client, db, discord_on, td_user, td_tournament, track_id, guild, mock_discord_rest
+    ):
+        link = _add_link(db, td_tournament, track_id)
+        login(client, "td@test.com", "tdpass")
+        token = self._build(client, td_tournament.id, track_id).json()["preview_token"]
+
+        async def unreachable(guild_id):
+            raise ConnectionRefusedError("Connection refused")
+
+        mock_discord_rest.guild = unreachable
+        res = self._build(client, td_tournament.id, track_id, dry_run=False, preview_token=token)
+        assert res.status_code == 502
+        db.refresh(link)
+        assert link.last_build_status is None
 
     def test_confirm_needs_a_preview(
         self, client, db, discord_on, td_user, td_tournament, track_id, guild

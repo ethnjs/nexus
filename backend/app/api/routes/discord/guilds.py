@@ -367,30 +367,7 @@ def build_track_discord(
         raise HTTPException(status.HTTP_409_CONFLICT, "Build the server before resetting it")
 
     if payload.dry_run:
-        try:
-            plan, _, _ = anyio.from_thread.run(
-                partial(
-                    discord_build.prepare,
-                    link.id,
-                    reset=payload.reset,
-                    target=None,
-                    session_scope=discord_build.default_session_scope,
-                )
-            )
-        except discord.HTTPException as exc:
-            if discord_rest.unknown_guild(exc):
-                mark_removed(db, link)
-                raise HTTPException(status.HTTP_409_CONFLICT, NOT_IN_SERVER) from None
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, f"Couldn't read the Discord server: {exc.text}"
-            ) from None
-        except discord_rest.DiscordWaitTooLong as exc:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
-        except OSError:
-            discord_rest.log_failure(log, "Previewing link %s failed", link.id)
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, "Couldn't reach Discord. Try again in a minute."
-            ) from None
+        plan = _plan(db, link, payload.reset)
         runnable = not plan.blocked and not plan.empty
         return DiscordBuildPreview(
             groups=[DiscordPreviewGroup(title=t, items=items) for t, items in plan.groups()],
@@ -417,10 +394,20 @@ def build_track_discord(
         or preview.actor != f"u{current_user.id}"
     ):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This preview isn't valid. Preview again.")
-    if not discord_build.claim_build(db, link.id):
+    # Claimed before reading the server, so a running build refuses at once instead of the read
+    # queueing behind its rate limits. The plan is compared here too so the modal can say it
+    # changed; a stale Confirm puts the claim back rather than becoming the last build's status.
+    claim = discord_build.claim_build(db, link.id)
+    if claim is None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "lobot is already building or syncing this server"
         )
+    try:
+        if _plan(db, link, payload.reset).digest() != preview.digest:
+            raise HTTPException(status.HTTP_409_CONFLICT, discord_build.PLAN_CHANGED)
+    except Exception:
+        discord_build.release_build(db, claim)
+        raise
     background_tasks.add_task(
         discord_build.run_build,
         link.id,
@@ -428,7 +415,37 @@ def build_track_discord(
         target=None,
         session_scope=discord_build.default_session_scope,
         previewed=preview.digest,
+        claim=claim,
     )
     response.status_code = status.HTTP_202_ACCEPTED
     db.refresh(link)
     return _status(track_id, link)
+
+
+def _plan(db: Session, link: DiscordGuildLink, reset: bool) -> discord_build.Plan:
+    """Plans a build or reset against the live server, with Discord's errors as HTTP ones."""
+    try:
+        plan, _, _ = anyio.from_thread.run(
+            partial(
+                discord_build.prepare,
+                link.id,
+                reset=reset,
+                target=None,
+                session_scope=discord_build.default_session_scope,
+            )
+        )
+    except discord.HTTPException as exc:
+        if discord_rest.unknown_guild(exc):
+            mark_removed(db, link)
+            raise HTTPException(status.HTTP_409_CONFLICT, NOT_IN_SERVER) from None
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, f"Couldn't read the Discord server: {exc.text}"
+        ) from None
+    except discord_rest.DiscordWaitTooLong as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
+    except OSError:
+        discord_rest.log_failure(log, "Reading the server for link %s failed", link.id)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Couldn't reach Discord. Try again in a minute."
+        ) from None
+    return plan

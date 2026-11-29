@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.discord import build as discord_build
-from app.core.discord.build import STAFF_GUIDE_URL, Target, claim_build
+from app.core.discord.build import STAFF_GUIDE_URL, BuildClaim, Target, claim_build
 from app.core.discord.eligibility import is_eligible
 from app.core.discord.layout import event_name_with_division
 from app.core.discord.links import link_for_guild, user_label
@@ -299,13 +299,14 @@ def _confirm(
     refusal = _staff_refusal(db, link, discord_user_id)
     if refusal is not None:
         return refusal
-    if not claim_build(db, link.id):
+    claim = claim_build(db, link.id)
+    if claim is None:
         return update("lobot is already building or syncing this server. Try again in a moment.")
-    schedule(_run_and_report, link.id, preview, payload["token"])
+    schedule(_run_and_report, claim, preview, payload["token"])
     return update("Building… This can take a few minutes.")
 
 
-async def _run_and_report(link_id: int, preview: PreviewToken, token: str) -> None:
+async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) -> None:
     last = 0.0
 
     async def progress(done: int, total: int) -> None:
@@ -316,11 +317,12 @@ async def _run_and_report(link_id: int, preview: PreviewToken, token: str) -> No
             await _edit(token, {"content": f"Building… {done} of {total} steps done."})
 
     error = await discord_build.run_build(
-        link_id,
+        claim.link_id,
         reset=preview.reset,
         target=preview.target,
         session_scope=discord_build.default_session_scope,
         previewed=preview.digest,
+        claim=claim,
         progress=progress,
     )
     if error == discord_build.PLAN_CHANGED:

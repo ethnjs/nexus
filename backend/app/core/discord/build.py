@@ -1622,26 +1622,58 @@ def _no_sync_running(now: datetime) -> ColumnElement[bool]:
     )
 
 
-def claim_build(db: Session, link_id: int) -> bool:
+@dataclass(frozen=True)
+class BuildClaim:
+    """A build's hold on a link, with the build status it replaced, which release_build puts
+    back when the build turns out to do nothing."""
+
+    link_id: int
+    status: str | None
+    at: datetime | None
+    error: str | None
+
+
+def claim_build(db: Session, link_id: int) -> BuildClaim | None:
     """Marks the link as building unless another build, or the sync's structure step, holds it.
     Builds can run on any backend process, so this is the only thing stopping two at once. Both
     refresh their claim every 30 seconds, so one silent for 2 minutes was interrupted and is
     retaken."""
     now = utcnow()
-    claimed = (
+    link = (
         db.query(DiscordGuildLink)
         .filter(
             DiscordGuildLink.id == link_id,
             _no_build_running(now),
             _no_sync_running(now),
         )
-        .update(
-            {"last_build_status": "running", "last_build_at": now, "last_build_error": None},
-            synchronize_session=False,
-        )
+        .with_for_update()
+        .populate_existing()
+        .first()
+    )
+    if link is None:
+        db.rollback()
+        return None
+    claim = BuildClaim(link_id, link.last_build_status, link.last_build_at, link.last_build_error)
+    link.last_build_status = "running"
+    link.last_build_at = now
+    link.last_build_error = None
+    db.commit()
+    return claim
+
+
+def release_build(db: Session, claim: BuildClaim) -> None:
+    """Puts back the build status the claim replaced, for a build that changed nothing."""
+    db.query(DiscordGuildLink).filter(
+        DiscordGuildLink.id == claim.link_id, DiscordGuildLink.last_build_status == "running"
+    ).update(
+        {
+            "last_build_status": claim.status,
+            "last_build_at": claim.at,
+            "last_build_error": claim.error,
+        },
+        synchronize_session=False,
     )
     db.commit()
-    return claimed == 1
 
 
 @dataclass
@@ -1729,10 +1761,12 @@ async def run_build(
     target: Target | None,
     session_scope: SessionScope,
     previewed: str | None = None,
+    claim: BuildClaim | None = None,
     progress: Progress | None = None,
 ) -> str | None:
     """Runs a build the caller already claimed, and records how it ended. Returns the error, if
-    it failed. With `previewed`, a preview's Plan.digest, it does nothing if the plan changed."""
+    it failed. With `previewed`, a preview's Plan.digest, it does nothing if the plan changed,
+    and with the `claim` too it leaves the last build's status as it was, since nothing ran."""
     error = None
     gone = False
     store = Store(session_scope)
@@ -1757,6 +1791,9 @@ async def run_build(
 
     def finish() -> None:
         with session_scope() as db:
+            if error == PLAN_CHANGED and claim is not None:
+                release_build(db, claim)
+                return
             finish_build(db, link_id, error)
             link = db.get(DiscordGuildLink, link_id)
             if gone and link is not None:

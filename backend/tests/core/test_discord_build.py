@@ -73,16 +73,21 @@ class TestFirstBuild:
     async def test_a_plan_that_changed_since_the_preview_does_nothing(
         self, db, link, guild, scope, mock_discord_rest
     ):
+        link.last_build_status, link.last_build_error = "failed", "An earlier failure"
+        db.commit()
         previewed = (await _preview(link, scope)).digest()
         guild.add_role("Tournament Owner")
-        assert claim_build(db, link.id)
+        claim = claim_build(db, link.id)
+        assert claim is not None
         error = await run_build(
-            link.id, reset=False, target=None, session_scope=scope, previewed=previewed
+            link.id, reset=False, target=None, session_scope=scope, previewed=previewed, claim=claim
         )
         assert error == PLAN_CHANGED
         assert mock_discord_rest.writes == []
         db.refresh(link)
-        assert link.built_at is None and link.last_build_status == "failed"
+        # Nothing ran, so the last build's outcome stays as it was.
+        assert link.built_at is None
+        assert (link.last_build_status, link.last_build_error) == ("failed", "An earlier failure")
 
     async def test_creates_roles_channels_and_the_gate(self, db, link, guild, scope):
         plan = await _preview(link, scope)
