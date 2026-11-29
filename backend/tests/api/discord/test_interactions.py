@@ -602,7 +602,7 @@ class TestVerifyButton:
         _link_discord(db, volunteer, "5011")
         grant_role(db, td_tournament, volunteer, "Volunteer", track_id=track_id)
         content = _content(_post(client, _click("nexus:verify:777", user_id="5011")))
-        assert content.startswith("lobot is still setting up this server.")
+        assert content.startswith("lobot hasn't finished setting up this server yet.")
         assert db.query(DiscordSyncMark).count() == 0
 
     def test_roles_on_another_track_dont_count(self, client, db, discord_on, link, td_tournament):

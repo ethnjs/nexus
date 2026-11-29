@@ -41,7 +41,7 @@ MANAGE_MEMBERS = "manage_members"  # membership data — roster + assign member 
 MANAGE_EVENTS = "manage_events"  # read + write events page
 MANAGE_INVITES = "manage_invites"  # join codes + staff invites
 MANAGE_FORMS = "manage_forms"  # forms creation and editing
-MANAGE_DISCORD = "manage_discord"  # link, build, reset and sync Discord servers
+MANAGE_DISCORD = "manage_discord"  # link, build, reset, and sync Discord servers
 
 # Ordered list for documentation / UI display purposes
 ALL_PERMISSIONS: list[str] = [

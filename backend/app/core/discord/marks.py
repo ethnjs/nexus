@@ -223,15 +223,26 @@ def mark_account_everywhere(db: Session, user_id: int, discord_user_id: int) -> 
 
 def mark_user_everywhere(db: Session, user_id: int) -> None:
     """mark_account_everywhere for the user's own linked account, if any."""
-    account = discord_accounts(db, [user_id]).get(user_id)
-    if account is not None:
+    mark_users_everywhere(db, [user_id])
+
+
+def mark_users_everywhere(db: Session, user_ids: Iterable[int]) -> None:
+    """mark_account_everywhere for each user's linked account, in account order: the order the
+    drain locks a server's member marks in, so a batch of them can't deadlock with it."""
+    accounts = discord_accounts(db, user_ids)
+    for user_id, account in sorted(accounts.items(), key=lambda item: item[1]):
         mark_account_everywhere(db, user_id, account)
+
+
+def renames(user: User, updates: Mapping[str, Any]) -> bool:
+    """Whether applying `updates` would change the user's Discord nickname."""
+    first = updates.get("first_name", user.first_name)
+    last = updates.get("last_name", user.last_name)
+    return nickname(first, last) != nickname(user.first_name, user.last_name)
 
 
 def mark_if_renamed(db: Session, user: User, updates: Mapping[str, Any]) -> None:
     """Marks the user everywhere if applying `updates` would change their Discord nickname.
     Call before applying them."""
-    first = updates.get("first_name", user.first_name)
-    last = updates.get("last_name", user.last_name)
-    if nickname(first, last) != nickname(user.first_name, user.last_name):
+    if renames(user, updates):
         mark_user_everywhere(db, user.id)

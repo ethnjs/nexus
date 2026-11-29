@@ -270,6 +270,8 @@ class Syncer:
                 errors.append(exc)
 
         def done(db: Session) -> None:
+            # Settled and failed marks together, so they're locked in one sorted pass.
+            _lock(db, [m.id for m in marks])
             _settle(db, [m.id for m in marks if m not in failed], claimed_at)
             if failed:
                 _fail(db, link_id, failed, claimed_at, errors[-1])

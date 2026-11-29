@@ -17,7 +17,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.core.discord.marks import mark_if_renamed
+from app.core.discord.marks import mark_users_everywhere, renames
 from app.core.phone import normalize_phone
 from app.models.models import SheetConfig, Tournament, TournamentMembership, User
 from app.schemas.sheet_config import (
@@ -497,6 +497,7 @@ def sync_sheet(
 
     created = updated = skipped = 0
     errors: list[SyncError] = []
+    renamed: list[int] = []
 
     for row_index, row in enumerate(rows, start=2):
         email = None
@@ -606,7 +607,8 @@ def sync_sheet(
 
             user = db.query(User).filter(User.email == email).first()
             if user:
-                mark_if_renamed(db, user, user_fields)
+                if renames(user, user_fields):
+                    renamed.append(user.id)
                 for k, v in user_fields.items():
                     setattr(user, k, v)
                 db.flush()
@@ -669,6 +671,8 @@ def sync_sheet(
             continue
 
     try:
+        # Marked together at the end, sorted, so the import can't deadlock with the drain.
+        mark_users_everywhere(db, renamed)
         now = datetime.now(UTC)
         config.last_synced_at = now
         db.commit()

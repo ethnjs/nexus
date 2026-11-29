@@ -596,6 +596,53 @@ class TestAccounts:
         assert client.delete(f"/admin/users/{volunteer.id}/").status_code == 204
         assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
 
+    def test_a_sheets_import_marks_renamed_accounts_in_account_order(
+        self, db, td_tournament, links, volunteer, day1, monkeypatch
+    ):
+        from unittest.mock import MagicMock
+
+        from app.core.discord import marks
+        from app.models.models import SheetConfig
+        from app.services.sync_service import sync_sheet
+
+        other = _user(db, "other@test.com", 7999)
+        for user in (volunteer, other):
+            grant_role(db, td_tournament, user, "Volunteer", track_id=day1)
+        config = SheetConfig(
+            tournament_id=td_tournament.id,
+            label="Volunteers",
+            sheet_type="interest",
+            sheet_url="https://example.com",
+            spreadsheet_id="sheet",
+            sheet_name="Sheet1",
+            column_mappings={
+                "Email": {"field": "email", "type": "string"},
+                "First Name": {"field": "first_name", "type": "string"},
+            },
+        )
+        db.add(config)
+        db.commit()
+        _clear(db)
+        sheets = MagicMock()
+        sheets.get_rows_with_headers.return_value = (
+            ["Email", "First Name"],
+            [["vol@test.com", "Sam"], ["other@test.com", "Sam"]],
+        )
+        order = []
+        original = marks.mark_account_everywhere
+
+        def record(db, user_id, account):
+            order.append(account)
+            original(db, user_id, account)
+
+        monkeypatch.setattr(marks, "mark_account_everywhere", record)
+        sync_sheet(config, db, sheets)
+        assert order == [7999, VOL_DISCORD]
+        assert _marks(db, links) == {
+            ("day1", "member", 7999),
+            ("day1", "member", VOL_DISCORD),
+        }
+
 
 class TestConflictsStillReport409:
     """Marking runs queries, which autoflush the write in tests; a duplicate must still be a 409."""
