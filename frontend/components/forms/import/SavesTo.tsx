@@ -19,13 +19,31 @@ const ACCOUNT: [ImportDestination, string, string?][] = [
   ["full_name", "Full name", "Split at the first space."],
   ["phone", "Phone"],
   ["pronouns", "Pronouns"],
-  ["affiliation", "University or employer"],
-  ["student_status", "Year in school"],
+  [
+    "affiliation",
+    "Affiliation",
+    "A university or an employer in one column, decided by student status.",
+  ],
+  ["university", "University", "Only for students. Must be on the university list."],
+  ["employer", "Employer", "Only for non-students."],
+  [
+    "student_status",
+    "Student status",
+    'Undergraduate, Graduate or Non-Student. "Junior" or "2nd year" sets the year too.',
+  ],
+  ["year_level", "Year in school", '"3", "3rd year", "Junior" or "Graduate".'],
   ["major", "Major"],
   ["graduation_year", "Graduation year"],
   ["shirt_size", "Shirt size"],
   ["dietary_restriction", "Dietary restriction"],
 ];
+
+// The combined column and the separate ones would both fill the same profile fields.
+const CLASHES: Partial<Record<ImportDestination, ImportDestination[]>> = {
+  affiliation: ["university", "employer"],
+  university: ["affiliation"],
+  employer: ["affiliation"],
+};
 
 // Filled only on accounts the import creates; email and the submitted time apply to every row.
 const PROFILE = new Set<ImportDestination>(
@@ -94,11 +112,16 @@ export function SavesTo({
       group: "Account",
       options: ACCOUNT.map(([key, label, subtitle]) => {
         const owner = usedBy.get(key);
+        const clash = CLASHES[key]?.find((other) => usedBy.has(other));
         return {
           value: `${ACCOUNT_PREFIX}${key}`,
           label,
-          subtitle: owner ? `Used by ${owner}` : subtitle,
-          disabled: !!owner || !takesAccount,
+          subtitle: owner
+            ? `Used by ${owner}`
+            : clash
+              ? `Not with ${destinationLabel(clash)}, used by ${usedBy.get(clash)}`
+              : subtitle,
+          disabled: !!owner || !!clash || !takesAccount,
         };
       }),
     },

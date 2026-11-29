@@ -227,6 +227,67 @@ def test_parse_person_affiliation(affiliation, status, profile):
     assert person.problems == []
 
 
+@pytest.mark.parametrize(
+    ("status", "year", "school", "employer", "profile", "problems"),
+    [
+        (
+            "Undergraduate",
+            "3",
+            "UCLA",
+            "",
+            {"student_status": "Undergraduate", "year_level": 3, "university_id": 7},
+            0,
+        ),
+        # The column that doesn't fit the status is left off, quietly.
+        (
+            "Non-Student",
+            "",
+            "UCSB",
+            "Aerospace",
+            {"student_status": "Non-Student", "employer": "Aerospace"},
+            0,
+        ),
+        (
+            "Graduate",
+            "1st year",
+            "Nowhere",
+            "Acme",
+            {"student_status": "Graduate", "year_level": 1},
+            1,
+        ),
+        # With no status column, the year column says it.
+        (
+            "",
+            "Junior",
+            "ucla",
+            "",
+            {"student_status": "Undergraduate", "year_level": 3, "university_id": 7},
+            0,
+        ),
+        ("", "Graduate", "", "", {"student_status": "Graduate"}, 0),
+        ("Undergraduate", "Class of 2027", "", "", {"student_status": "Undergraduate"}, 1),
+    ],
+)
+def test_parse_person_separate_columns(status, year, school, employer, profile, problems):
+    identity = ImportIdentity(
+        email="Email",
+        student_status="Status",
+        year_level="Year",
+        university="School",
+        employer="Employer",
+    )
+    row = {
+        "Email": Cell("a@x.com"),
+        "Status": Cell(status),
+        "Year": Cell(year),
+        "School": Cell(school),
+        "Employer": Cell(employer),
+    }
+    person = parse_person(identity, row, "UTC", {"ucla": 7})
+    assert person.profile == profile
+    assert len(person.profile_problems) == problems
+
+
 def test_parse_person_profile():
     identity = ImportIdentity(
         email="Email",

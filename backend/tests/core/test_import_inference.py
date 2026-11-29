@@ -44,6 +44,17 @@ def test_infer_identity():
         "dietary_restriction": "Dietary restrictions",
     }
 
+    # Separate status, year, school and employer columns each get their own destination.
+    split = infer_identity(["Email", "Student Status", "Year", "School", "Employer"])
+    assert split is not None
+    assert split.model_dump(exclude_none=True) == {
+        "email": "Email",
+        "student_status": "Student Status",
+        "year_level": "Year",
+        "university": "School",
+        "employer": "Employer",
+    }
+
 
 def test_columns_without_a_form():
     table = _table(

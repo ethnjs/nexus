@@ -259,7 +259,16 @@ def test_saving_fields_checks_and_keeps_mappings(client, db, td_user, td_tournam
     )
     grid_landing = {**grid.import_mapping, "lands_in": "major"}
     twice = {"shape": "column", "columns": [{"header": "Shirt"}], "lands_in": "email"}
+    # The combined Affiliation can't sit beside the separate University.
+    combined = [
+        {**p, "import_mapping": {**p["import_mapping"], "lands_in": "affiliation"}}
+        if p["import_mapping"]["lands_in"] == "full_name"
+        else p
+        for p in people
+    ]
+    as_university = {"shape": "column", "columns": [{"header": "Shirt"}], "lands_in": "university"}
     for bad in (
+        [*combined, _entry(shirt, import_mapping=as_university), _entry(grid)],
         [_entry(shirt), _entry(grid, import_mapping=unknown_row)],
         [text_with_grid_mapping, _entry(grid)],
         # Only a column mapping lands, and each destination is one question's.

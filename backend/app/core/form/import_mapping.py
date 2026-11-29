@@ -324,6 +324,18 @@ def parse_student_status(text: str) -> tuple[str, int | None]:
     return "Non-Student", None
 
 
+def parse_year_level(text: str) -> tuple[str | None, int | None] | None:
+    """A year column's student status and year level: "3", "3rd year" and "Junior" are year 3,
+    and "Graduate" a graduate with no year. None when it's none of those."""
+    status, level = parse_student_status(text)
+    if status != "Non-Student":
+        return status, level
+    found = re.fullmatch(r"\s*(\d{1,2})(?:st|nd|rd|th)?(?:\s*year)?\s*", text.lower())
+    if found and 1 <= int(found.group(1)) <= 10:
+        return None, int(found.group(1))
+    return None
+
+
 def _profile(
     identity: ImportIdentity,
     text: Callable[[str | None], str | None],
@@ -356,6 +368,29 @@ def _profile(
         profile["student_status"] = student_status
     if year_level:
         profile["year_level"] = year_level
+
+    # Separate columns follow the status: a student's employer and a non-student's school
+    # aren't on their profile, so they're left off.
+    if (year := text(identity.year_level)) and student_status != "Non-Student":
+        parsed = parse_year_level(year)
+        if parsed is None:
+            problems.append(f"year {year!r} isn't a year in school")
+        else:
+            year_status, year_level = parsed
+            if year_level:
+                profile["year_level"] = year_level
+            # "Graduate" in the year column says the status when no column does.
+            if student_status is None and year_status:
+                student_status = profile["student_status"] = year_status
+    is_student = student_status in ("Undergraduate", "Graduate")
+    if (school := text(identity.university)) and student_status != "Non-Student":
+        university_id = universities.get(normalize(school))
+        if university_id is not None:
+            profile["university_id"] = university_id
+        else:
+            problems.append(f"{school!r} isn't on the university list")
+    if (employer := text(identity.employer)) and not is_student:
+        profile["employer"] = employer[:255]
 
     if affiliation := text(identity.affiliation):
         university_id = universities.get(normalize(affiliation))

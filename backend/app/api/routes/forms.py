@@ -733,6 +733,11 @@ def bulk_update_fields(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Two questions land in the same place",
             )
+        if "affiliation" in destinations and {"university", "employer"} & set(destinations):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Affiliation can't be used with University or Employer",
+            )
     elif any(entry.import_mapping is not None for entry in payload.fields):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
