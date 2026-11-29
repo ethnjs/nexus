@@ -58,6 +58,19 @@ def infer_identity(headers: list[str], email: str | None = None) -> ImportIdenti
     first = find(lambda h: "first name" in h)
     last = find(lambda h: "last name" in h)
     graduation = find(lambda h: "graduat" in h and "year" in h)
+
+    def names(h: str, words: tuple[str, ...]) -> bool:
+        # "Email (school preferred)" is the email column, not a school.
+        return "email" not in h and any(w in h for w in words)
+
+    school_words = ("university", "college", "school")
+    employer_words = ("employer", "company", "workplace")
+    # A column naming only a school or only an employer is that one; a column naming both
+    # (or "affiliation") is decided per row by the student status.
+    university = find(
+        lambda h: names(h, school_words) and not names(h, employer_words) and "year" not in h
+    )
+    employer = find(lambda h: names(h, employer_words) and not names(h, school_words))
     return ImportIdentity(
         email=email,
         first_name=first,
@@ -73,14 +86,19 @@ def infer_identity(headers: list[str], email: str | None = None) -> ImportIdenti
         phone=find(lambda h: "phone" in h),
         timestamp=find(lambda h: h == "timestamp"),
         pronouns=find(lambda h: "pronoun" in h),
-        affiliation=find(
+        affiliation=None
+        if university or employer
+        else find(
             lambda h: any(
                 w in h for w in ("affiliation", "university", "employer", "college", "organization")
             )
         ),
+        university=university,
+        employer=employer,
         student_status=find(
             lambda h: any(w in h for w in ("year in school", "student status", "class standing"))
         ),
+        year_level=find(lambda h: h in ("year", "year level", "year of study", "school year")),
         major=find(lambda h: "major" in h),
         graduation_year=graduation,
         shirt_size=find(lambda h: "shirt size" in h or "t-shirt" in h),

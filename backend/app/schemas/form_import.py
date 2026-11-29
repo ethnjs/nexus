@@ -15,7 +15,10 @@ Destination = Literal[
     "phone",
     "pronouns",
     "affiliation",
+    "university",
+    "employer",
     "student_status",
+    "year_level",
     "major",
     "graduation_year",
     "shirt_size",
@@ -80,11 +83,18 @@ class ImportIdentity(BaseModel):
     # Becomes the response's submitted_at, and picks the latest row among duplicate emails.
     timestamp: str | None = None
     pronouns: str | None = None
-    # A university when it's on the list and the person is a student, else an employer.
+    # A university when it's on the list and the person is a student, else an employer. For a
+    # sheet with one column for both; never set together with `university` or `employer`.
     affiliation: str | None = None
+    # A sheet's separate columns: each applies only when the student status fits it.
+    university: str | None = None
+    employer: str | None = None
     # Year in school ("Sophomore", "2nd year", "Graduate student"...); anything else is a
     # non-student.
     student_status: str | None = None
+    # A year number ("3") from a column apart from the status; overrides a year the status
+    # names.
+    year_level: str | None = None
     major: str | None = None
     graduation_year: str | None = None
     shirt_size: str | None = None
