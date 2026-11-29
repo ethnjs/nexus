@@ -37,6 +37,8 @@ ALWAYS_KEYS = frozenset(
         "updated_at",
         "user",
         "tournament_id",
+        # Beside the name on every roster row, and read off `user`, which is always loaded.
+        "is_invited",
         # MembershipMeResponse — who the caller is here and what they may do.
         "is_owner",
         "permissions",
