@@ -1,12 +1,38 @@
 ---
 title: v1.10.0-beta
-description: Invites can give roles to the people who join with them, and any invite can be emailed from the Invites page
+description: Import volunteer data, automatically assign roles through invites, and run one-track tournaments without track clutter
 date: 2026-12-02T12:00:00-08:00
 ---
 
-Invites can now give roles to everyone who joins with them, so new members can start the forms meant for their role straight away. Any invite can also be emailed from the Invites page, and a new tab lists every invite email that's been sent.
+If your volunteers already filled out a Google Form, you can now import their responses into NEXUS instead of asking everyone to fill out a form again. Invites can assign roles and can be emailed from the Invites page. Tournaments with only one track no longer show track options that have only one answer.
 
 ## What's new
+
+### Imports
+
+Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person whose email is on it, and people without a NEXUS account get one waiting for them.
+
+- On the Forms page, choose **Import**, then paste a Google Sheets link or upload a file. For a Google Sheet, share it with the address shown, and add the Google Form's edit link if you have it.
+- NEXUS sets up an import form for you. With a Google Form, it copies its questions, wording and choices. Without one, it guesses a question for each column.
+- Each question shows the column it reads from and where its answers are saved: the person's account (email, name, phone), their profile (pronouns, school or employer, year in school, major, shirt size and more), a tournament data preset like Track Status, or a custom field.
+- A checklist beside the builder shows which columns are used, and clicking one opens its question.
+- Choose **Run import** to check the rows first. The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything. Then import.
+- Imported people join the tournament, and their answers show on the Members page like any other form's. Members can open their imported response from their overview, but they can't edit it.
+- Running an import again replaces the responses of the people in the file and keeps everyone else's.
+
+### Emails for imported people
+
+Turn on **Email people** when you import to let the people you added know.
+
+- Someone new to NEXUS gets an email to create their account, with their email already filled in.
+- Someone who already has an account gets an email to sign in.
+- Both emails take them to their imported response afterward.
+- Only people the import adds to the tournament are emailed, so importing again never emails anyone twice.
+- Members who haven't created their account yet show an **Invited** badge on the Members page.
+
+### Grid questions
+
+Forms have two new question types, **Multiple Choice Grid** and **Checkbox Grid**, for questions like "Which shifts can you work each day?" They match the grids in Google Forms, so imported grids carry over as they are.
 
 ### Roles on invites
 
@@ -30,9 +56,29 @@ Every invite on the Invites page has a **Send email** button. Enter the addresse
 
 The Invites page has a new **Sent emails** tab listing everyone an invite was emailed to, which invite it was, who sent it and when. Invite emails sent before this release are included.
 
+### Simpler one-track tournaments
+
+When a tournament has only one track, track options that could only have one answer are hidden:
+
+- Events are always on the track. The Tracks column, row and editing options are gone from the Events page.
+- With one competition day, the Shifts page has no Track column or sort, and new shifts go on the track.
+- Per-track columns on the Members page have plain names, like **Status** and **Availability**.
+- Events loaded from the season's defaults, or left without a track when a track is deleted, are put on the remaining track.
+
+## Improvements
+
+- A required ranked choice question can ask for every rank, or for at least one.
+- Changing a question's type keeps what you've typed, and choices carry over between choice and grid types.
+- An **Other** choice now shows as a label beside its answer box, for you and for people filling out the form.
+- **Copy link** works for a form in any status. Someone opening a draft's link is told it isn't accepting responses yet.
+- A track's settings use the same row layout as the rest of General settings.
+
 ## Worth knowing
 
 - **Invite staff** is gone from General settings and from the setup checklist. Use **Send email** on the Invites page instead.
 - The setup checklist step is now **Create an Invite**. It's done once the tournament has any invite, and clicking it opens the Invites page.
 - **Sent** means the email was accepted for delivery. An address that doesn't exist can still bounce afterward, and NEXUS doesn't show bounces yet.
 - In the audit log, staff invite entries are now called **Invite email sent**.
+- Profile details from an import fill in only the accounts it creates. Importing again won't update them, even to fix a mistake, so check the dry run first.
+- The old Google Sheets sync has been removed. Use **Import** instead.
+- Ranked choice questions no longer have an option to give one choice more than one rank.
