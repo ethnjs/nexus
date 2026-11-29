@@ -189,7 +189,9 @@ def mark_event_staff(
     mark_memberships(db, tournament_id, (row_scope(r) for r in query))
 
 
-def mark_account_everywhere(db: Session, user_id: int, discord_user_id: int) -> None:
+def _account_marks(
+    db: Session, user_id: int, discord_user_id: int
+) -> list[tuple[int, str, int | None]]:
     """Member marks for one Discord account in every server where its NEXUS user counts: tracks
     they hold a role on, every server of a tournament where they hold a tournament-wide role or
     which they own. Member lists are never scanned."""
@@ -218,7 +220,11 @@ def mark_account_everywhere(db: Session, user_id: int, discord_user_id: int) -> 
             DiscordGuildLink.track_id.in_(list(tracks)),
         ),
     )
-    _upsert(db, sorted((link.id, "member", discord_user_id) for link in query))
+    return [(link.id, "member", discord_user_id) for link in query]
+
+
+def mark_account_everywhere(db: Session, user_id: int, discord_user_id: int) -> None:
+    _upsert(db, sorted(_account_marks(db, user_id, discord_user_id)))
 
 
 def mark_user_everywhere(db: Session, user_id: int) -> None:
@@ -227,11 +233,12 @@ def mark_user_everywhere(db: Session, user_id: int) -> None:
 
 
 def mark_users_everywhere(db: Session, user_ids: Iterable[int]) -> None:
-    """mark_account_everywhere for each user's linked account, in account order: the order the
-    drain locks a server's member marks in, so a batch of them can't deadlock with it."""
+    """mark_account_everywhere for each user's linked account, written in one sorted pass."""
     accounts = discord_accounts(db, user_ids)
-    for user_id, account in sorted(accounts.items(), key=lambda item: item[1]):
-        mark_account_everywhere(db, user_id, account)
+    marks = (
+        m for user_id, account in accounts.items() for m in _account_marks(db, user_id, account)
+    )
+    _upsert(db, sorted(marks))
 
 
 def renames(user: User, updates: Mapping[str, Any]) -> bool:

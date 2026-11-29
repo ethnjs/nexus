@@ -118,6 +118,23 @@ def _clear(db) -> None:
     db.commit()
 
 
+def _record_writes(monkeypatch) -> list[list[tuple[int, str, int | None]]]:
+    """The marks of each upsert from here on, in the order written."""
+    from app.core.discord import marks
+
+    writes = []
+    original = marks._upsert
+
+    def record(db, rows):
+        rows = list(rows)
+        if rows:
+            writes.append(rows)
+        original(db, rows)
+
+    monkeypatch.setattr(marks, "_upsert", record)
+    return writes
+
+
 def _membership(db, tournament_id: int, user: User) -> TournamentMembership:
     return (
         db.query(TournamentMembership).filter_by(tournament_id=tournament_id, user_id=user.id).one()
@@ -264,6 +281,50 @@ class TestAssignments:
         )
         assert res.status_code == 200, res.text
         assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
+
+    def test_reassigning_and_demoting_a_track_marks_in_one_sorted_write(
+        self, db, td, td_tournament, links, volunteer, event, day1, day2, monkeypatch
+    ):
+        volunteer_role = _role(db, td_tournament.id, "Volunteer")
+        zoned = grant_role(db, td_tournament, volunteer, "Volunteer", track_id=day1)
+        zone = TournamentZone(tournament_id=td_tournament.id, track_id=day1, name="North")
+        db.add(zone)
+        db.flush()
+        db.add(
+            TournamentTrackAssignment(
+                membership_id=zoned.id,
+                role_id=_role(db, td_tournament.id, "Runner").id,
+                zone_id=zone.id,
+                tournament_track_id=day1,
+            )
+        )
+        staff = grant_role(db, td_tournament, _user(db, "other@test.com", 7999), "Volunteer")
+        db.add(
+            TournamentTrackAssignment(
+                membership_id=staff.id,
+                role_id=volunteer_role.id,
+                tournament_event_id=event.id,
+                tournament_track_id=day1,
+            )
+        )
+        db.get(TournamentTrack, day1).default_role_id = volunteer_role.id
+        db.get(TournamentTrack, day2).is_primary = True
+        db.commit()
+        _clear(db)
+        writes = _record_writes(monkeypatch)
+        cleared = {"start_date": None, "end_date": None, "location": None, "division": None}
+        res = td.patch(
+            f"/tournaments/{td_tournament.id}/tracks/{day1}/",
+            json={
+                "is_primary": False,
+                "default_role_id": _role(db, td_tournament.id, "Runner").id,
+                "reassign_assignments": True,
+                **cleared,
+            },
+        )
+        assert res.status_code == 200, res.text
+        day1_link = links["day1"].id
+        assert writes == [[(day1_link, "member", 7999), (day1_link, "member", VOL_DISCORD)]]
 
     def test_deleting_a_shift_unpins_its_staff_without_marks(
         self, db, td, td_tournament, links, volunteer, event, day1
@@ -596,18 +657,18 @@ class TestAccounts:
         assert client.delete(f"/admin/users/{volunteer.id}/").status_code == 204
         assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
 
-    def test_a_sheets_import_marks_renamed_accounts_in_account_order(
-        self, db, td_tournament, links, volunteer, day1, monkeypatch
+    def test_a_sheets_import_marks_renamed_accounts_in_one_sorted_write(
+        self, db, td_tournament, links, volunteer, day1, day2, monkeypatch
     ):
         from unittest.mock import MagicMock
 
-        from app.core.discord import marks
         from app.models.models import SheetConfig
         from app.services.sync_service import sync_sheet
 
         other = _user(db, "other@test.com", 7999)
         for user in (volunteer, other):
             grant_role(db, td_tournament, user, "Volunteer", track_id=day1)
+            grant_role(db, td_tournament, user, "Volunteer", track_id=day2)
         config = SheetConfig(
             tournament_id=td_tournament.id,
             label="Volunteers",
@@ -628,20 +689,17 @@ class TestAccounts:
             ["Email", "First Name"],
             [["vol@test.com", "Sam"], ["other@test.com", "Sam"]],
         )
-        order = []
-        original = marks.mark_account_everywhere
-
-        def record(db, user_id, account):
-            order.append(account)
-            original(db, user_id, account)
-
-        monkeypatch.setattr(marks, "mark_account_everywhere", record)
+        writes = _record_writes(monkeypatch)
         sync_sheet(config, db, sheets)
-        assert order == [7999, VOL_DISCORD]
-        assert _marks(db, links) == {
-            ("day1", "member", 7999),
-            ("day1", "member", VOL_DISCORD),
-        }
+        day1_id, day2_id = links["day1"].id, links["day2"].id
+        assert writes == [
+            [
+                (day1_id, "member", 7999),
+                (day1_id, "member", VOL_DISCORD),
+                (day2_id, "member", 7999),
+                (day2_id, "member", VOL_DISCORD),
+            ]
+        ]
 
 
 class TestConflictsStillReport409:

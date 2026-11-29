@@ -72,9 +72,9 @@ def _reassign_default_role(
     track: TournamentTrack,
     updates: dict,
     actor: User,
-) -> None:
+) -> list[TournamentTrackAssignment]:
     """Move the track's bars whose only role is its current default to the new
-    one. Runs before the new default is set on the row."""
+    one, returning the rows moved. Runs before the new default is set on the row."""
     if not has_permission(actor, tournament.id, MANAGE_MEMBERS, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
@@ -87,10 +87,9 @@ def _reassign_default_role(
         )
     old_role_id = track.default_role_id
     if old_role_id is None or old_role_id == new_role_id:
-        return
+        return []
     new_role = get_scoped_or_404(db, TournamentRole, new_role_id, tournament.id, "Role")
-    moved = reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
-    mark_memberships(db, tournament.id, [row_scope(row) for row in moved])
+    return reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
 
 
 def _validate_state(track: TournamentTrack) -> None:
@@ -222,8 +221,11 @@ def update_track(
             detail="A tournament needs at least one primary track; make another track primary first",
         )
 
+    # Marked in one call, so its locks are taken in the same order as every other writer's.
+    scopes = []
     if payload.reassign_assignments:
-        _reassign_default_role(db, tournament, track, updates, current_user)
+        moved = _reassign_default_role(db, tournament, track, updates, current_user)
+        scopes += [row_scope(row) for row in moved]
 
     # Buildings and zones exist only on competition days.
     if demoting:
@@ -232,8 +234,9 @@ def update_track(
             TournamentTrackAssignment.tournament_track_id == track.id,
             TournamentTrackAssignment.zone_id.isnot(None),
         )
-        mark_memberships(db, tournament_id, [row_scope(row) for row in zoned])
+        scopes += [row_scope(row) for row in zoned]
         clear_track_venue(db, track.id)
+    mark_memberships(db, tournament_id, scopes)
     for field, value in updates.items():
         setattr(track, field, value)
     _validate_state(track)
