@@ -748,6 +748,19 @@ class TestBuildRoute:
         assert res.status_code == 502
         assert "Missing Access" in res.json()["detail"]
 
+    def test_unreachable_discord_is_502(
+        self, client, db, discord_on, td_user, td_tournament, track_id, mock_discord_rest
+    ):
+        async def unreachable(guild_id):
+            raise ConnectionRefusedError("Connection refused")
+
+        mock_discord_rest.guild = unreachable
+        _add_link(db, td_tournament, track_id)
+        login(client, "td@test.com", "tdpass")
+        res = self._build(client, td_tournament.id, track_id)
+        assert res.status_code == 502
+        assert "Couldn't reach Discord" in res.json()["detail"]
+
     def test_a_server_lobot_left_unseen_is_marked_removed(
         self, client, db, discord_on, td_user, td_tournament, track_id, mock_discord_rest
     ):

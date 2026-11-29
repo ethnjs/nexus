@@ -384,6 +384,13 @@ def build_track_discord(
             raise HTTPException(
                 status.HTTP_502_BAD_GATEWAY, f"Couldn't read the Discord server: {exc.text}"
             ) from None
+        except discord_rest.DiscordWaitTooLong as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from None
+        except OSError:
+            discord_rest.log_failure(log, "Previewing link %s failed", link.id)
+            raise HTTPException(
+                status.HTTP_502_BAD_GATEWAY, "Couldn't reach Discord. Try again in a minute."
+            ) from None
         runnable = not plan.blocked and not plan.empty
         return DiscordBuildPreview(
             groups=[DiscordPreviewGroup(title=t, items=items) for t, items in plan.groups()],
