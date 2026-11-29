@@ -63,22 +63,30 @@ def verify(token: str) -> PreviewToken | None:
     return parsed
 
 
+NOTHING_TO_CHANGE = "Nothing to change. This server already matches NEXUS."
+
+
 def discord_summary(plan: Plan, title: str, settings_url: str, guide_url: str) -> str:
-    """The preview as one Discord message: up to 10 items a heading, then a count."""
+    """The preview as one Discord message, in the settings page's order: what stops or limits the
+    build first, so a long list of changes can't push it past the length limit, then up to 10
+    changes a heading."""
     lines = [f"**{title}**"]
-    for heading, items in plan.groups():
+    if plan.blockers:
+        lines.append("\n**Can't continue**")
+        lines.extend(f"• {b}" for b in plan.blockers)
+    if plan.warnings:
+        lines.append("\n**Warnings**")
+        lines.extend(f"• {w}" for w in plan.warnings)
+    groups = plan.groups()
+    if not groups and not plan.blockers:
+        lines.append(f"\n{NOTHING_TO_CHANGE}")
+    for heading, items in groups:
         lines.append(f"\n**{heading}**")
         lines.extend(f"• {item}" for item in items[:DISCORD_ITEMS_PER_GROUP])
         if len(items) > DISCORD_ITEMS_PER_GROUP:
             lines.append(f"…and {len(items) - DISCORD_ITEMS_PER_GROUP} more")
-    if plan.warnings:
-        lines.append("\n**Warnings**")
-        lines.extend(f"• {w}" for w in plan.warnings)
-    if plan.blockers:
-        lines.append("\n**Can't continue**")
-        lines.extend(f"• {b}" for b in plan.blockers)
     # Angle brackets stop Discord from unfurling the guide into an embed.
-    footer = f"\nFull list in NEXUS: {settings_url}\nHow this works: <{guide_url}>"
+    footer = f"\n\nFull list in NEXUS: {settings_url}\nHow this works: <{guide_url}>"
     text = "\n".join(lines)
     if len(text) + len(footer) > DISCORD_MESSAGE_LIMIT:
         text = text[: DISCORD_MESSAGE_LIMIT - len(footer) - 2] + "…"

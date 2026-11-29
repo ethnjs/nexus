@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.discord.build import MOVE_ABOVE_LOBOT
+from app.core.discord.previews import NOTHING_TO_CHANGE
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
     OAuthIdentity,
@@ -429,9 +430,17 @@ class TestSetupAndReset:
     ):
         self._built(client, db, td_user, mock_discord_rest)
         _post(client, _command("setup"))
-        assert _last_reply(mock_discord_rest, "command-token")["content"] == (
-            "Nothing to change. This server matches NEXUS."
-        )
+        assert _last_reply(mock_discord_rest, "command-token")["content"] == NOTHING_TO_CHANGE
+
+    def test_nothing_to_change_is_said_under_warnings(
+        self, client, db, discord_on, link, td_user, guild, mock_discord_rest
+    ):
+        self._built(client, db, td_user, mock_discord_rest)
+        top = max(int(r["position"]) for r in guild.roles.values())
+        guild.role("Verified")["position"] = top + 1
+        _post(client, _command("setup"))
+        content = _last_reply(mock_discord_rest, "command-token")["content"]
+        assert content.index("**Warnings**") < content.index(NOTHING_TO_CHANGE)
 
     def test_only_the_person_who_ran_it_can_confirm(
         self, client, db, discord_on, link, td_user, guild, mock_discord_rest, td_tournament

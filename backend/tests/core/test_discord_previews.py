@@ -2,7 +2,13 @@ import pytest
 
 from app.core.discord import previews
 from app.core.discord.build import Action, Plan, Target
-from app.core.discord.previews import PreviewExpired, discord_summary, sign, verify
+from app.core.discord.previews import (
+    NOTHING_TO_CHANGE,
+    PreviewExpired,
+    discord_summary,
+    sign,
+    verify,
+)
 
 BIG_ID = 1_560_569_782_195_978_320
 PLAN = Plan(actions=[Action("Create", "Role: Judge")])
@@ -67,7 +73,13 @@ def test_discord_summary_caps_each_group():
     assert "• Role: 10" not in text
     assert "…and 4 more" in text
     assert "**Warnings**\n• Careful" in text
-    assert text.endswith(FOOTER)
+    assert text.endswith("…and 4 more\n\n" + FOOTER)
+
+
+def test_discord_summary_says_when_theres_nothing_to_change():
+    plan = Plan(warnings=["Careful"])
+    text = discord_summary(plan, "Preview of /setup", "http://nexus/settings", "http://docs/guide")
+    assert text.endswith(f"**Warnings**\n• Careful\n\n{NOTHING_TO_CHANGE}\n\n{FOOTER}")
 
 
 def test_discord_summary_stays_under_the_message_limit():

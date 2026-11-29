@@ -99,11 +99,6 @@ export function DiscordBuildModal({
           <Spinner size="lg" />
         </div>
       )}
-      {nothingToDo && (
-        <p style={{ ...listStyle, paddingLeft: 0 }}>
-          Nothing to change. This server already matches NEXUS.
-        </p>
-      )}
       {preview?.blockers.map((blocker) => (
         <div key={blocker} style={{ marginBottom: "8px" }}>
           <Banner variant="error" message={blocker} />
@@ -114,6 +109,11 @@ export function DiscordBuildModal({
           <Banner variant="warning" message={warning} />
         </div>
       ))}
+      {nothingToDo && (
+        <p style={{ ...listStyle, paddingLeft: 0 }}>
+          Nothing to change. This server already matches NEXUS.
+        </p>
+      )}
       {preview?.groups.map((group) => (
         <div key={group.title}>
           <h3 style={sectionTitle}>

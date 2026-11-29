@@ -16,6 +16,7 @@ from app.core.discord.layout import event_name_with_division
 from app.core.discord.links import link_for_guild, user_label
 from app.core.discord.marks import mark_full, mark_member
 from app.core.discord.previews import (
+    NOTHING_TO_CHANGE,
     PreviewExpired,
     PreviewToken,
     discord_summary,
@@ -264,7 +265,7 @@ async def _send_preview(
         await _edit(token, {"content": "lobot couldn't read this server. Try again."})
         return
     if plan.empty and not plan.warnings:
-        await _edit(token, {"content": "Nothing to change. This server matches NEXUS."})
+        await _edit(token, {"content": NOTHING_TO_CHANGE})
         return
     guide = (
         f"{STAFF_GUIDE_URL}#reset-to-defaults" if reset else f"{STAFF_GUIDE_URL}#build-the-server"
