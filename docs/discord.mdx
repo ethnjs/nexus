@@ -48,7 +48,7 @@ If NEXUS refuses the server, lobot leaves it straight away, and the Discord page
 
 1. On **Settings → Discord**, click **Build server**. (Or run `/setup` in the server; see [Commands](#commands).)
 2. A preview lists everything the build will create or change, grouped by kind. Read it, then click **Confirm** within 10 minutes. If the server or NEXUS changes before you confirm, lobot changes nothing and asks you to preview again.
-   - **Yellow warnings** don't stop the build, but say what it will skip. For example, *Move lobot's role above Moderators.* means lobot can't manage a role that sits above its own.
+   - **Yellow warnings** don't stop the build, but say what it will skip. For example, *In Discord, under Server Settings → Roles, move lobot's role above Moderators. lobot can't give or remove it.* means lobot can't manage a role that sits above its own.
    - **Red messages** block the build until you fix them, for example if lobot doesn't have Administrator.
 3. The badge changes to **Building…**. A large server takes a few minutes. You can leave the page.
 4. When it's done, the badge reads **Built**, and lobot gives every eligible member their roles over the next few seconds.
@@ -188,8 +188,8 @@ Members' roles and nicknames always follow NEXUS. To give someone access, give t
 
 ## Troubleshooting
 
-**A yellow banner says "Move lobot's role above *role*. lobot can't give or remove it."**
-Discord's role hierarchy only lets a bot manage roles below its own. One of lobot's roles has ended up above lobot's role, usually because someone dragged it there. Everything else still syncs. In **Server Settings → Roles**, drag the role named **lobot** above the roles listed, or drag those roles below it. The warning clears at the next sync; run `/sync` to clear it now.
+**A yellow banner says "In Discord, under Server Settings → Roles, move lobot's role above *role*. lobot can't give or remove it."**
+Discord's role hierarchy only lets a bot manage roles below its own. One of lobot's roles has ended up above lobot's role, usually because someone dragged it there, or because lobot was removed and added back, which puts its role at the bottom. The banner names up to three roles and counts the rest. Everything else still syncs. In **Server Settings → Roles**, drag the role named **lobot** above all of lobot's roles, or drag those roles below it. The warning clears at the next sync; run `/sync` to clear it now.
 
 **"lobot doesn't have the Administrator permission."**
 Someone unchecked Administrator when adding lobot, or took it away later. lobot needs it to set the permissions it builds. In **Server Settings → Roles**, open the role named **lobot** and turn on **Administrator**, then try again.

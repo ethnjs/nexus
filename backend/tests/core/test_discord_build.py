@@ -8,9 +8,11 @@ import pytest
 
 from app.core.discord.build import (
     GATE_NOTICE,
+    MOVE_ABOVE_LOBOT,
     PLAN_CHANGED,
     VOLUNTEER_GUIDE_URL,
     Target,
+    above_bot_message,
     claim_build,
     claim_sync,
     parse_roles,
@@ -233,11 +235,19 @@ class TestAdoption:
         )
 
 
+def test_the_above_lobot_warning_names_at_most_three_roles():
+    assert above_bot_message(set()) is None
+    tail = " lobot can't give or remove them."
+    assert above_bot_message({"B", "A"}) == f"{MOVE_ABOVE_LOBOT} A and B." + tail
+    assert above_bot_message({"C", "A", "B"}) == f"{MOVE_ABOVE_LOBOT} A, B, and C." + tail
+    assert above_bot_message(set("EDCBA")) == f"{MOVE_ABOVE_LOBOT} A, B, C, and 2 more." + tail
+
+
 class TestChecks:
     async def test_roles_above_the_bot_are_skipped_and_reported(self, db, link, guild, scope):
         above = guild.add_role("Volunteer", top=True)
         plan = await _preview(link, scope)
-        assert "Move lobot's role above Volunteer." in plan.warnings
+        assert f"{MOVE_ABOVE_LOBOT} Volunteer. lobot can't give or remove it." in plan.warnings
         assert not plan.blocked
         await _build(db, link, scope)
         assert [r["name"] for r in guild.roles.values()].count("Volunteer") == 1

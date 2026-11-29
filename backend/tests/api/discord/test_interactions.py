@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from app.core.discord.build import MOVE_ABOVE_LOBOT
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
     OAuthIdentity,
@@ -518,13 +519,13 @@ class TestSetupAndReset:
 
     def test_sync_queues_a_full_sync(self, client, db, discord_on, link, td_user):
         link.built_at = utcnow()
-        link.last_sync_warning = "Move lobot's role above Runner."
+        link.last_sync_warning = f"{MOVE_ABOVE_LOBOT} Runner."
         db.commit()
         _link_discord(db, td_user, TD_DISCORD)
         content = _content(_post(client, _command("sync")))
         assert content.startswith("Sync queued.")
         assert content.endswith(
-            "The last sync finished with a warning: Move lobot's role above Runner."
+            f"The last sync finished with a warning: {MOVE_ABOVE_LOBOT} Runner."
         )
         mark = db.query(DiscordSyncMark).one()
         assert (mark.link_id, mark.kind) == (link.id, "full")

@@ -59,15 +59,6 @@ log = logging.getLogger(__name__)
 MEMBERS_PAGE = 1000
 
 
-def above_bot_message(names: set[str]) -> str | None:
-    """The sync status for roles the bot can't manage, or None if there are none."""
-    if not names:
-        return None
-    listed = ", ".join(sorted(names))
-    pronoun = "it" if len(names) == 1 else "them"
-    return f"Move lobot's role above {listed}. lobot can't give or remove {pronoun}."
-
-
 @dataclass
 class DeleteRole(Action):
     key: str

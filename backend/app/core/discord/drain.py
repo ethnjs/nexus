@@ -23,7 +23,6 @@ from app.core.discord import build
 from app.core.discord.eligibility import DesiredMember, desired_members
 from app.core.discord.links import CHANNEL, link_for_guild, mark_removed
 from app.core.discord.reconcile import (
-    above_bot_message,
     all_members,
     apply_member,
     fetch_roles,
@@ -207,7 +206,7 @@ class Syncer:
                 else:
                     ids = [m.id for m in marks]
                 _settle(db, ids, claimed_at)
-                _succeeded(db, link_id, above_bot_message(above_bot), whole_server=True)
+                _succeeded(db, link_id, build.above_bot_message(above_bot), whole_server=True)
 
             await self._in_db(done)
             return
@@ -256,7 +255,7 @@ class Syncer:
             if failed:
                 _fail(db, link_id, failed, errors[-1])
             elif above_bot or not _retrying(db, link_id):
-                _succeeded(db, link_id, above_bot_message(above_bot), whole_server=False)
+                _succeeded(db, link_id, build.above_bot_message(above_bot), whole_server=False)
 
         await self._in_db(done)
 
@@ -369,13 +368,13 @@ def _link_state(db: Session, link_id: int) -> str:
 
 
 def _succeeded(db: Session, link_id: int, warning: str | None, *, whole_server: bool) -> None:
-    """Clears the failure. A whole-server sync also replaces the warning; a member sync only
-    adds one, since it saw just a few members."""
+    """Clears the failure. A whole-server sync also replaces the warning. A member sync saw just
+    a few members, so it sets one only where there's none, never shortening a fuller list."""
     link = db.get(DiscordGuildLink, link_id)
     if link is None:
         return
     link.last_sync_error = None
-    if whole_server or warning is not None:
+    if whole_server or link.last_sync_warning is None:
         link.last_sync_warning = warning
 
 

@@ -12,6 +12,7 @@ from sqlalchemy import event as sa_event
 
 from app.core.discord import events as gateway_events
 from app.core.discord.build import (
+    MOVE_ABOVE_LOBOT,
     claim_build,
     claim_sync,
     refresh_sync,
@@ -204,7 +205,7 @@ class TestMembers:
         # The rest synced, so it's a warning, not a failure.
         assert built.last_sync_error is None
         assert built.last_sync_warning == (
-            "Move lobot's role above Runner. lobot can't give or remove it."
+            f"{MOVE_ABOVE_LOBOT} Runner. lobot can't give or remove it."
         )
         assert _marks(db) == []
 
@@ -228,7 +229,7 @@ class TestMembers:
         await _sync(scope)
         db.refresh(built)
         assert built.last_sync_warning == (
-            "Move lobot's role above Runner. lobot can't give or remove it."
+            f"{MOVE_ABOVE_LOBOT} Runner. lobot can't give or remove it."
         )
         assert mock_discord_rest.writes == []
 
@@ -238,6 +239,30 @@ class TestMembers:
         await _sync(scope)
         db.refresh(built)
         assert built.last_sync_warning is None
+
+    async def test_a_member_sync_keeps_the_full_list_of_roles_above_the_bot(
+        self, db, built, guild, scope, td_tournament
+    ):
+        volunteer = _user(db, "vol@test.com", 6009)
+        guild.join(6009)
+        grant_role(db, td_tournament, volunteer, "Runner", track_id=built.track_id)
+        top = max(int(r["position"]) for r in guild.roles.values())
+        guild.role("Runner")["position"] = top + 1
+        guild.role("Volunteer Coordinator")["position"] = top + 2
+        mark_full(db, built.id)
+        db.commit()
+        await _sync(scope)
+        db.refresh(built)
+        full = (
+            f"{MOVE_ABOVE_LOBOT} Runner and Volunteer Coordinator. lobot can't give or remove them."
+        )
+        assert built.last_sync_warning == full
+
+        mark_member(db, built.id, 6009)
+        db.commit()
+        await _sync(scope)
+        db.refresh(built)
+        assert built.last_sync_warning == full
 
     async def test_a_full_sync_with_nothing_out_of_place_writes_nothing(
         self, db, built, scope, mock_discord_rest
@@ -371,7 +396,10 @@ class TestStructure:
         assert [r["name"] for r in guild.roles.values()].count("Runner") == 1
         assert not any(kind == "create_role" for kind, _ in mock_discord_rest.writes)
         db.refresh(relinked)
-        assert "Runner" in (relinked.last_sync_warning or "")
+        assert relinked.last_sync_warning == (
+            f"{MOVE_ABOVE_LOBOT} Anatomy C, Arbitrations, Awards, and 14 more. "
+            "lobot can't give or remove them."
+        )
 
         # Once lobot is moved above them, the sync adopts the old roles.
         guild.roles[guild.bot_role]["position"] = 1000

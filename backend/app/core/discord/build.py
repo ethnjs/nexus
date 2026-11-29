@@ -939,6 +939,27 @@ def archive_actions(
     return actions
 
 
+ABOVE_BOT_NAMED = 3
+MOVE_ABOVE_LOBOT = "In Discord, under Server Settings → Roles, move lobot's role above"
+
+
+def above_bot_message(names: set[str]) -> str | None:
+    """The warning for managed roles above lobot's, or None if there are none. It names only a
+    few, since lobot added back to a server starts below every one of its old roles."""
+    if not names:
+        return None
+    ordered = sorted(names)
+    rest = len(ordered) - ABOVE_BOT_NAMED
+    if rest > 0:
+        listed = f"{', '.join(ordered[:ABOVE_BOT_NAMED])}, and {rest} more"
+    elif len(ordered) > 2:
+        listed = f"{', '.join(ordered[:-1])}, and {ordered[-1]}"
+    else:
+        listed = " and ".join(ordered)
+    pronoun = "it" if len(ordered) == 1 else "them"
+    return f"{MOVE_ABOVE_LOBOT} {listed}. lobot can't give or remove {pronoun}."
+
+
 class _Planner:
     def __init__(self, snapshot: Snapshot, live: Live, plan: Plan, *, reset: bool) -> None:
         self.s = snapshot
@@ -950,6 +971,7 @@ class _Planner:
         self.roles: dict[str, int | None] = {}
         self.tiers: dict[str, str | None] = {}
         self.skipped: set[str] = set()
+        self.skipped_names: set[str] = set()
         self.channels: dict[str, int | None] = {}
         # Channels whose overwrites this plan sets in full, so staff access leaves them alone.
         self.overwritten: set[int] = set()
@@ -1033,7 +1055,7 @@ class _Planner:
 
     def _skip(self, key: str, name: str) -> None:
         self.skipped.add(key)
-        self.plan.warnings.append(f"Move lobot's role above {name}.")
+        self.skipped_names.add(name)
 
     def plan_gate(self) -> None:
         if self.first:
@@ -1338,6 +1360,8 @@ def plan_build(snapshot: Snapshot, live: Live, *, reset: bool) -> Plan:
     snapshot = fit_to_server(snapshot, live, moving=reset)
     planner = _Planner(snapshot, live, plan, reset=reset)
     planner.plan_roles()
+    if warning := above_bot_message(planner.skipped_names):
+        plan.warnings.append(warning)
     planner.plan_gate()
     planner.plan_categories()
     planner.plan_channels()
@@ -1401,7 +1425,7 @@ def _plan_role_reset(planner: _Planner, snapshot: Snapshot, live: Live, role_id:
         return
     role = live.roles[role_id]
     if not live.below_bot(role_id):
-        plan.blockers.append(f"Move lobot's role above {role.name}.")
+        plan.blockers.append(f"{MOVE_ABOVE_LOBOT} {role.name}.")
         return
     old_tier = snapshot.tiers.get(key)
     planner.tiers[key] = spec.tier
