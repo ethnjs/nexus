@@ -416,6 +416,24 @@ async def send_discord_linked_notice(to: str, username: str | None) -> None:
     )
 
 
+async def send_discord_unlinked_notice(to: str, username: str | None) -> None:
+    account = f"The Discord account {username}" if username else "Your Discord account"
+    await _send_email(
+        to,
+        _Email(
+            subject="Discord was disconnected from your NEXUS account",
+            heading="Discord was disconnected from your account",
+            paragraphs=[
+                f"{account} is no longer linked to your NEXUS account, and loses your roles and channels in your tournaments' Discord servers.",
+                "If you didn't do this, secure your account.",
+            ],
+            cta_label="Review security settings",
+            cta_url=_cta_url("/settings/security"),
+            footnote=_CONTACT_SUPPORT,
+        ),
+    )
+
+
 async def send_identity_unlinked_notice(to: str, provider_email: str | None) -> None:
     await _send_email(
         to,

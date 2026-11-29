@@ -395,9 +395,12 @@ export const authApi = {
   revertEmailChange: (token: string, newPassword: string) =>
     api.post<void>("/auth/email/revert/", { token, new_password: newPassword }),
 
-  // A full navigation, not fetch: the backend answers with a redirect to Discord.
-  discordStartUrl: (redirect?: string) =>
-    `/api/proxy/auth/oauth/discord/start${redirect ? `?${new URLSearchParams({ redirect })}` : ""}`,
+  // Send the browser to the returned Discord URL; Discord comes back to `redirect`.
+  startDiscordLink: (redirect?: string) =>
+    api.post<{ url: string }>(
+      `/auth/oauth/discord/start/${redirect ? `?${new URLSearchParams({ redirect })}` : ""}`,
+      undefined,
+    ),
 };
 
 // -------------------------------------------------------------------------

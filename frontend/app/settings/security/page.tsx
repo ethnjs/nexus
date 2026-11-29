@@ -20,6 +20,7 @@ import {
 } from "@/lib/auth";
 import { DISCORD_VOLUNTEER_GUIDE_URL } from "@/lib/docs";
 import { useAuth } from "@/lib/useAuth";
+import { useStepUp } from "@/lib/useStepUp";
 
 export default function SecuritySettingsPage() {
   const { user: currentUser, loading: authLoading } = useAuth();
@@ -175,6 +176,8 @@ function ConnectedAccounts() {
   const [discord, setDiscord] = useState<OAuthIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [unlinking, setUnlinking] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const { withStepUp, stepUpModal } = useStepUp();
   const [notice, setNotice] = useState<string | null>(
     searchParams.get("linked") === "discord" ? "Discord is connected." : null,
   );
@@ -195,13 +198,26 @@ function ConnectedAccounts() {
     setNotice(null);
     setError(null);
     try {
-      await usersApi.unlinkDiscord();
+      await withStepUp(() => usersApi.unlinkDiscord());
       setDiscord(null);
       setNotice("Discord was disconnected.");
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
     } finally {
       setUnlinking(false);
+    }
+  }
+
+  async function handleConnect() {
+    setConnecting(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const { url } = await withStepUp(() => authApi.startDiscordLink("/settings/security"));
+      window.location.assign(url);
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+      setConnecting(false);
     }
   }
 
@@ -242,10 +258,7 @@ function ConnectedAccounts() {
             Disconnect
           </Button>
         ) : (
-          <Button
-            variant="secondary"
-            onClick={() => window.location.assign(authApi.discordStartUrl("/settings/security"))}
-          >
+          <Button variant="secondary" loading={connecting} onClick={handleConnect}>
             Connect
           </Button>
         )}
@@ -255,6 +268,7 @@ function ConnectedAccounts() {
           <Banner variant={error ? "error" : "success"} message={error ?? notice ?? ""} />
         </div>
       )}
+      {stepUpModal}
     </>
   );
 }

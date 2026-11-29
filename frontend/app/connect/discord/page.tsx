@@ -1,17 +1,19 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import styles from "@/components/layout/CenteredCard.module.css";
 import { Button } from "@/components/ui/Button";
 import { IconCheckCircle, IconDiscord, IconXCircle } from "@/components/ui/Icons";
 import { Spinner } from "@/components/ui/Spinner";
-import { authApi } from "@/lib/api";
+import { ApiError, authApi } from "@/lib/api";
 import { discordLinkErrorMessage } from "@/lib/auth";
 import { useAuth } from "@/lib/useAuth";
+import { useStepUp } from "@/lib/useStepUp";
 
-// Where the bot's link buttons point. Signed out: sign in and come back. Signed in: straight on
-// to Discord, whose callback returns here with ?linked= or ?error=.
+// Where the bot's link buttons point. Signed out: sign in and come back. Signed in: on to
+// Discord (after a code if this session hasn't entered one lately), whose callback returns here
+// with ?linked= or ?error=.
 export default function ConnectDiscordPage() {
   return (
     <div className={styles.page}>
@@ -30,18 +32,42 @@ function ConnectDiscordContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const linked = searchParams.get("linked") === "discord";
-  const error = discordLinkErrorMessage(searchParams.get("error"));
+  const callbackError = discordLinkErrorMessage(searchParams.get("error"));
+  const [startError, setStartError] = useState<string | null>(null);
+  const error = callbackError ?? startError;
+  const { withStepUp, stepUpModal } = useStepUp();
+  const started = useRef(false);
 
+  function start() {
+    withStepUp(() => authApi.startDiscordLink())
+      .then(({ url }) => window.location.assign(url))
+      .catch((err: unknown) =>
+        setStartError(
+          err instanceof ApiError
+            ? err.message
+            : "Something went wrong linking Discord. Try again.",
+        ),
+      );
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: start is recreated each render
   useEffect(() => {
-    if (loading || linked || error) return;
+    if (loading || linked || callbackError || started.current) return;
     if (!user) {
       router.replace(`/sign-in?redirect=${encodeURIComponent("/connect/discord")}`);
       return;
     }
-    window.location.assign(authApi.discordStartUrl());
-  }, [loading, user, linked, error, router]);
+    started.current = true;
+    start();
+  }, [loading, user, linked, callbackError, router]);
 
-  if (!linked && !error) return <Spinner size="lg" />;
+  if (!linked && !error)
+    return (
+      <>
+        <Spinner size="lg" />
+        {stepUpModal}
+      </>
+    );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "16px" }}>
@@ -73,11 +99,15 @@ function ConnectDiscordContent() {
       {error && (
         <Button
           variant="secondary"
-          onClick={() => window.location.assign(authApi.discordStartUrl())}
+          onClick={() => {
+            setStartError(null);
+            start();
+          }}
         >
           Try again
         </Button>
       )}
+      {stepUpModal}
     </div>
   );
 }

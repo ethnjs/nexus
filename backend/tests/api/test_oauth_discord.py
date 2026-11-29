@@ -1,11 +1,12 @@
 """Discord account linking. Discord's OAuth API is stubbed by `mock_discord_http`."""
 
+from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from app.core.auth import create_session
-from app.models.models import OAuthIdentity, OAuthProvider, User
+from app.models.models import OAuthIdentity, OAuthProvider, User, UserSession
 from app.services.discord.oauth import DiscordOAuthError
 from tests.conftest import login
 
@@ -33,11 +34,17 @@ def _discord_api(user_id: str = "111", username: str = "tdhandle"):
 
 
 def _start(client, **params):
-    return client.get("/auth/oauth/discord/start/", params=params or None, follow_redirects=False)
+    return client.post("/auth/oauth/discord/start/", params=params or None)
 
 
 def _state(start_response) -> str:
-    return parse_qs(urlparse(start_response.headers["location"]).query)["state"][0]
+    return parse_qs(urlparse(start_response.json()["url"]).query)["state"][0]
+
+
+def _age_sessions(db) -> None:
+    for row in db.query(UserSession):
+        row.code_verified_at -= timedelta(minutes=11)
+    db.commit()
 
 
 def _callback(client, **params):
@@ -66,21 +73,25 @@ class TestDiscordStart:
     def test_discord_off_reports_unavailable(self, client, td_user):
         login(client, "td@test.com", "tdpass")
         res = _start(client)
-        assert res.status_code == 302
-        assert res.headers["location"].endswith("/connect/discord?error=discord_unavailable")
+        assert res.status_code == 503
+        assert res.json()["detail"] == "Discord linking isn't available right now."
         assert _callback(client, code="x", state="y").status_code == 404
 
-    def test_signed_out_goes_to_sign_in_and_back(self, client, discord_on):
-        res = _start(client)
-        assert res.headers["location"] == (
-            "http://localhost:3000/sign-in?redirect=%2Fconnect%2Fdiscord"
-        )
+    def test_requires_sign_in(self, client, discord_on):
+        assert _start(client).status_code == 401
 
-    def test_redirects_to_discord_with_identify(self, client, discord_on, td_user):
+    def test_old_session_needs_step_up(self, client, db, discord_on, td_user):
+        login(client, "td@test.com", "tdpass")
+        _age_sessions(db)
+        res = _start(client)
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+
+    def test_returns_discord_url_with_identify(self, client, discord_on, td_user):
         login(client, "td@test.com", "tdpass")
         res = _start(client)
-        assert res.status_code == 302
-        location = urlparse(res.headers["location"])
+        assert res.status_code == 200
+        location = urlparse(res.json()["url"])
         assert f"{location.scheme}://{location.netloc}{location.path}" == (
             "https://discord.com/oauth2/authorize"
         )
@@ -99,8 +110,7 @@ class TestDiscordStart:
 
         monkeypatch.setattr(get_settings(), "discord_client_secret", "")
         login(client, "td@test.com", "tdpass")
-        res = _start(client)
-        assert res.headers["location"].endswith("/connect/discord?error=discord_unavailable")
+        assert _start(client).status_code == 503
 
 
 class TestDiscordCallback:
@@ -236,12 +246,24 @@ class TestDiscordIdentities:
         ]
 
     def test_unlink_needs_no_password(self, client, db, volunteer_no_password, mock_send_email):
-        _add_identity(db, volunteer_no_password)
-        client.cookies.set("access_token", create_session(db, volunteer_no_password.id))
+        _add_identity(db, volunteer_no_password, username="volhandle")
+        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        client.cookies.set("access_token", token)
         res = client.delete("/users/me/identities/discord/")
         assert res.status_code == 200
         assert db.query(OAuthIdentity).count() == 0
-        assert mock_send_email.await_count == 0
+        assert mock_send_email.await_count == 1
+        assert mock_send_email.call_args.args[0] == "vol@test.com"
+        assert "Discord was disconnected" in mock_send_email.call_args.args[1]
+
+    def test_unlink_on_an_old_session_needs_step_up(self, client, db, td_user):
+        _add_identity(db, td_user)
+        login(client, "td@test.com", "tdpass")
+        _age_sessions(db)
+        res = client.delete("/users/me/identities/discord/")
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+        assert db.query(OAuthIdentity).count() == 1
 
     def test_unlink_leaves_google(self, client, db, td_user):
         _add_identity(db, td_user)

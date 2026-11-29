@@ -17,7 +17,7 @@ from app.core.auth import create_session, get_active_session, get_client_ip, set
 from app.core.config import get_settings
 from app.core.discord.deps import discord_is_enabled, require_discord_enabled
 from app.core.discord.marks import mark_account_everywhere
-from app.core.email_codes import start_challenge
+from app.core.email_codes import require_recent_code, start_challenge
 from app.core.oauth import (
     AccountExists,
     AccountInactive,
@@ -37,7 +37,8 @@ from app.core.oauth import (
 )
 from app.core.profile_status import is_onboarding_complete
 from app.db.session import get_db
-from app.models.models import OAuthIdentity, OAuthProvider
+from app.models.models import OAuthIdentity, OAuthProvider, UserSession
+from app.schemas.auth import AuthorizeUrlResponse
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
     send_discord_linked_notice,
@@ -212,25 +213,29 @@ def _sign_in_with_google(
     return f"{sign_in}#{fragment}", None, (user.email, code)
 
 
-# No require_discord_enabled: the Connect button links here whether or not Discord is on, so
-# this explains with an error code instead of a 404.
-@router.get("/auth/oauth/discord/start/")
+@router.post(
+    "/auth/oauth/discord/start/",
+    response_model=AuthorizeUrlResponse,
+    responses={
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+        503: {"description": "Discord linking is off"},
+    },
+)
 def discord_start(
     request: Request,
     redirect: str | None = None,
-    access_token: str | None = Cookie(default=None),
-    db: Session = Depends(get_db),
+    session_row: UserSession = Depends(require_recent_code),
     enabled: bool = Depends(discord_is_enabled),
 ):
-    dest = safe_redirect_path(redirect) or "/connect/discord"
-    session_row = get_active_session(db, access_token) if access_token else None
-    if session_row is None:
-        return RedirectResponse(frontend_redirect(with_redirect("/sign-in", dest)), status_code=302)
+    """
+    Starts linking a Discord account to the signed-in user: send the browser to the returned
+    Discord URL. Discord returns to `redirect` (a NEXUS path) with `?linked=discord` or `?error=`.
+    """
     if not enabled or not is_discord_link_configured():
-        return RedirectResponse(
-            frontend_redirect(with_query(dest, error="discord_unavailable")), status_code=302
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Discord linking isn't available right now."
         )
-
+    dest = safe_redirect_path(redirect) or "/connect/discord"
     state = secrets.token_urlsafe(32)
     request.session.clear()
     request.session.update(
@@ -239,7 +244,7 @@ def discord_start(
     url = discord_oauth.authorize_url(
         redirect_uri=discord_link_redirect_uri(), state=state, scopes=["identify"]
     )
-    return RedirectResponse(url, status_code=302)
+    return {"url": url}
 
 
 @router.get("/auth/oauth/discord/callback/", dependencies=[Depends(require_discord_enabled)])

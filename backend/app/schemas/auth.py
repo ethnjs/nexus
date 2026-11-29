@@ -88,6 +88,10 @@ class MessageResponse(BaseModel):
     detail: str
 
 
+class AuthorizeUrlResponse(BaseModel):
+    url: str
+
+
 # ---------------------------------------------------------------------------
 # Emailed codes — sign-in, sign-up, and step-up
 # ---------------------------------------------------------------------------

@@ -69,6 +69,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.email_service import (
+    send_discord_unlinked_notice,
     send_identity_unlinked_notice,
     send_in_background,
     send_password_reset_email,
@@ -550,11 +551,16 @@ def unlink_google(
     "/users/me/identities/discord/",
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
-    responses={400: {"description": "Discord is not connected"}},
+    responses={
+        400: {"description": "Discord is not connected"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+    },
 )
 def unlink_discord(
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
 ):
     row = (
         db.query(OAuthIdentity)
@@ -565,6 +571,9 @@ def unlink_discord(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Discord is not connected")
     # The old account's managed roles are stripped; it's no longer linked to anyone.
     mark_account_everywhere(db, user.id, int(row.provider_account_id))
+    send_in_background(
+        background_tasks, send_discord_unlinked_notice, user.email, row.username_at_provider
+    )
     db.delete(row)
     db.commit()
     return {"detail": "Discord disconnected"}
