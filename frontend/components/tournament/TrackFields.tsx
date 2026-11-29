@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { Badge } from "@/components/ui/Badge";
 import { Checkbox } from "@/components/ui/Checkbox";
@@ -29,6 +28,8 @@ const NO_DEFAULT_ROLE = "__none__";
  * the zone role only render for a competition day, which keeps the "only a
  * primary track can have..." 422 unreachable from this UI. Default role shows
  * on every track: Test Writing wants its own default too.
+ *
+ * Each field is a SettingsRow, so this sits inside a settings card or accordion.
  */
 export function TrackFields({
   draft,
@@ -38,33 +39,29 @@ export function TrackFields({
   locked,
   onChange,
   showPrimaryToggle = true,
-  layout = "stack",
   last = false,
 }: {
   draft: TrackDraft;
   errors: Record<string, string>;
   universities: University[];
-  roles: Role[];
+  /** Omitted before the tournament exists, when there are no roles to pick from. */
+  roles?: Role[];
   locked: boolean;
   onChange: (updates: Partial<TrackDraft>) => void;
   /** Off in simple mode, where the sole track is necessarily a competition
    *  day — the backend refuses to leave a tournament without one, so the
    *  toggle would offer an action that can only 409. */
   showPrimaryToggle?: boolean;
-  /** `settings` gives each field its own SettingsRow, for a settings card. */
-  layout?: "stack" | "settings";
-  /** In the settings layout, drops the final row's bottom border. */
+  /** Drops the final row's bottom border. */
   last?: boolean;
 }) {
   const today = todayLocalDateString();
-  const asRows = layout === "settings";
 
   const dates = (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
       {/* TBD keeps the field in place reading "TBD" rather than removing
           it, so the row doesn't reflow and the TD sees what the track will say. */}
       <DateRangePicker
-        label={asRows ? undefined : "Dates"}
         aria-label="Dates"
         required
         fullWidth
@@ -95,7 +92,6 @@ export function TrackFields({
   const location = (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
       <Combobox
-        label={asRows ? undefined : "Location"}
         required
         options={universities}
         getId={(u) => u.id}
@@ -127,21 +123,6 @@ export function TrackFields({
 
   const division = (
     <div>
-      {!asRows && (
-        <div
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "11px",
-            fontWeight: 600,
-            textTransform: "uppercase",
-            letterSpacing: "0.07em",
-            color: "var(--color-text-tertiary)",
-            marginBottom: "6px",
-          }}
-        >
-          Division<span style={{ color: "var(--color-danger)" }}> *</span>
-        </div>
-      )}
       <DivisionButtonGroup
         options={TOURNAMENT_DIVISIONS.map((d) => ({ value: d, label: d }))}
         value={draft.division}
@@ -169,7 +150,7 @@ export function TrackFields({
     </div>
   );
 
-  const roleDropdown = (value: number | null, set: (id: number | null) => void) => (
+  const roleDropdown = (roles: Role[], value: number | null, set: (id: number | null) => void) => (
     <Dropdown
       value={value === null ? NO_DEFAULT_ROLE : String(value)}
       onChange={(v) => set(v === NO_DEFAULT_ROLE ? null : Number(v))}
@@ -178,86 +159,58 @@ export function TrackFields({
         ...roles.map((r) => ({ value: String(r.id), label: r.label })),
       ]}
       locked={locked}
-      size={asRows ? "md" : "sm"}
-      fullWidth={asRows}
-      width={asRows ? undefined : 180}
+      size="md"
+      fullWidth
     />
   );
   const defaultRoleHelper =
     "The role the assignments board grants when someone is placed on this track with no role picked yet.";
   const zoneRoleHelper = "The role someone gets when they're added to a zone on this track.";
-  const defaultRole = roleDropdown(draft.default_role_id, (id) =>
-    onChange({ default_role_id: id }),
-  );
-  const zoneRole = roleDropdown(draft.zone_default_role_id, (id) =>
-    onChange({ zone_default_role_id: id }),
-  );
   const primaryHelper = "Has a date, venue and divisions. Only competition days can have shifts.";
-  const primaryToggle = (
-    <Switch
-      checked={draft.is_primary}
-      onChange={(v) => onChange({ is_primary: v })}
-      locked={locked}
-    />
-  );
-
-  if (asRows) {
-    return (
-      <>
-        {showPrimaryToggle && (
-          <SettingsRow label="Competition day" helper={primaryHelper}>
-            {primaryToggle}
-          </SettingsRow>
-        )}
-        {draft.is_primary && (
-          <>
-            <SettingsRow label="Dates">{dates}</SettingsRow>
-            <SettingsRow label="Location">{location}</SettingsRow>
-            <SettingsRow label="Division">{division}</SettingsRow>
-          </>
-        )}
-        <SettingsRow
-          label="Default role"
-          helper={defaultRoleHelper}
-          last={last && !draft.is_primary}
-        >
-          {defaultRole}
-        </SettingsRow>
-        {draft.is_primary && (
-          <SettingsRow label="Zone role" helper={zoneRoleHelper} last={last}>
-            {zoneRole}
-          </SettingsRow>
-        )}
-      </>
-    );
-  }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+    <>
       {showPrimaryToggle && (
-        <FieldRow label="Competition day" helper={primaryHelper}>
-          {primaryToggle}
-        </FieldRow>
+        <SettingsRow
+          label="Competition day"
+          helper={primaryHelper}
+          last={last && !roles && !draft.is_primary}
+        >
+          <Switch
+            checked={draft.is_primary}
+            onChange={(v) => onChange({ is_primary: v })}
+            locked={locked}
+          />
+        </SettingsRow>
       )}
-
       {draft.is_primary && (
         <>
-          {dates}
-          {location}
-          {division}
+          <SettingsRow label="Dates">{dates}</SettingsRow>
+          <SettingsRow label="Location">{location}</SettingsRow>
+          <SettingsRow label="Division" last={last && !roles}>
+            {division}
+          </SettingsRow>
         </>
       )}
-
-      <FieldRow label="Default role" helper={defaultRoleHelper}>
-        {defaultRole}
-      </FieldRow>
-
-      {draft.is_primary && (
-        <FieldRow label="Zone role" helper={zoneRoleHelper}>
-          {zoneRole}
-        </FieldRow>
+      {roles && (
+        <>
+          <SettingsRow
+            label="Default role"
+            helper={defaultRoleHelper}
+            last={last && !draft.is_primary}
+          >
+            {roleDropdown(roles, draft.default_role_id, (id) => onChange({ default_role_id: id }))}
+          </SettingsRow>
+          {draft.is_primary && (
+            <SettingsRow label="Zone role" helper={zoneRoleHelper} last={last}>
+              {roleDropdown(roles, draft.zone_default_role_id, (id) =>
+                onChange({ zone_default_role_id: id }),
+              )}
+            </SettingsRow>
+          )}
+        </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -298,52 +251,6 @@ export function TbdCheckbox({
         {label}
       </span>
     </label>
-  );
-}
-
-export function FieldRow({
-  label,
-  helper,
-  children,
-}: {
-  label: string;
-  helper?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "space-between",
-        gap: "16px",
-      }}
-    >
-      <div>
-        <div
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "13px",
-            color: "var(--color-text-primary)",
-          }}
-        >
-          {label}
-        </div>
-        {helper && (
-          <div
-            style={{
-              fontFamily: "var(--font-sans)",
-              fontSize: "12px",
-              color: "var(--color-text-tertiary)",
-              marginTop: "2px",
-            }}
-          >
-            {helper}
-          </div>
-        )}
-      </div>
-      {children}
-    </div>
   );
 }
 
