@@ -425,8 +425,7 @@ def create_event(
     event = TournamentEvent(**data)
     db.add(event)
     try:
-        # Everything that queries goes inside the try: a query autoflushes the insert, and a
-        # duplicate catalog event fails there rather than at the commit.
+        # A duplicate catalog event fails at the first flush, which may come before the commit.
         _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
         if event.track_details:
             mark_servers(db, tournament_id, "structure")
@@ -474,8 +473,7 @@ def update_event(
     for field, value in update_data.items():
         setattr(event, field, value)
     try:
-        # Everything that queries goes inside the try: a query autoflushes the update, and a
-        # duplicate catalog event fails there rather than at the commit.
+        # A duplicate catalog event fails at the first flush, which may come before the commit.
         # payload.track_details rather than the dumped copy — see create. None
         # still means "not sent", which model_dump(exclude_unset) can't express
         # once the value has become a list of dicts.

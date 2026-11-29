@@ -26,7 +26,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 ## Configuration and Discord applications
 
-- **Feature switch:** Discord is on only when `DISCORD_BOT_TOKEN` is set and pytest isn't running (`discord_enabled()`). Off, the Discord routes return 404 and nothing connects, except the account-link start, which redirects with `error=discord_unavailable` because the Connect button always links to it. Preview deploys leave it off.
+- **Feature switch:** Discord is on only when `DISCORD_BOT_TOKEN` is set and pytest isn't running (`discord_enabled()`). Off, the Discord routes return 404 and nothing connects, except the account-link start, which answers 503 with a message the Connect buttons show. Preview deploys leave it off.
 - **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses the default).
 - **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server, where they update instantly; blank, they're global, which is what production needs. Set in production, the commands would exist in one server and nowhere else, so production startup refuses it (`main.py`, next to the `OAUTH_STATE_SECRET` check).
 - **Applications:** production's is named `lobot` (the application name is the bot's name in servers); each developer makes their own, `lobot-dev`, with a test server. Applications belong to a Discord **Team** whose members all have 2FA: Discord blocks a bot's moderation actions, Administrator included, in servers requiring 2FA unless the owner has it.
@@ -168,7 +168,7 @@ Changing division merge or category grouping in NEXUS, or moving events between 
 | Membership deleted: removed, left, or age disclosure declined | member, every server |
 | Role created or renamed | structure, every server |
 | Role deleted; event deleted or removed from a track | structure, plus member for former holders, queried first |
-| Event created or renamed, or its tracks change | structure, every server |
+| Event created or renamed (a catalog rename too, for events without their own name), or its tracks change | structure, every server |
 | Zone deleted, or its track made non-primary; track default-role reassign | member for the rows that cascade or move |
 | Discord link and unlink; account deletion, deactivation, admin status change; a name change that changes the nickname (profile edit or Sheets import, `mark_if_renamed`) | member for the account in every server where the user counts (tracks they hold roles on, plus tournaments where they hold a tournament-wide role or are the owner), member lists never scanned |
 | Ownership transferred | member, old and new owner, every server |

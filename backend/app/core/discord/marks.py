@@ -9,7 +9,7 @@ so a reconcile already running for the older change doesn't delete it on success
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import func, or_, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from app.models.models import (
     OAuthIdentity,
     OAuthProvider,
     Tournament,
+    TournamentEvent,
     TournamentMembership,
     TournamentTrackAssignment,
     User,
@@ -101,6 +102,22 @@ def mark_servers(db: Session, tournament_id: int, kind: str, track_id: int | Non
     """A structure or full mark on every server of the tournament, or on one track's."""
     links = syncing_links(db, tournament_id, None if track_id is None else [track_id])
     _upsert(db, sorted((link.id, kind, None) for link in links))
+
+
+def mark_catalog_rename(db: Session, event_id: int) -> None:
+    """A structure mark on every server of a tournament whose events show this catalog event's
+    name: those that link it without a name of their own."""
+    showing = select(TournamentEvent.tournament_id).where(
+        TournamentEvent.event_id == event_id, TournamentEvent.name.is_(None)
+    )
+    link_ids = db.scalars(
+        select(DiscordGuildLink.id).where(
+            DiscordGuildLink.tournament_id.in_(showing),
+            DiscordGuildLink.built_at.isnot(None),
+            DiscordGuildLink.bot_removed_at.is_(None),
+        )
+    )
+    _upsert(db, sorted((link_id, "structure", None) for link_id in link_ids))
 
 
 def _mark_users_on_tracks(

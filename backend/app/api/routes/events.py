@@ -3,6 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_admin
+from app.core.discord.marks import mark_catalog_rename
 from app.db.session import get_db
 from app.models.models import Event, EventCategory, EventRelationship, User
 from app.schemas.event import (
@@ -70,8 +71,11 @@ def update_event(
         if not category:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
+    renamed = "name" in data and data["name"] != event.name
     for field, value in data.items():
         setattr(event, field, value)
+    if renamed:
+        mark_catalog_rename(db, event.id)
 
     db.commit()
     db.refresh(event)

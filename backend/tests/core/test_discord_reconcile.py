@@ -781,6 +781,21 @@ class TestDrain:
         db.commit()
         assert _marks(db) == [("member", 1)]
 
+    async def test_a_failed_sync_leaves_a_mark_rewritten_during_it_due(self, db, built):
+        from app.core.discord.drain import _fail
+
+        mark_member(db, built.id, 1)
+        db.query(DiscordSyncMark).update({"attempts": 5})
+        db.commit()
+        claimed_at, by_link = claim_marks(db)
+        mark_member(db, built.id, 1)
+        db.commit()
+        _fail(db, built.id, by_link[built.id], claimed_at, RuntimeError("Discord is down"))
+        db.commit()
+        [mark] = db.query(DiscordSyncMark).all()
+        assert mark.attempts == 0
+        assert mark.next_attempt_at <= utcnow()
+
     async def test_a_full_sync_keeps_marks_it_may_not_have_seen(self, db, built, scope):
         mark_full(db, built.id)
         before = utcnow() - timedelta(seconds=1)

@@ -447,6 +447,24 @@ class TestRolesAndEvents:
         td.patch(f"/tournaments/{td_tournament.id}/events/{event_id}/", json={"name": "Boom"})
         assert ("day1", "structure", None) in _marks(db, links)
 
+    def test_renaming_a_catalog_event_marks_servers_showing_its_name(
+        self, db, client, admin_user, td_tournament, links, event_factory, event_category
+    ):
+        catalog = event_factory(event_category)
+        overridden = event_factory(event_category, "Hovercraft")
+        db.add(TournamentEvent(tournament_id=td_tournament.id, event_id=catalog.id, division="C"))
+        db.add(
+            TournamentEvent(
+                tournament_id=td_tournament.id, event_id=overridden.id, name="Own", division="C"
+            )
+        )
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        client.patch(f"/admin/events/{overridden.id}/", json={"name": "Renamed"})
+        assert _marks(db, links) == set()
+        client.patch(f"/admin/events/{catalog.id}/", json={"name": "Renamed again"})
+        assert _marks(db, links) == {("day1", "structure", None), ("day2", "structure", None)}
+
     def test_an_event_without_tracks_marks_nothing(self, db, td, td_tournament, links):
         td.post(
             f"/tournaments/{td_tournament.id}/events/",
@@ -580,7 +598,7 @@ class TestAccounts:
 
 
 class TestConflictsStillReport409:
-    """Marking runs queries, which autoflush the write; a duplicate must still be a 409."""
+    """Marking runs queries, which autoflush the write in tests; a duplicate must still be a 409."""
 
     def test_renaming_into_a_duplicate_catalog_event(
         self, db, td, td_tournament, links, day1, event_factory, event_category

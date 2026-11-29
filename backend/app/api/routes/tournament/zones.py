@@ -454,7 +454,7 @@ def create_zone_assignment(
     )
     db.add(assignment)
     try:
-        # Inside the try: the marks' queries autoflush the insert, which is what fails.
+        # A duplicate fails at the first flush, which may come before the commit.
         mark_memberships(db, tournament_id, [(membership.id, zone.track_id)])
         db.commit()
     except IntegrityError:

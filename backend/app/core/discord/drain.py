@@ -86,12 +86,15 @@ def _settle(db: Session, ids: list[int], claimed_at: datetime) -> None:
     ).delete(synchronize_session=False)
 
 
-def _retry(db: Session, marks: list[Claimed], delay: timedelta | None = None) -> None:
+def _retry(
+    db: Session, marks: list[Claimed], claimed_at: datetime, delay: timedelta | None = None
+) -> None:
     now = db.scalar(select(func.clock_timestamp()))
     assert now is not None
     for mark in marks:
         row = db.get(DiscordSyncMark, mark.id)
-        if row is None:
+        # One rewritten after the claim is a new change: it stays due now with a fresh count.
+        if row is None or row.created_at > claimed_at:
             continue
         if delay is None:
             row.attempts = mark.attempts + 1
@@ -166,7 +169,7 @@ class Syncer:
             await self._in_db(lambda db: _settle(db, [m.id for m in marks], claimed_at))
             return
         if state == "busy":
-            await self._in_db(lambda db: _retry(db, marks, BUSY_RETRY))
+            await self._in_db(lambda db: _retry(db, marks, claimed_at, BUSY_RETRY))
             return
 
         kinds = {m.kind for m in marks}
@@ -174,7 +177,7 @@ class Syncer:
             if "full" in kinds or "structure" in kinds:
                 above_bot = await self._sync_structure(link_id)
                 if above_bot is None:
-                    await self._in_db(lambda db: _retry(db, marks, BUSY_RETRY))
+                    await self._in_db(lambda db: _retry(db, marks, claimed_at, BUSY_RETRY))
                     return
                 if "full" in kinds:
                     await self._sync_everyone(link_id, above_bot)
@@ -187,7 +190,7 @@ class Syncer:
                 return
             discord_rest.log_failure(log, "Discord sync for link %s failed", link_id)
             error = exc
-            await self._in_db(lambda db: _fail(db, link_id, marks, error))
+            await self._in_db(lambda db: _fail(db, link_id, marks, claimed_at, error))
             return
 
         if "full" in kinds or "structure" in kinds:
@@ -228,7 +231,7 @@ class Syncer:
                 return
             discord_rest.log_failure(log, "Discord member sync for link %s failed", link_id)
             error = exc
-            await self._in_db(lambda db: _fail(db, link_id, marks, error))
+            await self._in_db(lambda db: _fail(db, link_id, marks, claimed_at, error))
             return
         rest = discord_rest.get_rest()
         for i, mark in enumerate(marks):
@@ -253,7 +256,7 @@ class Syncer:
         def done(db: Session) -> None:
             _settle(db, [m.id for m in marks if m not in failed], claimed_at)
             if failed:
-                _fail(db, link_id, failed, errors[-1])
+                _fail(db, link_id, failed, claimed_at, errors[-1])
             elif above_bot or not _retrying(db, link_id):
                 _succeeded(db, link_id, build.above_bot_message(above_bot), whole_server=False)
 
@@ -388,8 +391,10 @@ def _retrying(db: Session, link_id: int) -> bool:
     )
 
 
-def _fail(db: Session, link_id: int, marks: list[Claimed], exc: Exception) -> None:
-    _retry(db, marks)
+def _fail(
+    db: Session, link_id: int, marks: list[Claimed], claimed_at: datetime, exc: Exception
+) -> None:
+    _retry(db, marks, claimed_at)
     link = db.get(DiscordGuildLink, link_id)
     if link is not None:
         link.last_sync_error = (str(exc) or type(exc).__name__)[:2000]

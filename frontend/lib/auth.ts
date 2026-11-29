@@ -13,7 +13,6 @@ const DISCORD_LINK_ERRORS: Record<string, string> = {
   discord_link_exists:
     "Your NEXUS account is already linked to a different Discord account. Unlink it in Settings → Security first.",
   discord_cancelled: "Linking was cancelled in Discord.",
-  discord_unavailable: "Discord linking isn't available right now.",
 };
 
 // Messages for the `error` param the Discord link callback redirects with.
