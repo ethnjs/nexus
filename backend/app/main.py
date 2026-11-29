@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
+from uvicorn.logging import DefaultFormatter
 
 from app.api.routes import (
     auth,
@@ -65,7 +66,7 @@ def _read_app_version() -> str:
 
 
 _log_handler = logging.StreamHandler()
-_log_handler.setFormatter(logging.Formatter("%(levelname)s:     [%(name)s] %(message)s"))
+_log_handler.setFormatter(DefaultFormatter("%(levelprefix)s [%(name)s] %(message)s"))
 
 
 def _configure_logging() -> None:
