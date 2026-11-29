@@ -759,7 +759,6 @@ function TrackRow({
             />
           </SettingsRow>
           <TrackFields
-            layout="settings"
             last
             draft={draft}
             errors={errors}

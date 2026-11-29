@@ -291,7 +291,6 @@ export default function GeneralSettingsPage() {
               a Tracks list of one undeletable row would say nothing. */}
           {simpleMode && soleTrack && (
             <TrackFields
-              layout="settings"
               draft={trackEditor.drafts[soleTrack.id] ?? EMPTY_TRACK_DRAFT}
               errors={trackEditor.errors[soleTrack.id] ?? {}}
               universities={trackEditor.universities}
