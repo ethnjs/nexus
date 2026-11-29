@@ -674,6 +674,39 @@ class TestBuildRoute:
         db.refresh(link)
         assert link.last_build_status is None
 
+    def test_a_slow_server_read_gives_up_and_releases_the_claim(
+        self,
+        client,
+        db,
+        discord_on,
+        td_user,
+        td_tournament,
+        track_id,
+        guild,
+        mock_discord_rest,
+        monkeypatch,
+    ):
+        import asyncio
+
+        from app.api.routes.discord import guilds
+
+        link = _add_link(db, td_tournament, track_id)
+        login(client, "td@test.com", "tdpass")
+        token = self._build(client, td_tournament.id, track_id).json()["preview_token"]
+
+        async def stalled(guild_id):
+            await asyncio.sleep(5)
+
+        mock_discord_rest.guild = stalled
+        monkeypatch.setattr(guilds, "READ_TIMEOUT_SECONDS", 0.05)
+        preview = self._build(client, td_tournament.id, track_id)
+        assert preview.status_code == 504
+        assert "slow to answer" in preview.json()["detail"]
+        res = self._build(client, td_tournament.id, track_id, dry_run=False, preview_token=token)
+        assert res.status_code == 504
+        db.refresh(link)
+        assert link.last_build_status is None
+
     def test_confirm_needs_a_preview(
         self, client, db, discord_on, td_user, td_tournament, track_id, guild
     ):

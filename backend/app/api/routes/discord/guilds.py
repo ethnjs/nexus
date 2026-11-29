@@ -2,6 +2,7 @@
 settings. The install is a browser navigation, so its failures redirect instead of returning
 JSON."""
 
+import asyncio
 import logging
 import secrets
 from functools import partial
@@ -68,6 +69,8 @@ log = logging.getLogger(__name__)
 router = APIRouter(tags=["discord"], dependencies=[Depends(require_discord_enabled)])
 
 SESSION_KEY = "discord_install"
+# The settings page waits on these reads, so they give up well before a build's 15 minutes.
+READ_TIMEOUT_SECONDS = 10.0
 
 
 def _settings_path(tournament_id: int) -> str:
@@ -424,16 +427,23 @@ def build_track_discord(
 
 def _plan(db: Session, link: DiscordGuildLink, reset: bool) -> discord_build.Plan:
     """Plans a build or reset against the live server, with Discord's errors as HTTP ones."""
+    preparing = partial(
+        discord_build.prepare,
+        link.id,
+        reset=reset,
+        target=None,
+        session_scope=discord_build.default_session_scope,
+    )
     try:
         plan, _, _ = anyio.from_thread.run(
-            partial(
-                discord_build.prepare,
-                link.id,
-                reset=reset,
-                target=None,
-                session_scope=discord_build.default_session_scope,
-            )
+            lambda: asyncio.wait_for(preparing(), READ_TIMEOUT_SECONDS)
         )
+    except TimeoutError:
+        # Before OSError, which TimeoutError subclasses. discord.py waits out rate limits silently.
+        raise HTTPException(
+            status.HTTP_504_GATEWAY_TIMEOUT,
+            "Discord is slow to answer lobot right now. Try again in a minute.",
+        ) from None
     except discord.HTTPException as exc:
         if discord_rest.unknown_guild(exc):
             mark_removed(db, link)
