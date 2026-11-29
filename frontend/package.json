@@ -33,7 +33,7 @@
     "@vercel/analytics": "^2.0.1",
     "geist": "^1.9.1",
     "input-otp": "^1.5.0",
-    "next": "16.1.6",
+    "next": "16.4.6",
     "react": "19.2.3",
     "react-day-picker": "^10.0.2",
     "react-dom": "19.2.3",
