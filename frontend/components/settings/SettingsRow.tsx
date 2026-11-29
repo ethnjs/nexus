@@ -7,6 +7,8 @@ interface SettingsRowProps {
   helper?: ReactNode;
   children: ReactNode;
   last?: boolean;
+  /** Right-aligns a small control such as a switch or button; it moves left when the row stacks on a phone. */
+  alignEnd?: boolean;
   contentStyle?: CSSProperties;
 }
 
@@ -15,6 +17,7 @@ export function SettingsRow({
   helper,
   children,
   last = false,
+  alignEnd = false,
   contentStyle,
 }: SettingsRowProps) {
   return (
@@ -24,7 +27,10 @@ export function SettingsRow({
         {helper && <div className={styles.rowHelper}>{helper}</div>}
       </div>
       {/* Label and control stack on a phone — see Settings.module.css. */}
-      <div className={styles.rowControl} style={contentStyle}>
+      <div
+        className={alignEnd ? `${styles.rowControl} ${styles.rowControlEnd}` : styles.rowControl}
+        style={contentStyle}
+      >
         {children}
       </div>
     </div>

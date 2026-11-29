@@ -266,22 +266,14 @@ function TrackDiscord({
 
   const settingsRows = (
     <>
-      <SettingsRow
-        label="Division merge"
-        helper={MERGE_HELPER}
-        contentStyle={{ display: "flex", justifyContent: "flex-end" }}
-      >
+      <SettingsRow label="Division merge" helper={MERGE_HELPER} alignEnd>
         <Switch
           checked={draft.merge_divisions}
           onChange={(merge_divisions) => save({ merge_divisions })}
           locked={locked}
         />
       </SettingsRow>
-      <SettingsRow
-        label="Categories by"
-        helper={GROUPING_HELPER}
-        contentStyle={{ display: "flex", justifyContent: "flex-end" }}
-      >
+      <SettingsRow label="Categories by" helper={GROUPING_HELPER} alignEnd>
         <ButtonGroup
           options={GROUPING_OPTIONS}
           value={draft.category_grouping}
@@ -301,7 +293,7 @@ function TrackDiscord({
           label="Add to Discord"
           helper="Pick a server in Discord. Its owner must have linked their Discord account to NEXUS and have Manage Tournament in this tournament; otherwise lobot leaves right away. Adding lobot changes nothing in the server until you build it."
           last
-          contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+          alignEnd
         >
           <Button variant="primary" onClick={install} disabled={locked}>
             <IconDiscord variant="white" /> Add to Discord
@@ -317,9 +309,8 @@ function TrackDiscord({
       <SettingsRow
         label="Server"
         helper={link.installed_by_name ? `Added by ${link.installed_by_name}` : undefined}
+        alignEnd
         contentStyle={{
-          display: "flex",
-          justifyContent: "flex-end",
           alignItems: "center",
           gap: "8px",
         }}
@@ -387,7 +378,7 @@ function TrackDiscord({
             ? "Puts NEXUS's roles, channels and permissions back the way NEXUS sets them up, undoing hand edits. Shows exactly what changes first."
             : "Creates the server's roles, categories and channels, and the #verify gate. Shows exactly what changes first."
         }
-        contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+        alignEnd
       >
         <Button
           variant={link.built_at ? "secondary" : "primary"}
@@ -401,7 +392,7 @@ function TrackDiscord({
         label="Unlink"
         helper="lobot leaves the server. The server's roles and channels stay as they are."
         last
-        contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+        alignEnd
       >
         <Button variant="secondary" onClick={() => setUnlinking(true)} disabled={locked}>
           Unlink

@@ -71,7 +71,7 @@ export function RoleEditorForm({
             label={PERMISSION_INFO[p].label}
             helper={PERMISSION_INFO[p].description}
             last={i === ALL_PERMISSIONS.length - 1}
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
           >
             <Switch
               checked={draft.permissions.includes(p)}
@@ -118,7 +118,7 @@ export function RoleEditorForm({
                   : "No members currently hold this role."
             }
             last
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
           >
             <Button
               type="button"

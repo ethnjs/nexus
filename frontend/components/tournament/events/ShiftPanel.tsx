@@ -373,7 +373,7 @@ export function ShiftPanel({
               label="Delete shift"
               helper="This also removes it from any events, and drops every member's availability for it."
               last
-              contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+              alignEnd
             >
               <Button
                 type="button"

@@ -250,6 +250,7 @@ function ConnectedAccounts() {
             </>
           )
         }
+        alignEnd
         last
       >
         {loading ? null : discord ? (
