@@ -35,7 +35,9 @@ if TYPE_CHECKING:
 # Treat these as the canonical source of truth — import from here everywhere.
 # ---------------------------------------------------------------------------
 
-MANAGE_TOURNAMENT = "manage_tournament"  # full access — superset of all below
+MANAGE_TOURNAMENT = (
+    "manage_tournament"  # tournament settings and the audit log; grants nothing below
+)
 MANAGE_ROLES = "manage_roles"  # role *definitions* only — create/edit/delete a role, reorder rank
 MANAGE_MEMBERS = "manage_members"  # membership data — roster + assign member roles
 MANAGE_EVENTS = "manage_events"  # read + write events page
