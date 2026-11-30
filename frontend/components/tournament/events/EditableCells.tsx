@@ -72,11 +72,16 @@ export interface ConfirmRequest {
   onConfirm: () => Promise<void>;
 }
 
-// A click inside an editable cell is about the cell — it must not reach the
-// row, which would open the panel (or toggle the Select box). Keys are left
-// to bubble: the row only acts on its own keypresses (see rowActivation), and
-// the table's arrow-key navigation needs to hear them.
+// A click on an editable cell's control is about the cell — it must not reach
+// the row, which would open the panel (or toggle the Select box). The guard
+// fills the column, so a click on its blank space still goes to the row,
+// unless an editor is open. Keys are left to bubble: the row only acts on its
+// own keypresses (see rowActivation), and the table's arrow-key navigation
+// needs to hear them.
 const stop = (e: SyntheticEvent) => e.stopPropagation();
+const stopOnControl = (e: SyntheticEvent) => {
+  if (e.target !== e.currentTarget) e.stopPropagation();
+};
 
 /** Wraps an editable cell's control so its clicks stay in the cell, at the
  *  height its editor needs. `editing` marks it for the table's arrow keys
@@ -92,7 +97,7 @@ export function CellGuard({
 }) {
   return (
     <span
-      onClick={stop}
+      onClick={editing ? stop : stopOnControl}
       data-editing={editing || undefined}
       style={{
         display: "flex",
