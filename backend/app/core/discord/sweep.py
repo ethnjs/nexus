@@ -54,6 +54,8 @@ def mark_all_full(db: Session) -> None:
                 DiscordSyncMark.link_id == DiscordGuildLink.id, DiscordSyncMark.kind == "full"
             ),
         )
+        # Sorted, so its locks are taken in the same order as every other writer's.
+        .order_by(DiscordGuildLink.id)
     )
     for (link_id,) in links:
         mark_full(db, link_id)

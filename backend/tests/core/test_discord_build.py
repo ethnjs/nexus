@@ -410,6 +410,19 @@ class TestResume:
         assert len(names) == len(set(names))
         assert (await _preview(link, scope)).empty
 
+    async def test_a_build_interrupted_after_its_last_change_can_still_finish(
+        self, db, link, guild, scope
+    ):
+        await _build(db, link, scope)
+        link.built_at = None
+        db.query(DiscordSyncMark).delete()
+        db.commit()
+
+        assert not (await _preview(link, scope)).empty
+        assert await _build(db, link, scope) is None
+        assert link.built_at is not None
+        assert db.query(DiscordSyncMark).filter_by(link_id=link.id, kind="full").count() == 1
+
 
 class TestFixedChannels:
     async def test_only_staff_post_in_information(self, db, link, guild, scope):
