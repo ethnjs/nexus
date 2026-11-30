@@ -130,7 +130,7 @@ Type `/` in any channel of a linked server to see lobot's commands. Every reply 
 | `/link` | Anyone | Replies with a button that links your Discord account to NEXUS. |
 | `/whoami` | Anyone | Shows the NEXUS account you're linked to, your roles on this track and tournament-wide, and your events with shift times in your own time zone. |
 | `/sync` | Manage Discord | Syncs the whole server now instead of waiting. The reply also shows the last sync's error or warning, if there was one. |
-| `/setup` | Manage Discord | Previews the build, then runs it when you click **Confirm**. On a built server, it only fills in what's missing; see below. |
+| `/setup` | Manage Discord | Previews the build, then runs it when you click **Confirm**. It only builds a server once; after that, lobot keeps it in sync and `/reset` undoes hand edits. |
 | `/reset` | Manage Discord | Previews putting the whole server back to NEXUS's defaults, then does it when you click **Confirm**. |
 | `/reset role:` | Manage Discord | The same, for just one of lobot's roles. |
 | `/reset channel:` | Manage Discord | The same, for just one of lobot's channels or categories. |
@@ -153,29 +153,25 @@ A reset never changes topics, slowmode, colors, icons, or hoist, and never touch
 
 To reset just one role or channel, run `/reset role:` or `/reset channel:` and pick it. This restores only that object. It doesn't create, archive, or reorder anything else, and lobot refuses roles and channels it doesn't manage.
 
-### `/setup` after the first build is not a reset
-
-On a server that's already built, `/setup` (and **Build server**, if it's offered again) only fills gaps. It creates what's missing, adopts roles and channels by name, and adds back missing overwrites, but it never changes anything that already exists. If you want hand edits undone, use `/reset`.
-
 ## Which Discord edits stick
 
 When a Discord admin edits lobot's roles or channels by hand, whether the edit lasts depends on what it was. "Kept" means lobot leaves it as the admin set it.
 
-| An admin in Discord… | The automatic sync | `/setup` | `/reset` |
-|---|---|---|---|
-| Gives or removes one of lobot's roles on a member, Verified included | Puts it back | Puts it back | Puts it back |
-| Changes a verified member's nickname | Puts it back within 15 minutes | Puts it back | Puts it back |
-| Renames one of lobot's roles | Renames it back | Renames it back | Renames it back |
-| Deletes one of lobot's roles, channels, or categories, or `#verify` or its message | Recreates it | Recreates it | Recreates it |
-| Changes the permissions or position of one of lobot's roles | Kept | Kept | Restored |
-| Changes the color, icon, hoist, or mentionable setting of one of lobot's roles | Kept | Kept | Kept |
-| Renames, moves, or reorders one of lobot's channels or categories | Puts it back | Puts it back | Puts it back |
-| Edits the `@everyone` or lobot-role overwrites of one of lobot's channels | Kept | Kept | Restored |
-| Denies a staff role View Channels on a channel | Kept | Kept | Restored to allowed on lobot's channels; kept on yours |
-| Deletes a staff role's overwrite from a channel entirely, or Verified's from `#verify` | Added back | Added back | Restored |
-| Gives `@everyone` View Channels or Change Nickname in the server's role permissions | Kept | Kept | Removed again |
-| Edits the topic, slowmode, or other settings of one of lobot's channels, or adds overwrites there for other roles or members | Kept | Kept | Kept |
-| Creates or edits their own roles and channels, gives out roles lobot doesn't manage, or edits an archived channel | Kept (a new channel gets the staff overwrite) | Kept | Kept |
+| An admin in Discord… | The automatic sync | `/reset` |
+|---|---|---|
+| Gives or removes one of lobot's roles on a member, Verified included | Puts it back | Puts it back |
+| Changes a verified member's nickname | Puts it back within 15 minutes | Puts it back |
+| Renames one of lobot's roles | Renames it back | Renames it back |
+| Deletes one of lobot's roles, channels, or categories, or `#verify` or its message | Recreates it | Recreates it |
+| Changes the permissions or position of one of lobot's roles | Kept | Restored |
+| Changes the color, icon, hoist, or mentionable setting of one of lobot's roles | Kept | Kept |
+| Renames, moves, or reorders one of lobot's channels or categories | Puts it back | Puts it back |
+| Edits the `@everyone` or lobot-role overwrites of one of lobot's channels | Kept | Restored |
+| Denies a staff role View Channels on a channel | Kept | Restored to allowed on lobot's channels; kept on yours |
+| Deletes a staff role's overwrite from a channel entirely, or Verified's from `#verify` | Added back | Restored |
+| Gives `@everyone` View Channels or Change Nickname in the server's role permissions | Kept | Removed again |
+| Edits the topic, slowmode, or other settings of one of lobot's channels, or adds overwrites there for other roles or members | Kept | Kept |
+| Creates or edits their own roles and channels, gives out roles lobot doesn't manage, or edits an archived channel | Kept (a new channel gets the staff overwrite) | Kept |
 
 Members' roles and nicknames always follow NEXUS. To give someone access, give them a role or assignment in NEXUS rather than a role in Discord.
 

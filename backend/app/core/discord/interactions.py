@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.discord import build as discord_build
 from app.core.discord.build import (
+    ALREADY_BUILT,
     STAFF_GUIDE_URL,
     VERIFY_BUTTON_PREFIX,
     BuildClaim,
@@ -223,12 +224,12 @@ def _staff_command(
         return reply("Pick a role or a channel to reset, not both.")
     if name in ("sync", "reset") and link.built_at is None:
         return reply("Run /setup first.")
+    if name == "setup" and link.built_at is not None:
+        return reply(ALREADY_BUILT)
     if name == "sync":
         mark_full(db, link.id)
         db.commit()
-        message = (
-            "Sync queued. Members' roles and missing roles and channels catch up in a few seconds."
-        )
+        message = "Sync queued. The server catches up with NEXUS in a few seconds."
         if link.last_sync_error:
             message += f"\nThe last sync failed: {link.last_sync_error}"
         elif link.last_sync_warning:
@@ -311,6 +312,8 @@ def _confirm(
     refusal = _staff_refusal(db, link, discord_user_id)
     if refusal is not None:
         return refusal
+    if not preview.reset and link.built_at is not None:
+        return update(ALREADY_BUILT)
     claim = claim_build(db, link.id)
     if claim is None:
         return update("lobot is already building or syncing this server. Try again in a moment.")

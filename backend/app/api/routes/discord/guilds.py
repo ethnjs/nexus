@@ -369,6 +369,8 @@ def build_track_discord(
         )
     if payload.reset and link.built_at is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Build the server before resetting it")
+    if not payload.reset and link.built_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, discord_build.ALREADY_BUILT)
 
     if payload.dry_run:
         plan = _plan(db, link, payload.reset)

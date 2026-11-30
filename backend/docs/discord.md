@@ -136,25 +136,25 @@ A Discord member is eligible in a server linked to track T when their account is
 
 **The sync adopts only what's already configured.** Where it would create a missing managed object, it adopts instead the one unmanaged object with the same name and type if that already looks as the create would make it: a role with the same permissions, below lobot; a channel or category in the same place with the same `@everyone` and managed-role overwrites. Adopting changes nothing in Discord, so it doesn't break the rule above. This catches an object Discord made for a create that timed out, and an admin's exact replacement. Anything that differs gets a fresh object and is left alone; the build's broader adoption, which rewrites what it adopts, happens only behind a preview. A missing role is never created while an unmanaged role with its name sits above lobot, as after unlinking and adding lobot back, where lobot's new role lands below its old ones: the build and the sync both warn instead, and the sync adopts it once lobot's role is above it.
 
-**`/setup` after the first build is not a reset.** It creates what's missing, adopts by name, and fills missing overwrites, but never changes anything that exists. Every build ends with a full mark, so whatever the sync reverts is reverted after `/setup` too.
+**`/setup` builds a server once.** On a built server it replies that the server is already built (`ALREADY_BUILT`), and so does the settings route, which offers Reset to defaults instead; the sync keeps a built server in step, and `/reset` puts configuration back. An interrupted first build can still be run again, since `built_at` is set only when one succeeds.
 
 What happens to a Discord admin's edits ("kept" means it's left as the admin set it):
 
-| Admin edit in Discord | Sync | `/setup` | `/reset` |
-|---|---|---|---|
-| Adds or removes a managed role on a member, Verified included | Reverted | Reverted (its closing sync) | Reverted |
-| Changes an eligible member's nickname | Reverted | Reverted (its closing sync) | Reverted |
-| Renames a managed role | Renamed back | Renamed back (its closing sync) | Renamed back |
-| Deletes a managed role, channel, category, or `#verify` and its message | Recreated | Recreated | Recreated |
-| Changes a managed role's permissions or position | Kept | Kept | Restored |
-| Changes a managed role's color, hoist, icon, or mentionable | Kept | Kept | Kept |
-| Renames, moves, or reorders a managed channel or category | Put back | Put back | Put back |
-| Edits a managed channel's `@everyone` or managed-role overwrites | Kept | Kept | Restored |
-| Denies a staff role View on a channel | Kept | Kept | Restored to allow on managed channels; kept on others |
-| Removes a staff role, or Verified on `#verify`, from a channel's overwrites entirely | Re-added | Re-added | Restored |
-| Gives `@everyone` View Channels or Change Nickname at the server level | Kept | Kept | Removed again |
-| Edits a managed channel's topic, slowmode, or other settings; adds overwrites for unmanaged roles or members | Kept | Kept | Kept |
-| Creates or edits unmanaged roles or channels, assigns unmanaged roles, or edits an archived channel | Kept (a new channel gets the staff overwrite) | Kept | Kept |
+| Admin edit in Discord | Sync | `/reset` |
+|---|---|---|
+| Adds or removes a managed role on a member, Verified included | Reverted | Reverted |
+| Changes an eligible member's nickname | Reverted | Reverted |
+| Renames a managed role | Renamed back | Renamed back |
+| Deletes a managed role, channel, category, or `#verify` and its message | Recreated | Recreated |
+| Changes a managed role's permissions or position | Kept | Restored |
+| Changes a managed role's color, hoist, icon, or mentionable | Kept | Kept |
+| Renames, moves, or reorders a managed channel or category | Put back | Put back |
+| Edits a managed channel's `@everyone` or managed-role overwrites | Kept | Restored |
+| Denies a staff role View on a channel | Kept | Restored to allow on managed channels; kept on others |
+| Removes a staff role, or Verified on `#verify`, from a channel's overwrites entirely | Re-added | Restored |
+| Gives `@everyone` View Channels or Change Nickname at the server level | Kept | Removed again |
+| Edits a managed channel's topic, slowmode, or other settings; adds overwrites for unmanaged roles or members | Kept | Kept |
+| Creates or edits unmanaged roles or channels, assigns unmanaged roles, or edits an archived channel | Kept (a new channel gets the staff overwrite) | Kept |
 
 **The layout always follows NEXUS.** Changing division merge or category grouping, moving an event between rooms or buildings, or editing buildings or zones reaches Discord within seconds, through a structure mark. lobot treats where channels sit, what they're called, and their order as NEXUS's, so a hand edit to those is put back; configuration (permissions and overwrites) is the admins' until a reset.
 
@@ -208,7 +208,7 @@ lobot sees its own changes too; repeated marks merge, so a build's channel creat
 | `/link` | A link button to `/connect/discord` |
 | `/whoami` | Your linked NEXUS name, roles on this track and tournament-wide, and event assignments with shift times, counting only what eligibility counts (an inactive account shows none) |
 | `/sync` | Writes a full mark and replies with the last sync's failure or warning |
-| `/setup` | Preview, Confirm, then `build(reset=False)` |
+| `/setup` | Preview, Confirm, then `build(reset=False)`; refused once the server is built |
 | `/reset [role] [channel]` | Preview, Confirm, then a full or scoped reset |
 
 - **The Verify button** (`custom_id` `nexus:verify:<Verified role id>`): already holding Verified, per the click payload, is answered without a database query; then a 10-second per-worker cooldown; then unlinked (instructions and the link button), inactive account ("isn't active"), ineligible ("doesn't have a role or assignment in …", no kick), or eligible (a member mark, "You're verified").

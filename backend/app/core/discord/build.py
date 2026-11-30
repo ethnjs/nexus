@@ -1541,6 +1541,10 @@ class Target:
 
 
 NOT_MANAGED = "lobot doesn't manage this."
+ALREADY_BUILT = (
+    "This server is already built, and lobot keeps it in step with NEXUS on its own. To undo "
+    "hand edits to permissions, reset it."
+)
 NOT_IN_LAYOUT = (
     "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or archives "
     "it; run /sync to do that now."

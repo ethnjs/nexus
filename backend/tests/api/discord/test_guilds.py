@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from app.core.discord.build import ALREADY_BUILT
 from app.core.tournament.audit import (
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,
@@ -633,6 +634,10 @@ class TestBuildRoute:
         assert link.built_at is not None
         assert link.last_build_status == "succeeded"
         assert guild.channel("verify")
+
+        res = self._build(client, td_tournament.id, track_id)
+        assert res.status_code == 409
+        assert res.json()["detail"] == ALREADY_BUILT
 
     def test_confirm_does_nothing_if_the_server_changed(
         self, client, db, discord_on, td_user, td_tournament, track_id, guild, mock_discord_rest
