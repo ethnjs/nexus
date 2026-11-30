@@ -547,6 +547,8 @@ class Context:
     channel_ids: dict[str, int]
     # Seconds until Discord allows the renames it refused, so a later sync can make them.
     renames_after: float | None = None
+    # Channels moved into Archived in this run, in order, to go after what's already there.
+    archived: list[int] = field(default_factory=list)
 
     @property
     def guild_id(self) -> int:
@@ -707,6 +709,7 @@ class ArchiveChannel(Action):
             parent_id=str(archived),
             permission_overwrites=ctx.merged(self.channel_id, self.overwrites),
         )
+        ctx.archived.append(self.channel_id)
         await ctx.save(ctx.store.forget_channel, self.key)
 
 
@@ -900,7 +903,8 @@ def ranked_roles(roles: dict[int, LiveRole], guild_id: int) -> list[LiveRole]:
 @dataclass
 class OrderChannels(Action):
     """Managed categories after the admins' own, in layout order, then Archived; #verify first
-    among channels outside a category; managed channels first within their category."""
+    among channels outside a category; managed channels first within their category, and
+    channels archived in this run last, so Archived lists the newest at the bottom."""
 
     category_keys: list[str]
     channel_keys: list[str]
@@ -940,7 +944,9 @@ class OrderChannels(Action):
             head = [
                 i for i in (managed_channels if parent_id is not None else first) if i in existing
             ]
-            for n, channel_id in enumerate(head + [i for i in existing if i not in head]):
+            tail = [i for i in ctx.archived if i in existing]
+            rest = [i for i in existing if i not in head and i not in tail]
+            for n, channel_id in enumerate(head + rest + tail):
                 wanted[channel_id] = n
 
         positions = [

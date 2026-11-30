@@ -753,6 +753,16 @@ class TestLayout:
         assert circuit_b["name"] == "circuit-lab-bc"
         assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["circuit-lab-c"]
 
+    async def test_archived_lists_the_newest_at_the_bottom(self, db, built, guild, scope, events):
+        db.delete(events["Anatomy C"])
+        await self._structure(db, built, scope)
+        # A channel keeps its position when it changes category, so this one ties anatomy-c's
+        # in Archived and, with the lower id, would sort first.
+        guild.channel("circuit-lab-c")["position"] = 0
+        await self._merge(db, built, scope, events)
+        archived = guild.channel("Archived", GUILD_CATEGORY)
+        assert guild.children(archived) == ["anatomy-c", "circuit-lab-c"]
+
     async def test_an_archived_channel_is_left_to_staff(self, db, built, guild, scope, events):
         circuit_c = guild.channel("circuit-lab-c")
         await self._merge(db, built, scope, events)
