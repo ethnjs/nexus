@@ -205,7 +205,7 @@ lobot sees its own changes too; repeated marks merge, so a build's channel creat
 ## Interactions
 
 - Replies are ephemeral and work only in servers. Anything slower than Discord's 3 seconds is deferred and finished by editing the reply through the interaction token, which lasts 15 minutes and is never logged.
-- **Commands** are registered by the leader at startup with a bulk overwrite, only when the definitions changed (Discord allows 200 creates per server per day). `/sync`, `/setup`, and `/reset` set `default_member_permissions` to Manage Channels to hide them from ordinary members; the NEXUS `manage_discord` check is the real gate.
+- **Commands** are registered by the leader at startup with a bulk overwrite, only when the definitions changed (Discord allows 200 creates per server per day). `/sync`, `/setup`, `/reset`, and `/delete-archived` set `default_member_permissions` to Manage Channels to hide them from ordinary members; the NEXUS `manage_discord` check is the real gate.
 
 | Command | Does |
 |---|---|
