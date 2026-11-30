@@ -84,6 +84,7 @@ log = logging.getLogger(__name__)
 VERIFY_KEY = "verify"
 ARCHIVED_KEY = "archived"
 VERIFY_CHANNEL_NAME = "verify"
+VERIFY_BUTTON_PREFIX = "nexus:verify:"
 ARCHIVED_CATEGORY_NAME = "Archived"
 PLAN_CHANGED = "The server or NEXUS changed since the preview, so nothing was done. Preview again."
 MAX_ROLES = 250
@@ -678,12 +679,30 @@ class RemoveStaffAllow(Action):
 
 @dataclass
 class PostVerifyMessage(Action):
+    """Posts the Verify message, or brings lobot's own earlier one up to date: after unlinking
+    and adding lobot back, or a send that timed out after Discord posted it."""
+
     async def run(self, ctx: Context) -> None:
         channel_id = ctx.channel_ids[VERIFY_KEY]
-        message = await ctx.rest.send_message(
-            channel_id, verify_message(ctx.role_ids.get(VERIFIED_KEY))
+        payload = verify_message(ctx.role_ids.get(VERIFIED_KEY))
+        bot_id = await ctx.rest.me()
+        earlier = next(
+            (m for m in await ctx.rest.messages(channel_id) if _is_verify_message(m, bot_id)),
+            None,
         )
+        if earlier is None:
+            message = await ctx.rest.send_message(channel_id, payload)
+        else:
+            message = await ctx.rest.edit_message(channel_id, int(earlier["id"]), payload)
         await ctx.save(ctx.store.save_verify_message, int(message["id"]))
+
+
+def _is_verify_message(message: dict[str, Any], bot_id: int) -> bool:
+    return int(message["author"]["id"]) == bot_id and any(
+        button.get("custom_id", "").startswith(VERIFY_BUTTON_PREFIX)
+        for row in message.get("components", [])
+        for button in row.get("components", [])
+    )
 
 
 @dataclass
@@ -793,7 +812,7 @@ def verify_message(verified_role_id: int | None) -> dict[str, Any]:
                         "type": 2,
                         "style": 1,
                         "label": "Verify",
-                        "custom_id": f"nexus:verify:{verified_role_id or 0}",
+                        "custom_id": f"{VERIFY_BUTTON_PREFIX}{verified_role_id or 0}",
                     },
                     {
                         "type": 2,

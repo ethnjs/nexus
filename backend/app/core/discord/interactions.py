@@ -10,7 +10,13 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from app.core.discord import build as discord_build
-from app.core.discord.build import STAFF_GUIDE_URL, BuildClaim, Target, claim_build
+from app.core.discord.build import (
+    STAFF_GUIDE_URL,
+    VERIFY_BUTTON_PREFIX,
+    BuildClaim,
+    Target,
+    claim_build,
+)
 from app.core.discord.eligibility import is_eligible
 from app.core.discord.layout import event_name_with_division
 from app.core.discord.links import link_for_guild, user_label
@@ -109,8 +115,8 @@ def handle(db: Session, payload: dict[str, Any], schedule: Schedule) -> dict[str
     custom_id = payload.get("data", {}).get("custom_id", "")
 
     # Answered before any database query: verified members click it by habit.
-    if payload["type"] == MESSAGE_COMPONENT and custom_id.startswith("nexus:verify:"):
-        if custom_id.removeprefix("nexus:verify:") in member.get("roles", []):
+    if payload["type"] == MESSAGE_COMPONENT and custom_id.startswith(VERIFY_BUTTON_PREFIX):
+        if custom_id.removeprefix(VERIFY_BUTTON_PREFIX) in member.get("roles", []):
             return reply("You're already verified.")
         wait = _verify_cooldown(int(guild_id), int(discord_user_id))
         if wait:
@@ -123,7 +129,7 @@ def handle(db: Session, payload: dict[str, Any], schedule: Schedule) -> dict[str
     assert link is not None
 
     if payload["type"] == MESSAGE_COMPONENT:
-        if custom_id.startswith("nexus:verify:"):
+        if custom_id.startswith(VERIFY_BUTTON_PREFIX):
             return _verify(db, link, discord_user_id)
         if custom_id == "nexus:cancel":
             return update("Cancelled. Nothing changed.")

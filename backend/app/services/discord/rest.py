@@ -283,6 +283,22 @@ class DiscordRest:
         route = Route("POST", "/channels/{channel_id}/messages", channel_id=channel_id)
         return await self._request(route, json=payload)
 
+    async def messages(self, channel_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        """The channel's latest messages, newest first."""
+        route = Route("GET", "/channels/{channel_id}/messages", channel_id=channel_id)
+        return await self._request(route, params={"limit": limit})
+
+    async def edit_message(
+        self, channel_id: int, message_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        route = Route(
+            "PATCH",
+            "/channels/{channel_id}/messages/{message_id}",
+            channel_id=channel_id,
+            message_id=message_id,
+        )
+        return await self._request(route, json=payload)
+
     async def edit_interaction_reply(self, token: str, payload: dict[str, Any]) -> None:
         """Edits the original reply to an interaction. Interaction tokens are bearer secrets for
         15 minutes: never log them, or the URLs that contain them."""

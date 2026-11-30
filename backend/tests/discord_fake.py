@@ -165,7 +165,7 @@ class FakeDiscord:
     def __init__(self) -> None:
         self._ids = itertools.count(10_000)
         self.guilds: dict[int, FakeGuild] = {}
-        self.messages: dict[int, dict[int, dict[str, Any]]] = {}
+        self.posted: dict[int, dict[int, dict[str, Any]]] = {}
         self.writes: list[tuple[str, Any]] = []
         self.interaction_replies: list[tuple[str, dict[str, Any]]] = []
         self.left: list[int] = []
@@ -350,13 +350,25 @@ class FakeDiscord:
         self._write("delete_overwrite", (channel["name"], target_id))
 
     async def message_exists(self, channel_id: int, message_id: int) -> bool:
-        return message_id in self.messages.get(channel_id, {})
+        return message_id in self.posted.get(channel_id, {})
 
     async def send_message(self, channel_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         message_id = next(self._ids)
-        self.messages.setdefault(channel_id, {})[message_id] = payload
+        message = {"id": str(message_id), "author": {"id": str(BOT_USER_ID)}, **payload}
+        self.posted.setdefault(channel_id, {})[message_id] = message
         self._write("send_message", channel_id)
-        return {"id": str(message_id), **payload}
+        return message
+
+    async def messages(self, channel_id: int, limit: int = 50) -> list[dict[str, Any]]:
+        return list(reversed(self.posted.get(channel_id, {}).values()))[:limit]
+
+    async def edit_message(
+        self, channel_id: int, message_id: int, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        message = self.posted[channel_id][message_id]
+        message.update(payload)
+        self._write("edit_message", channel_id)
+        return message
 
     async def edit_interaction_reply(self, token: str, payload: dict[str, Any]) -> None:
         self.interaction_replies.append((token, payload))

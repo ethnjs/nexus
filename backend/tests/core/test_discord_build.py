@@ -22,6 +22,7 @@ from app.core.discord.build import (
     run_build,
 )
 from app.models.discord import (
+    DiscordGuildLink,
     DiscordManagedChannel,
     DiscordManagedRole,
     DiscordSyncMark,
@@ -166,7 +167,7 @@ class TestFirstBuild:
         assert _ow(guild, "verify", staff) == (STAFF_OVERWRITE, 0)
 
         verify_id = int(guild.channel("verify")["id"])
-        [message] = mock_discord_rest.messages[verify_id].values()
+        [message] = mock_discord_rest.posted[verify_id].values()
         [row] = message["components"]
         button, link_button, help_button = row["components"]
         assert button["custom_id"] == f"nexus:verify:{verified}"
@@ -238,6 +239,27 @@ class TestAdoption:
             guild.channel("anatomy-c")["parent_id"]
             == guild.channel("Other Events", GUILD_CATEGORY)["id"]
         )
+
+    async def test_adding_lobot_back_reuses_its_verify_message(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        verify_id = int(guild.channel("verify")["id"])
+        [old] = mock_discord_rest.posted[verify_id]
+        db.delete(link)
+        db.commit()
+        relinked = DiscordGuildLink(
+            tournament_id=link.tournament_id, track_id=link.track_id, guild_id=GUILD_ID
+        )
+        db.add(relinked)
+        db.commit()
+
+        await _build(db, relinked, scope)
+        assert list(mock_discord_rest.posted[verify_id]) == [old]
+        assert relinked.verify_message_id == old
+        [row] = mock_discord_rest.posted[verify_id][old]["components"]
+        verified = int(guild.role("Verified")["id"])
+        assert row["components"][0]["custom_id"] == f"nexus:verify:{verified}"
 
 
 def test_the_above_lobot_warning_names_at_most_three_roles():

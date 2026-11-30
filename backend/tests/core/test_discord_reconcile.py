@@ -592,7 +592,7 @@ class TestStructure:
         await self._full(db, built, scope)
         new = guild.channel("verify")
         assert new["id"] != verify["id"]
-        assert int(new["id"]) in mock_discord_rest.messages
+        assert int(new["id"]) in mock_discord_rest.posted
         assert built.verify_channel_id == int(new["id"])
 
     async def test_staff_overwrites_on_admin_channels(
