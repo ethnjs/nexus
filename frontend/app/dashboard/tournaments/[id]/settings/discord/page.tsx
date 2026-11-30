@@ -394,7 +394,7 @@ function TrackDiscord({
         last
         alignEnd
       >
-        <Button variant="secondary" onClick={() => setUnlinking(true)} disabled={locked}>
+        <Button variant="secondary" onClick={() => setUnlinking(true)}>
           Unlink
         </Button>
       </SettingsRow>

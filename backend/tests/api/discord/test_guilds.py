@@ -571,6 +571,17 @@ class TestTrackDiscordSettings:
             "guild_name": "Test Server",
         }
 
+    def test_unlink_works_on_an_archived_tournament(
+        self, client, db, discord_on, td_user, td_tournament, track_id, left
+    ):
+        _add_link(db, td_tournament, track_id)
+        td_tournament.is_archived = True
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        assert client.delete(_url(td_tournament.id, track_id)).status_code == 204
+        assert db.query(DiscordGuildLink).count() == 0
+        assert left == [GUILD_ID]
+
     def test_unlink_requires_manage_discord(
         self, client, db, discord_on, td_tournament, track_id, left
     ):

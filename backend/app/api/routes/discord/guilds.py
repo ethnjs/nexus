@@ -314,9 +314,9 @@ def unlink_track_discord(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_DISCORD)),
 ):
-    """Unlinks the server and makes lobot leave it. The server's roles and channels stay."""
-    tournament = get_tournament(tournament_id, db)
-    require_not_archived(tournament)
+    """Unlinks the server and makes lobot leave it. The server's roles and channels stay. Works
+    on an archived tournament too, so lobot can still be removed after the tournament ends."""
+    get_tournament(tournament_id, db)
     link = _scoped_link(db, tournament_id, track_id)
 
     log_action(

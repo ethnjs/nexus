@@ -54,7 +54,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 | State | Behavior |
 |---|---|
-| Tournament archived | No sync; builds refused; commands reply "This tournament is archived." Unarchiving writes a full mark. |
+| Tournament archived | No sync; builds refused; commands reply "This tournament is archived." Unlinking still works, so lobot can be removed after the tournament ends. Unarchiving writes a full mark. |
 | Track pending deletion | Same, "This track is being deleted." Cancelling the deletion writes a full mark. |
 | Track purged | The link cascades away; the sweep makes lobot leave. |
 | lobot removed from the server | `bot_removed_at` set, no sync; builds refused; commands reply "lobot was removed from this server." "Add to Discord" again clears it and writes a full mark. Its authorize URL passes `guild_id` and `disable_guild_select=true`, so Discord's picker offers only the linked server. A sync, build, or preview that gets Unknown Guild (10004) sets it too (`mark_removed`), which catches a removal or deleted server the gateway missed while it was down. |
