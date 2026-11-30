@@ -67,7 +67,8 @@ const BUILD_POLL_MS = 3000;
 // A running build refreshes last_build_at every 30 s; one this quiet was interrupted.
 // Matches STALE_BUILD_MINUTES in backend/app/core/discord/build.py.
 const BUILD_STALE_MS = 2 * 60_000;
-const GROUPING_HELPER = "Channel categories are named after each event's building or zone.";
+const GROUPING_HELPER =
+  "Each building or zone gets a category of its events' channels, with a #general for everyone with an event there.";
 
 export default function DiscordSettingsPage() {
   return (

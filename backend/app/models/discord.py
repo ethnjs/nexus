@@ -107,8 +107,9 @@ class DiscordManagedRole(Base):
 
 
 class DiscordManagedChannel(Base):
-    """A category, event channel, or fixed channel (`kind` "category", "event", or "channel") the
-    bot manages. `key` is its identity ("event:12,13", "building:5", "information", "general");
+    """A category, event channel, building's or zone's #general, or fixed channel (`kind`
+    "category", "event", "general", or "channel") the bot manages. `key` is its identity
+    ("event:12,13", "building:5", "general:building:5", "information", "general");
     names are display only. An archived channel is no longer managed and keeps its row only as
     history."""
 

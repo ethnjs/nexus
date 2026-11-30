@@ -33,6 +33,8 @@ from app.models.models import (
     EventCategory,
     OAuthIdentity,
     OAuthProvider,
+    TournamentBuilding,
+    TournamentBuildingTrack,
     TournamentEvent,
     TournamentEventTrack,
     TournamentRole,
@@ -551,7 +553,7 @@ class TestStructure:
                 channel["parent_id"] = None
         await self._full(db, built, scope)
         new = guild.channel("Rowland Hall", GUILD_CATEGORY)
-        assert sorted(guild.children(new)) == ["circuit-lab-b", "circuit-lab-c"]
+        assert sorted(guild.children(new)) == ["circuit-lab-b", "circuit-lab-c", "general"]
 
     async def test_a_deleted_fixed_channel_comes_back_read_only(self, db, built, guild, scope):
         old = guild.channel("announcements")
@@ -699,7 +701,11 @@ class TestStructure:
         mock_discord_rest.writes.clear()
         await self._full(db, built, scope)
         assert int(guild.channel("Rowland Hall", GUILD_CATEGORY)["id"]) == orphan
-        assert sorted(guild.children(guild.channels[orphan])) == ["circuit-lab-b", "circuit-lab-c"]
+        assert sorted(guild.children(guild.channels[orphan])) == [
+            "circuit-lab-b",
+            "circuit-lab-c",
+            "general",
+        ]
         assert "create_channel" not in [kind for kind, _ in mock_discord_rest.writes]
 
 
@@ -723,9 +729,9 @@ class TestLayout:
             guild.channel("circuit-lab-c")["position"],
             guild.channel("circuit-lab-b")["position"],
         )
-        assert guild.children(rowland) == ["circuit-lab-c", "circuit-lab-b"]
+        assert guild.children(rowland) == ["general", "circuit-lab-c", "circuit-lab-b"]
         await self._structure(db, built, scope)
-        assert guild.children(rowland) == ["circuit-lab-b", "circuit-lab-c"]
+        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
 
     async def test_turning_merge_on_merges_at_the_next_sync(self, db, built, guild, scope, events):
         circuit_b = guild.channel("circuit-lab-b")
@@ -742,11 +748,11 @@ class TestLayout:
         assert circuit_b["name"] == "circuit-lab-bc"
         assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["circuit-lab-c"]
 
-    async def test_a_category_its_events_left_is_deleted(self, db, built, guild, scope, events):
-        for name in ("Circuit Lab B", "Circuit Lab C"):
-            events[name].track_details[0].rooms = []
+    async def test_a_deleted_buildings_category_is_deleted(self, db, built, guild, scope, events):
+        db.delete(events["Circuit Lab B"].track_details[0].building)
         await self._structure(db, built, scope)
         assert "Rowland Hall" not in guild.category_names()
+        assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["general"]
         assert guild.children(guild.channel("Events", GUILD_CATEGORY)) == [
             "anatomy-c",
             "circuit-lab-b",
@@ -758,12 +764,57 @@ class TestLayout:
     ):
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
         guild.add_channel("judges", parent_id=int(rowland["id"]))
-        for name in ("Circuit Lab B", "Circuit Lab C"):
-            events[name].track_details[0].rooms = []
+        db.delete(events["Circuit Lab B"].track_details[0].building)
         await self._structure(db, built, scope)
         assert guild.children(rowland) == ["judges"]
         managed = {c.discord_channel_id for c in built.managed_channels if not c.archived}
         assert int(rowland["id"]) not in managed
+
+    async def test_a_new_event_in_a_building_sees_its_general(
+        self, db, built, guild, scope, td_tournament, track_id, events
+    ):
+        building = events["Circuit Lab B"].track_details[0].building
+        event = TournamentEvent(tournament_id=td_tournament.id, name="Optics", division="C")
+        db.add(event)
+        db.flush()
+        db.add(
+            TournamentEventTrack(
+                tournament_event_id=event.id,
+                track_id=track_id,
+                rooms=[TournamentRoom(building=building, name="104")],
+            )
+        )
+        await self._structure(db, built, scope)
+        general = self._general(guild)
+        assert guild.overwrite(general, int(guild.role("Optics C")["id"])) == (VIEW_CHANNEL, 0)
+
+    async def test_an_event_moved_out_loses_its_general(self, db, built, guild, scope, events):
+        events["Circuit Lab B"].track_details[0].rooms = []
+        await self._structure(db, built, scope)
+        general = self._general(guild)
+        assert guild.overwrite(general, int(guild.role("Circuit Lab B")["id"])) is None
+        assert guild.overwrite(general, int(guild.role("Circuit Lab C")["id"])) == (VIEW_CHANNEL, 0)
+        circuit_b = guild.channel("circuit-lab-b")
+        assert circuit_b["parent_id"] == guild.channel("Other Events", GUILD_CATEGORY)["id"]
+
+    async def test_a_new_building_gets_its_category_and_general(
+        self, db, built, guild, scope, td_tournament, track_id
+    ):
+        steinhaus = TournamentBuilding(tournament_id=td_tournament.id, name="Steinhaus")
+        db.add(steinhaus)
+        db.flush()
+        db.add(TournamentBuildingTrack(building_id=steinhaus.id, track_id=track_id))
+        await self._structure(db, built, scope)
+        assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["general"]
+
+    def _general(self, guild):
+        rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        [general] = [
+            c
+            for c in guild.channels.values()
+            if c["parent_id"] == rowland["id"] and c["name"] == "general"
+        ]
+        return general
 
 
 class TestMergedChannels:

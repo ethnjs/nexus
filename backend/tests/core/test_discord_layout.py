@@ -242,12 +242,21 @@ class TestCategories:
         ]
         first = [c for c in layout.channels if c.category_key == "building:1"]
         second = [c for c in layout.channels if c.category_key == "building:1:2"]
-        assert len(first) == CATEGORY_CAPACITY
-        assert [c.name for c in second] == ["event-050-c", "event-051-c", "event-052-c"]
+        # The building's #general takes the first category's last slot.
+        assert len(first) == CATEGORY_CAPACITY - 1
+        assert [c.name for c in second] == [
+            "event-049-c",
+            "event-050-c",
+            "event-051-c",
+            "event-052-c",
+        ]
+        [general] = layout.general_channels
+        assert general.category_key == "building:1"
+        assert general.event_ids == tuple(range(CATEGORY_CAPACITY + 3))
 
     def test_overflow_counts_channels_already_in_the_category(self):
         events = [_event(i, f"Event {i}", building=ROWLAND) for i in range(3)]
-        layout = compute_layout([], events, BY_BUILDING, Occupancy(taken={"building:1": 48}))
+        layout = compute_layout([], events, BY_BUILDING, Occupancy(taken={"building:1": 47}))
         assert _channels(layout) == [
             ("building:1", "event-0-c", "event:0"),
             ("building:1", "event-1-c", "event:1"),
@@ -309,3 +318,25 @@ class TestKeysAcrossSettings:
         assert [c.key for c in by_building.channels] == [c.key for c in by_zone.channels]
         assert by_building.channels[0].category_key == "building:1"
         assert by_zone.channels[0].category_key == "zone:10"
+
+
+class TestPlaceGenerals:
+    def test_every_place_gets_a_category_and_general_even_when_empty(self):
+        events = [_event(1, "Anatomy", building=ROWLAND)]
+        layout = compute_layout([], events, BY_BUILDING, places=[ROWLAND, STEINHAUS])
+        assert [c.key for c in _event_categories(layout)] == ["building:1", "building:2"]
+        assert [(g.key, g.name, g.category_key, g.event_ids) for g in layout.general_channels] == [
+            ("general:building:1", "general", "building:1", (1,)),
+            ("general:building:2", "general", "building:2", ()),
+        ]
+
+    def test_unplaced_events_get_no_general(self):
+        events = [_event(1, "Anatomy"), _event(2, "Botany", building=ROWLAND)]
+        layout = compute_layout([], events, BY_BUILDING)
+        assert [g.key for g in layout.general_channels] == ["general:building:1"]
+
+    def test_zone_grouping_gives_each_zone_one(self):
+        events = [_event(1, "Anatomy", zone=NORTH), _event(2, "Botany", zone=NORTH)]
+        layout = compute_layout([], events, MERGE_BY_ZONE, places=[NORTH])
+        [general] = layout.general_channels
+        assert (general.key, general.event_ids) == ("general:zone:10", (1, 2))

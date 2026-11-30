@@ -54,6 +54,8 @@ from app.core.oauth import frontend_redirect
 from app.core.tournament.zones import resolve_track_zones
 from app.models.discord import DiscordGuildLink, DiscordManagedChannel, DiscordManagedRole
 from app.models.models import (
+    TournamentBuilding,
+    TournamentBuildingTrack,
     TournamentEvent,
     TournamentEventTrack,
     TournamentRole,
@@ -181,8 +183,24 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
                 zone=zones.get(zone_id) if zone_id else None,
             )
         )
+    if link.category_grouping == "zone":
+        places = list(zones.values())
+    else:
+        places = [
+            Place(b.id, b.name)
+            for b in db.query(TournamentBuilding)
+            .join(
+                TournamentBuildingTrack,
+                TournamentBuildingTrack.building_id == TournamentBuilding.id,
+            )
+            .filter(TournamentBuildingTrack.track_id == link.track_id)
+        ]
     relayout = functools.partial(
-        compute_layout, roles, events, LayoutSettings(link.merge_divisions, link.category_grouping)
+        compute_layout,
+        roles,
+        events,
+        LayoutSettings(link.merge_divisions, link.category_grouping),
+        places=places,
     )
     layout = relayout(Occupancy())
 
@@ -343,6 +361,12 @@ def fit_to_server(snapshot: Snapshot, live: Live) -> Snapshot:
         for c in snapshot.layout.channels
         if c.key in snapshot.channel_ids
     }
+    # The layout already counts a place's #general in its first category.
+    generals = {
+        snapshot.channel_ids[g.key]: g.category_key
+        for g in snapshot.layout.general_channels
+        if g.key in snapshot.channel_ids
+    }
     current: dict[str, str | None] = {}
     taken: Counter[str] = Counter()
     for c in live.channels.values():
@@ -351,7 +375,7 @@ def fit_to_server(snapshot: Snapshot, live: Live) -> Snapshot:
         category = category_of.get(c.parent_id)
         if (key := layout_keys.get(c.id)) is not None:
             current[key] = category
-        elif category is not None:
+        elif category is not None and generals.get(c.id) != category:
             taken[category] += 1
     layout = snapshot.relayout(Occupancy(current, taken))
     return dataclasses.replace(snapshot, layout=layout)
@@ -439,6 +463,8 @@ class Store:
                 if row is None:
                     if key.startswith("event:"):
                         kind = "event"
+                    elif key.startswith("general:"):
+                        kind = "general"
                     elif key in FIXED_CHANNEL_KEYS:
                         kind = "channel"
                     else:
@@ -713,6 +739,15 @@ class AddOverwrite(Action):
             await ctx.rest.put_overwrite(
                 self.channel_id, role_id, allow=self.allow, deny=self.deny, type=ROLE_OVERWRITE
             )
+
+
+@dataclass
+class RemoveOverwrite(Action):
+    channel_id: int
+    role_id: int
+
+    async def run(self, ctx: Context) -> None:
+        await ctx.rest.delete_overwrite(self.channel_id, self.role_id)
 
 
 def staff_allow(channel_key: str | None) -> int:
@@ -1196,15 +1231,17 @@ class _Planner:
         *,
         label: str,
         position: int | None = None,
+        in_place: bool = False,
     ) -> None:
-        """One category or channel: create it, adopt it, or bring it in line."""
+        """One category or channel: create it, adopt it, or bring it in line. With `in_place`,
+        only a channel already in its category is adopted."""
         channel_id = self.s.channel_ids.get(key)
         live = self.live.channels.get(channel_id) if channel_id else None
         if live is not None and live.type == type:
             self.channels[key] = live.id
             self.align_object(key, live, name, parent, overwrites, label=label)
             return
-        adopted = self._adoptable(name, type, parent, overwrites)
+        adopted = self._adoptable(name, type, parent, overwrites, in_place=in_place)
         if adopted is None:
             self.channels[key] = None
             self.creates += 1
@@ -1219,23 +1256,25 @@ class _Planner:
             self.add(SetUpChannel(ADOPT, label, key, adopted.id, None, parent, overwrites))
 
     def _adoptable(
-        self, name: str, type: int, parent: str, overwrites: OverwriteSpec
+        self, name: str, type: int, parent: str, overwrites: OverwriteSpec, *, in_place: bool
     ) -> LiveChannel | None:
-        """The one unmanaged channel of this name and type. The sync takes it only where a create
-        would put it and with the overwrites a create would give it, as when a create timed out
-        after Discord made it."""
+        """The one unmanaged channel of this name and type, or of several, the one in its
+        category: every place has a #general. The sync takes it only where a create would put it
+        and with the overwrites a create would give it, as when a create timed out after Discord
+        made it."""
         managed = set(self.s.channel_ids.values())
         live = list(self.live.channels.values())
         matches = [c for c in self._unmanaged(live, managed).get(name, []) if c.type == type]
+        parent_id = None if parent == TOP else self.channels.get(parent)
+        placed = parent == TOP or parent_id is not None
+        if in_place or len(matches) > 1:
+            matches = [c for c in matches if placed and c.parent_id == parent_id]
         if len(matches) != 1:
             return None
         [channel] = matches
         if not self.sync:
             return channel
-        parent_id = None if parent == TOP else self.channels.get(parent)
-        if parent != TOP and parent_id is None:
-            return None
-        if channel.parent_id != parent_id:
+        if not placed or channel.parent_id != parent_id:
             return None
         if overwrites_differ(channel, overwrites, self.roles, self.live.guild_id):
             return None
@@ -1267,6 +1306,8 @@ class _Planner:
             changes.append(f"moved from {current.name}" if current else "category")
         if not self.reset:
             self.untouched.append((live, overwrites))
+            if key.startswith(("event:", "general:")):
+                self._drop_event_access(live, overwrites, label)
         elif overwrites_differ(live, overwrites, self.roles, self.live.guild_id):
             action.overwrites = overwrites
             self.overwritten.add(live.id)
@@ -1274,6 +1315,17 @@ class _Planner:
         if changes:
             action.label = f"{label}: {', '.join(changes)}"
             self.add(action)
+
+    def _drop_event_access(
+        self, channel: LiveChannel, overwrites: OverwriteSpec, label: str
+    ) -> None:
+        """Takes event roles off a channel whose events they no longer are, as when an event
+        moves to another building: who sees an event's channels follows NEXUS."""
+        for key, role_id in self.roles.items():
+            if key.startswith("event:") and key not in overwrites and role_id in channel.overwrites:
+                role = self.live.roles.get(role_id)
+                name = role.name if role else key
+                self.add(RemoveOverwrite(UNDO, f"{label}: {name} removed", channel.id, role_id))
 
     def plan_categories(self) -> None:
         for spec in self.s.layout.categories:
@@ -1295,6 +1347,19 @@ class _Planner:
                 spec.category_key,
                 _category_overwrites(spec.category_key, self.staff_keys),
                 label=f"#{spec.name}",
+            )
+
+    def plan_general_channels(self) -> None:
+        names = {c.key: c.name for c in self.s.layout.categories}
+        for spec in self.s.layout.general_channels:
+            self.plan_object(
+                spec.key,
+                spec.name,
+                GUILD_TEXT,
+                spec.category_key,
+                _event_channel_overwrites(spec, self.staff_keys),
+                label=f"#{spec.name} in {names[spec.category_key]}",
+                in_place=True,
             )
 
     def plan_channels(self) -> None:
@@ -1330,6 +1395,7 @@ class _Planner:
             c.key
             for c in (
                 *self.s.layout.channels,
+                *self.s.layout.general_channels,
                 *self.s.layout.categories,
                 *self.s.layout.fixed_channels,
             )
@@ -1342,7 +1408,7 @@ class _Planner:
             live = self.live.channels.get(channel_id)
             if live is None:
                 self.add(ForgetChannel(None, key, key))
-            elif key.startswith("event:"):
+            elif key.startswith(("event:", "general:")):
                 archive.append((key, live))
             elif live.type == GUILD_CATEGORY:
                 categories.append((key, live))
@@ -1440,7 +1506,11 @@ class _Planner:
                 self.add(OrderRoles(group, "Role order", role_keys))
 
         category_keys = [c.key for c in self.s.layout.categories]
-        channels = [*self.s.layout.fixed_channels, *self.s.layout.channels]
+        channels = [
+            *self.s.layout.fixed_channels,
+            *self.s.layout.general_channels,
+            *self.s.layout.channels,
+        ]
         channel_keys = [c.key for c in channels]
         channels_added = any(
             isinstance(a, CreateChannel | ArchiveChannel)
@@ -1514,6 +1584,7 @@ def plan_server(snapshot: Snapshot, live: Live, mode: Mode) -> tuple[Plan, _Plan
     planner.plan_categories()
     planner.plan_channels()
     planner.plan_fixed_channels()
+    planner.plan_general_channels()
     planner.plan_verify()
     planner.plan_archive()
     planner.plan_missing_overwrites()
@@ -1645,7 +1716,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
             key, channel, VERIFY_CHANNEL_NAME, TOP, _verify_overwrites(staff), label="#verify"
         )
         return
-    channels = {c.key: c for c in snapshot.layout.channels}
+    channels = {c.key: c for c in (*snapshot.layout.channels, *snapshot.layout.general_channels)}
     fixed = {c.key: c for c in snapshot.layout.fixed_channels}
     categories = {c.key: c for c in snapshot.layout.categories}
     if key in channels:
@@ -1666,7 +1737,8 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
         _category_overwrites(key, staff),
         label=f"Category: {category.name}",
     )
-    for spec in (*snapshot.layout.channels, *snapshot.layout.fixed_channels):
+    layout = snapshot.layout
+    for spec in (*layout.general_channels, *layout.channels, *layout.fixed_channels):
         child = live.channels.get(snapshot.channel_ids.get(spec.key, 0))
         if child is None or child.parent_id != channel_id:
             continue
