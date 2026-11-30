@@ -529,6 +529,36 @@ class TestRolesAndEvents:
         client.patch(f"/admin/events/{catalog.id}/", json={"name": "Renamed again"})
         assert _marks(db, links) == {("day1", "structure", None), ("day2", "structure", None)}
 
+    def test_a_format_change_marks_structure(self, db, td, td_tournament, links, event):
+        _clear(db)
+        td.patch(f"/tournaments/{td_tournament.id}/events/{event.id}/", json={"format": "build"})
+        assert ("day1", "structure", None) in _marks(db, links)
+
+    def test_catalog_category_changes_mark_servers_grouped_by_event_category(
+        self, db, client, admin_user, links, event_factory, event_category_factory
+    ):
+        links["day1"].category_grouping = "category"
+        db.commit()
+        chemistry = event_category_factory()
+        physics = event_category_factory("Physics")
+        catalog = event_factory(chemistry)
+        login(client, "admin@test.com", "adminpass")
+
+        def marks_after(method, path, **kwargs):
+            _clear(db)
+            res = client.request(method, path, **kwargs)
+            assert res.status_code < 300, res.text
+            return _marks(db, links)
+
+        day1 = {("day1", "structure", None)}
+        assert marks_after("POST", "/admin/event-categories/", json={"name": "Earth"}) == day1
+        path = f"/admin/event-categories/{physics.id}/"
+        assert marks_after("PATCH", path, json={"name": "Physics 2"}) == day1
+        assert marks_after("PATCH", path, json={"name": "Physics 2"}) == set()
+        events = f"/admin/events/{catalog.id}/"
+        assert marks_after("PATCH", events, json={"category_id": physics.id}) == day1
+        assert marks_after("DELETE", f"/admin/event-categories/{chemistry.id}/") == day1
+
     def test_an_event_without_tracks_marks_nothing(self, db, td, td_tournament, links):
         td.post(
             f"/tournaments/{td_tournament.id}/events/",

@@ -1672,7 +1672,7 @@ export interface InviteUpdate {
 // -------------------------------------------------------------------------
 // Discord — per-track server links, under /tournaments/{id}/tracks/{track_id}/discord/
 // -------------------------------------------------------------------------
-export type DiscordCategoryGrouping = "building" | "zone";
+export type DiscordCategoryGrouping = "building" | "zone" | "category" | "format";
 
 // Matches DiscordLinkResponse. guild_id is a string: Discord ids exceed JS integer precision.
 export interface DiscordLink {

@@ -5,6 +5,7 @@ import pytest
 from app.core.discord.layout import (
     CATEGORY_CAPACITY,
     FIXED_CATEGORIES,
+    FORMAT_PLACES,
     CategorySpec,
     LayoutEvent,
     LayoutRole,
@@ -22,10 +23,14 @@ from app.services.discord.permissions import ADMINISTRATOR, STAFF_PERMISSIONS, V
 BY_BUILDING = LayoutSettings(merge_divisions=False, category_grouping="building")
 MERGE_BY_BUILDING = LayoutSettings(merge_divisions=True, category_grouping="building")
 MERGE_BY_ZONE = LayoutSettings(merge_divisions=True, category_grouping="zone")
+MERGE_BY_CATEGORY = LayoutSettings(merge_divisions=True, category_grouping="category")
+MERGE_BY_FORMAT = LayoutSettings(merge_divisions=True, category_grouping="format")
 
 ROWLAND = Place(1, "Rowland Hall")
 STEINHAUS = Place(2, "Steinhaus")
 NORTH = Place(10, "North Zone")
+EARTH = Place(20, "Earth & Space Science")
+LIFE = Place(21, "Life, Personal & Social Science")
 
 
 def _event(
@@ -35,6 +40,8 @@ def _event(
     catalog_id: int | None = None,
     building: Place | None = None,
     zone: Place | None = None,
+    category: Place | None = None,
+    format: str | None = None,
 ) -> LayoutEvent:
     return LayoutEvent(
         id=id,
@@ -44,6 +51,8 @@ def _event(
         catalog_name=name if catalog_id else None,
         building=building,
         zone=zone,
+        category=category,
+        format=FORMAT_PLACES.get(format or ""),
     )
 
 
@@ -340,3 +349,54 @@ class TestPlaceGenerals:
         layout = compute_layout([], events, MERGE_BY_ZONE, places=[NORTH])
         [general] = layout.general_channels
         assert (general.key, general.event_ids) == ("general:zone:10", (1, 2))
+
+
+class TestEventCategoryAndFormat:
+    def test_every_event_category_gets_one_and_custom_events_go_to_other(self):
+        events = [
+            _event(1, "Fossils", catalog_id=100, category=EARTH, building=ROWLAND),
+            _event(2, "Custom"),
+        ]
+        layout = compute_layout([], events, MERGE_BY_CATEGORY, places=[LIFE, EARTH])
+        assert [(c.key, c.name) for c in _event_categories(layout)] == [
+            ("category:20", "Earth & Space Science"),
+            ("category:21", "Life, Personal & Social Science"),
+            ("other", "Other Events"),
+        ]
+        assert _channels(layout) == [
+            ("category:20", "fossils-c", "event:1"),
+            ("other", "custom-c", "event:2"),
+        ]
+        assert [(g.key, g.event_ids) for g in layout.general_channels] == [
+            ("general:category:20", (1,)),
+            ("general:category:21", ()),
+        ]
+
+    def test_every_format_gets_one_and_events_without_a_format_go_to_other(self):
+        events = [_event(1, "Boomilever", format="build"), _event(2, "Anatomy")]
+        layout = compute_layout([], events, MERGE_BY_FORMAT, places=FORMAT_PLACES.values())
+        assert [(c.key, c.name) for c in _event_categories(layout)] == [
+            ("format:build", "Build Events"),
+            ("format:hybrid", "Hybrid Events"),
+            ("format:test", "Test Events"),
+            ("other", "Other Events"),
+        ]
+        assert [(g.key, g.event_ids) for g in layout.general_channels] == [
+            ("general:format:build", (1,)),
+            ("general:format:hybrid", ()),
+            ("general:format:test", ()),
+        ]
+
+    def test_divisions_merge_only_within_one_format(self):
+        events = [
+            _event(1, "Circuit Lab", "B", catalog_id=100, format="hybrid"),
+            _event(2, "Circuit Lab", "C", catalog_id=100, format="hybrid"),
+            _event(3, "Codebusters", "B", catalog_id=101, format="test"),
+            _event(4, "Codebusters", "C", catalog_id=101, format="hybrid"),
+        ]
+        layout = compute_layout([], events, MERGE_BY_FORMAT)
+        assert _channels(layout) == [
+            ("format:hybrid", "circuit-lab-bc", "event:1,2"),
+            ("format:hybrid", "codebusters-c", "event:4"),
+            ("format:test", "codebusters-b", "event:3"),
+        ]

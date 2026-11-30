@@ -486,11 +486,11 @@ def update_event(
             )
 
         tracks_after = {detail.track_id for detail in event.track_details}
-        renamed = any(field in update_data for field in ("name", "division", "event_id"))
+        relaid = any(field in update_data for field in ("name", "division", "event_id", "format"))
         dropped = tracks_before - tracks_after
         # Member marks before structure marks, as every writer takes them, so two can't deadlock.
         mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
-        if renamed or payload.track_details is not None:
+        if relaid or payload.track_details is not None:
             mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:

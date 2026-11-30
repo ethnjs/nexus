@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.discord.layout import (
     CATEGORY_CAPACITY,
     FIXED_CHANNEL_KEYS,
+    FORMAT_PLACES,
     INFORMATION_KEYS,
     OWNER_KEY,
     VERIFIED_KEY,
@@ -54,6 +55,8 @@ from app.core.oauth import frontend_redirect
 from app.core.tournament.zones import resolve_track_zones
 from app.models.discord import DiscordGuildLink, DiscordManagedChannel, DiscordManagedRole
 from app.models.models import (
+    Event,
+    EventCategory,
     TournamentBuilding,
     TournamentBuildingTrack,
     TournamentEvent,
@@ -167,11 +170,12 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
         .filter(TournamentEventTrack.track_id == link.track_id)
         .options(
             selectinload(TournamentEventTrack.rooms).joinedload(TournamentRoom.building),
-            joinedload(TournamentEvent.event),
+            joinedload(TournamentEvent.event).joinedload(Event.category),
         )
     ):
         zone_id = zone_of.get(event.id)
         building = placement.building
+        category = event.event.category if event.event else None
         events.append(
             LayoutEvent(
                 id=event.id,
@@ -181,10 +185,16 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
                 catalog_name=event.event.name if event.event else None,
                 building=Place(building.id, building.name) if building else None,
                 zone=zones.get(zone_id) if zone_id else None,
+                category=Place(category.id, category.name) if category else None,
+                format=FORMAT_PLACES.get(event.format or ""),
             )
         )
     if link.category_grouping == "zone":
         places = list(zones.values())
+    elif link.category_grouping == "category":
+        places = [Place(c.id, c.name) for c in db.query(EventCategory)]
+    elif link.category_grouping == "format":
+        places = list(FORMAT_PLACES.values())
     else:
         places = [
             Place(b.id, b.name)

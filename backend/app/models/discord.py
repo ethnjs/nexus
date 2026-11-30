@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
 from app.models.models import Tournament, TournamentTrack, User, utcnow
 
-CategoryGrouping = Literal["building", "zone"]
+CategoryGrouping = Literal["building", "zone", "category", "format"]
 
 
 class DiscordGuildLink(Base):
@@ -107,7 +107,7 @@ class DiscordManagedRole(Base):
 
 
 class DiscordManagedChannel(Base):
-    """A category, event channel, building's or zone's #general, or fixed channel (`kind`
+    """A category, event channel, place's #general, or fixed channel (`kind`
     "category", "event", "general", or "channel") the bot manages. `key` is its identity
     ("event:12,13", "building:5", "general:building:5", "information", "general");
     names are display only. An archived channel is no longer managed and keeps its row only as

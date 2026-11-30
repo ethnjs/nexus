@@ -8,9 +8,9 @@ import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPag
 import { Badge } from "@/components/ui/Badge";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
-import { ButtonGroup } from "@/components/ui/ButtonGroup";
 import { Card } from "@/components/ui/Card";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconDiscord, IconLock } from "@/components/ui/Icons";
 import { Spinner } from "@/components/ui/Spinner";
@@ -59,16 +59,18 @@ function installErrorMessage(code: string, owner: string | null): string {
 const GROUPING_OPTIONS = [
   { value: "building", label: "Building" },
   { value: "zone", label: "Zone" },
+  { value: "category", label: "Event category" },
+  { value: "format", label: "Format" },
 ];
 
 const MERGE_HELPER =
-  "Events that are the same catalog event in the same building or zone share one channel, like #circuit-lab-bc.";
+  "Events that are the same catalog event in the same category share one channel, like #circuit-lab-bc.";
 const BUILD_POLL_MS = 3000;
 // A running build refreshes last_build_at every 30 s; one this quiet was interrupted.
 // Matches STALE_BUILD_MINUTES in backend/app/core/discord/build.py.
 const BUILD_STALE_MS = 2 * 60_000;
 const GROUPING_HELPER =
-  "Each building or zone gets a category of its events' channels, with a #general for everyone with an event there.";
+  "Each building, zone, event category, or format gets a category of its events' channels, with a #general for everyone with an event there.";
 
 export default function DiscordSettingsPage() {
   return (
@@ -209,7 +211,7 @@ function layoutChangeCopy(change: Partial<DiscordLinkSettings>) {
     return {
       title: "Turn on division merge?",
       description:
-        "Within a few seconds, lobot will merge the divisions of each catalog event in the same building or zone into one channel, like #circuit-lab-bc. Each merged channel will keep the messages of the division added first; the others will move to Archived, where only staff can see them.",
+        "Within a few seconds, lobot will merge the divisions of each catalog event in the same category into one channel, like #circuit-lab-bc. Each merged channel will keep the messages of the division added first; the others will move to Archived, where only staff can see them.",
       confirmLabel: "Merge channels",
     };
   if (change.merge_divisions === false)
@@ -219,10 +221,12 @@ function layoutChangeCopy(change: Partial<DiscordLinkSettings>) {
         "Within a few seconds, lobot will split each merged channel into one channel per division. The division added first will keep the merged channel and its messages; the others will get new channels.",
       confirmLabel: "Split channels",
     };
-  const place = change.category_grouping === "zone" ? "zone" : "building";
+  const place = (
+    GROUPING_OPTIONS.find((o) => o.value === change.category_grouping) ?? GROUPING_OPTIONS[0]
+  ).label.toLowerCase();
   return {
     title: `Group channels by ${place}?`,
-    description: `Within a few seconds, lobot will move every event channel into a category for its ${place}, each with its own #general. Categories left empty will be deleted.`,
+    description: `Within a few seconds, lobot will move every event channel into a category for its ${place}, each with its own #general. Old categories left empty will be deleted.`,
     confirmLabel: "Regroup channels",
   };
 }
@@ -305,11 +309,12 @@ function TrackDiscord({
         />
       </SettingsRow>
       <SettingsRow label="Categories by" helper={GROUPING_HELPER} alignEnd>
-        <ButtonGroup
+        <Dropdown
           options={GROUPING_OPTIONS}
           value={draft.category_grouping}
           onChange={(value) => request({ category_grouping: value as DiscordCategoryGrouping })}
-          size="sm"
+          width={160}
+          variant="secondary"
           locked={locked}
         />
       </SettingsRow>

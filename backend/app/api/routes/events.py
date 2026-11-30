@@ -3,7 +3,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_admin
-from app.core.discord.marks import mark_catalog_rename
+from app.core.discord.marks import mark_catalog_rename, mark_category_grouped
 from app.db.session import get_db
 from app.models.models import Event, EventCategory, EventRelationship, User
 from app.schemas.event import (
@@ -72,10 +72,13 @@ def update_event(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
     renamed = "name" in data and data["name"] != event.name
+    recategorized = "category_id" in data and data["category_id"] != event.category_id
     for field, value in data.items():
         setattr(event, field, value)
     if renamed:
         mark_catalog_rename(db, event.id)
+    if recategorized:
+        mark_category_grouped(db)
 
     db.commit()
     db.refresh(event)
@@ -185,6 +188,7 @@ def create_event_category(
 ):
     category = EventCategory(name=body.name)
     db.add(category)
+    mark_category_grouped(db)
     db.commit()
     db.refresh(category)
     return category
@@ -204,7 +208,10 @@ def update_event_category(
     if not category:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Category not found")
 
-    for field, value in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    if "name" in data and data["name"] != category.name:
+        mark_category_grouped(db)
+    for field, value in data.items():
         setattr(category, field, value)
 
     db.commit()
@@ -226,6 +233,7 @@ def delete_event_category(
 
     db.delete(category)
     try:
+        mark_category_grouped(db)
         db.commit()
     except IntegrityError:
         db.rollback()

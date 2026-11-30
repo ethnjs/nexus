@@ -829,6 +829,43 @@ class TestLayout:
         await self._structure(db, built, scope)
         assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["general"]
 
+    async def test_grouping_by_format(self, db, built, guild, scope, events):
+        events["Anatomy C"].format = "test"
+        events["Circuit Lab B"].format = "build"
+        built.category_grouping = "format"
+        await self._structure(db, built, scope)
+        assert guild.children(guild.channel("Build Events", GUILD_CATEGORY)) == [
+            "general",
+            "circuit-lab-b",
+        ]
+        assert guild.children(guild.channel("Hybrid Events", GUILD_CATEGORY)) == ["general"]
+        assert guild.children(guild.channel("Test Events", GUILD_CATEGORY)) == [
+            "general",
+            "anatomy-c",
+        ]
+        assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["circuit-lab-c"]
+        assert "Rowland Hall" not in guild.category_names()
+
+    async def test_grouping_by_event_category(self, db, built, guild, scope, events):
+        lab = EventCategory(name="Lab")
+        db.add_all([lab, EventCategory(name="Earth & Space Science")])
+        db.flush()
+        catalog = Event(name="Circuit Lab", category_id=lab.id)
+        db.add(catalog)
+        db.flush()
+        events["Circuit Lab B"].event_id = catalog.id
+        events["Circuit Lab C"].event_id = catalog.id
+        built.category_grouping = "category"
+        await self._structure(db, built, scope)
+        assert guild.children(guild.channel("Lab", GUILD_CATEGORY)) == [
+            "general",
+            "circuit-lab-b",
+            "circuit-lab-c",
+        ]
+        earth = guild.channel("Earth & Space Science", GUILD_CATEGORY)
+        assert guild.children(earth) == ["general"]
+        assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["anatomy-c"]
+
     def _general(self, guild):
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
         [general] = [

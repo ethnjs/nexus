@@ -120,6 +120,19 @@ def mark_catalog_rename(db: Session, event_id: int) -> None:
     _upsert(db, sorted((link_id, "structure", None) for link_id in link_ids))
 
 
+def mark_category_grouped(db: Session) -> None:
+    """A structure mark on every server whose categories are the event categories, after a
+    catalog change to which categories exist or hold which events."""
+    link_ids = db.scalars(
+        select(DiscordGuildLink.id).where(
+            DiscordGuildLink.category_grouping == "category",
+            DiscordGuildLink.built_at.isnot(None),
+            DiscordGuildLink.bot_removed_at.is_(None),
+        )
+    )
+    _upsert(db, sorted((link_id, "structure", None) for link_id in link_ids))
+
+
 def _mark_users_on_tracks(
     db: Session, tournament_id: int, tracks_by_user: dict[int, set[int | None]]
 ) -> None:

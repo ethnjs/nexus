@@ -4,8 +4,9 @@ server. The build compares this with the server's live state; nothing here touch
 the database.
 
 Keys are identities. A role's key names the NEXUS object it mirrors ("role:4", "event:12"); a
-channel's key is the set of events it covers ("event:12,13"); a category's is its place
-("building:5", "zone:3", "other"), with ":2" and on for its overflow categories. A place's
+channel's key is the set of events it covers ("event:12,13"); a category's is its place, the
+building, zone, event category, or format that groups its events ("building:5", "zone:3",
+"category:2", "format:build", "other"), with ":2" and on for its overflow categories. A place's
 #general is keyed by its category ("general:building:5"). The fixed categories and channels have
 fixed keys ("information", "general"). Names are display only and can change without the object
 being replaced.
@@ -39,8 +40,12 @@ CATEGORY_CAPACITY = 50
 
 @dataclass(frozen=True)
 class Place:
-    id: int
+    id: int | str
     name: str
+
+
+# The format groups, by TournamentEvent.format.
+FORMAT_PLACES = {f: Place(f, f"{f.title()} Events") for f in ("build", "hybrid", "test")}
 
 
 @dataclass(frozen=True)
@@ -60,6 +65,8 @@ class LayoutEvent:
     catalog_name: str | None
     building: Place | None
     zone: Place | None
+    category: Place | None = None
+    format: Place | None = None
 
 
 @dataclass(frozen=True)
@@ -134,7 +141,7 @@ class Occupancy:
 @dataclass(frozen=True)
 class Layout:
     """Roles top to bottom, categories in server order (the fixed ones first), event channels in
-    order within each category, each building's or zone's #general, and the fixed channels,
+    order within each category, each place's #general, and the fixed channels,
     which every server has."""
 
     roles: tuple[RoleSpec, ...]
@@ -212,8 +219,8 @@ def compute_layout(
     occupancy: Occupancy | None = None,
     places: Iterable[Place] = (),
 ) -> Layout:
-    """`places` are the track's buildings or zones, as the grouping uses; each gets a category
-    and a #general even with no events in it."""
+    """`places` are every place of the grouping (the track's buildings or zones, the event
+    categories, or the formats); each gets a category and a #general even with no events in it."""
     events = list(events)
     bases = _base_categories(events, settings, places)
     categories, channels = _event_specs(events, settings, occupancy or Occupancy(), bases)
@@ -249,7 +256,12 @@ def _role_specs(roles: Iterable[LayoutRole], events: list[LayoutEvent]) -> tuple
 
 
 def _place(event: LayoutEvent, settings: LayoutSettings) -> Place | None:
-    return event.zone if settings.category_grouping == "zone" else event.building
+    return {
+        "building": event.building,
+        "zone": event.zone,
+        "category": event.category,
+        "format": event.format,
+    }[settings.category_grouping]
 
 
 def _base_category_key(place: Place | None, settings: LayoutSettings) -> str:
@@ -289,9 +301,9 @@ def chunk_of(category_key: str | None, base: str) -> int | None:
 
 def _groups(events: list[LayoutEvent], settings: LayoutSettings) -> list[list[LayoutEvent]]:
     """Events that share a channel. With division merge on, events of one catalog event in the
-    same building or zone share one; unplaced events count as one place. Custom events never
+    same place share one; unplaced events count as one place. Custom events never
     merge."""
-    merged: dict[tuple[int, int | None], list[LayoutEvent]] = {}
+    merged: dict[tuple[int, int | str | None], list[LayoutEvent]] = {}
     groups: list[list[LayoutEvent]] = []
     for event in events:
         if settings.merge_divisions and event.catalog_id is not None:
