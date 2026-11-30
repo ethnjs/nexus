@@ -68,6 +68,29 @@ def _read_app_version() -> str:
 _log_handler = logging.StreamHandler()
 _log_handler.setFormatter(DefaultFormatter("%(levelprefix)s [%(name)s] %(message)s"))
 
+# What discord.py's Client.connect logs, with the traceback, before retrying a dropped gateway.
+DISCORD_RECONNECT = "Attempting a reconnect in %.2fs"
+
+
+class QuietReconnects(logging.Filter):
+    """Turns discord.py's gateway reconnect log into one WARNING line: it retries on its own, and
+    the traceback is only ever network internals."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if record.msg == DISCORD_RECONNECT and exc is not None:
+            reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+            record.msg = "Lost the Discord gateway connection (%s); reconnecting in %.2fs"
+            record.args = (reason, *(record.args or ()))
+            record.exc_info = None
+            record.exc_text = None
+            record.levelno = logging.WARNING
+            record.levelname = "WARNING"
+        return True
+
+
+_quiet_reconnects = QuietReconnects()
+
 
 def _configure_logging() -> None:
     """uvicorn configures only its own loggers; this surfaces the app's and discord.py's."""
@@ -77,6 +100,9 @@ def _configure_logging() -> None:
         if _log_handler not in logger.handlers:
             logger.addHandler(_log_handler)
         logger.propagate = False
+    client = logging.getLogger("discord.client")
+    if _quiet_reconnects not in client.filters:
+        client.addFilter(_quiet_reconnects)
 
 
 @asynccontextmanager
