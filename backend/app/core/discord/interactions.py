@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.discord import build as discord_build
 from app.core.discord.build import (
     ALREADY_BUILT,
+    ARCHIVED_TARGET,
     STAFF_GUIDE_URL,
     VERIFY_BUTTON_PREFIX,
     BuildClaim,
@@ -58,7 +59,7 @@ from app.services.discord.interactions import row as action_row
 
 log = logging.getLogger(__name__)
 
-STAFF_COMMANDS = {"sync", "setup", "reset"}
+STAFF_COMMANDS = {"sync", "setup", "reset", "delete-archived"}
 VERIFY_COOLDOWN_SECONDS = 10
 PROGRESS_INTERVAL_SECONDS = 3
 
@@ -222,7 +223,7 @@ def _staff_command(
         return refusal
     if name == "reset" and len(options) > 1:
         return reply("Pick a role or a channel to reset, not both.")
-    if name in ("sync", "reset") and link.built_at is None:
+    if name != "setup" and link.built_at is None:
         return reply("Run /setup first.")
     if name == "setup" and link.built_at is not None:
         return reply(ALREADY_BUILT)
@@ -237,15 +238,17 @@ def _staff_command(
         return reply(message)
 
     target = None
-    if "role" in options:
+    if name == "delete-archived":
+        target = ARCHIVED_TARGET
+    elif "role" in options:
         target = Target("role", int(options["role"]))
     elif "channel" in options:
         target = Target("channel", int(options["channel"]))
-    title = f"/{name}" if target is None else f"/reset {target.kind}"
+    title = f"/reset {target.kind}" if name == "reset" and target else f"/{name}"
     schedule(
         _send_preview,
         link.id,
-        name == "reset",
+        name != "setup",
         target,
         f"d{discord_user_id}",
         title,
@@ -280,12 +283,15 @@ async def _send_preview(
     if plan.empty and not plan.warnings:
         await _edit(token, {"content": NOTHING_TO_CHANGE})
         return
-    guide = (
-        f"{STAFF_GUIDE_URL}#reset-to-defaults" if reset else f"{STAFF_GUIDE_URL}#build-the-server"
-    )
-    content = discord_summary(
-        plan, f"Preview of {title}", settings_url(snapshot.tournament_id), guide
-    )
+    if target == ARCHIVED_TARGET:
+        guide = f"{STAFF_GUIDE_URL}#delete-archived-channels"
+    elif reset:
+        guide = f"{STAFF_GUIDE_URL}#reset-to-defaults"
+    else:
+        guide = f"{STAFF_GUIDE_URL}#build-the-server"
+    # NEXUS has no page for deleting Archived, so that preview can't point to a full list.
+    full_list = None if target == ARCHIVED_TARGET else settings_url(snapshot.tournament_id)
+    content = discord_summary(plan, f"Preview of {title}", full_list, guide)
     buttons = [button("Cancel", "nexus:cancel", SECONDARY_STYLE)]
     if not plan.blocked and not plan.empty:
         custom_id = "nexus:go:" + sign(link_id, reset, target, actor, plan)
@@ -318,7 +324,11 @@ def _confirm(
     if claim is None:
         return update("lobot is already building or syncing this server. Try again in a moment.")
     schedule(_run_and_report, claim, preview, payload["token"])
-    return update("Building… This can take a few minutes.")
+    return update(f"{_doing(preview)}… This can take a few minutes.")
+
+
+def _doing(preview: PreviewToken) -> str:
+    return "Deleting" if preview.target == ARCHIVED_TARGET else "Building"
 
 
 async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) -> None:
@@ -329,7 +339,7 @@ async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) 
         now = time.monotonic()
         if done < total and now - last >= PROGRESS_INTERVAL_SECONDS:
             last = now
-            await _edit(token, {"content": f"Building… {done} of {total} steps done."})
+            await _edit(token, {"content": f"{_doing(preview)}… {done} of {total} steps done."})
 
     error = await discord_build.run_build(
         claim.link_id,
@@ -347,6 +357,8 @@ async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) 
         )
     elif error:
         content = f"The build stopped: {error}\nRun the command again to pick up where it left off."
+    elif preview.target == ARCHIVED_TARGET:
+        content = "Done. lobot makes a new Archived category the next time it archives a channel."
     else:
         content = "Done. Members' roles will update over the next few seconds."
     await _edit(token, {"content": content[:2000]})

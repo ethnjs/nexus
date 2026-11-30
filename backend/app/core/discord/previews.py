@@ -13,6 +13,7 @@ from app.core.config import get_settings
 from app.core.discord.build import Plan, Target
 
 EXPIRY_SECONDS = 600
+TARGET_KINDS = {kind[0]: kind for kind in ("role", "channel", "archived")}
 DISCORD_ITEMS_PER_GROUP = 10
 DISCORD_MESSAGE_LIMIT = 2000
 
@@ -54,9 +55,9 @@ def verify(token: str) -> PreviewToken | None:
         link_id, reset, scope, actor, digest, issued_at = message.split(".")
         target = None
         if scope:
-            target = Target("role" if scope[0] == "r" else "channel", int(scope[1:]))
+            target = Target(TARGET_KINDS[scope[0]], int(scope[1:]))
         parsed = PreviewToken(int(link_id), reset == "1", target, actor, digest, int(issued_at))
-    except ValueError:
+    except (ValueError, KeyError):
         return None
     if time.time() - parsed.issued_at > EXPIRY_SECONDS:
         raise PreviewExpired
@@ -66,10 +67,11 @@ def verify(token: str) -> PreviewToken | None:
 NOTHING_TO_CHANGE = "Nothing to change. This server already matches NEXUS."
 
 
-def discord_summary(plan: Plan, title: str, settings_url: str, guide_url: str) -> str:
+def discord_summary(plan: Plan, title: str, settings_url: str | None, guide_url: str) -> str:
     """The preview as one Discord message, in the settings page's order: what stops or limits the
-    build first, so a long list of changes can't push it past the length limit, then up to 10
-    changes a heading."""
+    build first, so a long list of changes can't push it past the length limit, then the changes:
+    up to 10 a heading when `settings_url`, where NEXUS shows the full list, is given, and
+    otherwise as many as fit."""
     lines = [f"**{title}**"]
     if plan.blockers:
         lines.append("\n**Can't continue**")
@@ -80,14 +82,35 @@ def discord_summary(plan: Plan, title: str, settings_url: str, guide_url: str) -
     groups = plan.groups()
     if not groups and not plan.blockers:
         lines.append(f"\n{NOTHING_TO_CHANGE}")
-    for heading, items in groups:
-        lines.append(f"\n**{heading}**")
-        lines.extend(f"• {item}" for item in items[:DISCORD_ITEMS_PER_GROUP])
-        if len(items) > DISCORD_ITEMS_PER_GROUP:
-            lines.append(f"…and {len(items) - DISCORD_ITEMS_PER_GROUP} more")
     # Angle brackets stop Discord from unfurling the guide into an embed.
-    footer = f"\n\nFull list in NEXUS: {settings_url}\nHow this works: <{guide_url}>"
+    full_list = f"\nFull list in NEXUS: {settings_url}" if settings_url else ""
+    footer = f"\n{full_list}\nHow this works: <{guide_url}>"
+    if settings_url:
+        for heading, items in groups:
+            lines.append(f"\n**{heading}**")
+            lines.extend(f"• {item}" for item in items[:DISCORD_ITEMS_PER_GROUP])
+            if len(items) > DISCORD_ITEMS_PER_GROUP:
+                lines.append(f"…and {len(items) - DISCORD_ITEMS_PER_GROUP} more")
+    else:
+        _add_while_room(lines, groups, DISCORD_MESSAGE_LIMIT - len(footer))
     text = "\n".join(lines)
     if len(text) + len(footer) > DISCORD_MESSAGE_LIMIT:
         text = text[: DISCORD_MESSAGE_LIMIT - len(footer) - 2] + "…"
     return text + footer
+
+
+def _add_while_room(lines: list[str], groups: list[tuple[str, list[str]]], room: int) -> None:
+    """Adds the groups' headings and items while `lines` stays within `room` characters, saving
+    space for "…and N more" for whatever doesn't fit."""
+    hidden = sum(len(items) for _, items in groups)
+    reserve = len(f"\n…and {hidden} more")
+    size = len("\n".join(lines))
+    for heading, items in groups:
+        for n, line in enumerate((f"\n**{heading}**", *(f"• {item}" for item in items))):
+            is_last = n > 0 and hidden == 1
+            if size + 1 + len(line) + (0 if is_last else reserve) > room:
+                lines.append(f"…and {hidden} more")
+                return
+            lines.append(line)
+            size += 1 + len(line)
+            hidden -= n > 0

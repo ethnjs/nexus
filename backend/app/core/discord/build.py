@@ -494,7 +494,9 @@ class Store:
 
     def forget_channel(self, link_id: int, key: str) -> None:
         """Stops managing a channel: it's archived, or its key left the layout."""
-        with self._link(link_id) as (db, _link):
+        with self._link(link_id) as (db, link):
+            if key == ARCHIVED_KEY:
+                link.archived_category_id = None
             for row in db.query(DiscordManagedChannel).filter_by(
                 link_id=link_id, key=key, archived=False
             ):
@@ -723,15 +725,17 @@ class ForgetChannel(Action):
 
 @dataclass
 class DeleteChannel(Action):
-    """Deletes an empty managed category that left the layout."""
+    """Deletes an empty managed category that left the layout, an Archived category, or a
+    channel in one (`key` None, as lobot doesn't manage it)."""
 
-    key: str
+    key: str | None
     channel_id: int
 
     async def run(self, ctx: Context) -> None:
         await ctx.rest.delete_channel(self.channel_id)
-        ctx.channel_ids.pop(self.key, None)
-        await ctx.save(ctx.store.forget_channel, self.key)
+        if self.key is not None:
+            ctx.channel_ids.pop(self.key, None)
+            await ctx.save(ctx.store.forget_channel, self.key)
 
 
 @dataclass
@@ -1736,10 +1740,45 @@ def plan_build(snapshot: Snapshot, live: Live, *, reset: bool) -> Plan:
 
 @dataclass(frozen=True)
 class Target:
-    """A scoped /reset's one object: a role, or a channel or category."""
+    """What a build is limited to: a scoped /reset's one role, or channel or category, or, for
+    /delete-archived, the Archived categories (kind "archived", id 0)."""
 
     kind: str
     id: int
+
+
+ARCHIVED_TARGET = Target("archived", 0)
+NO_ARCHIVED = "There's no Archived category to delete."
+DELETE_ARCHIVED_WARNING = (
+    "This deletes these channels and every message in them for good. It can't be undone."
+)
+
+
+def plan_delete_archived(snapshot: Snapshot, live: Live) -> Plan:
+    """Deletes lobot's Archived categories and every channel in them, whoever put it there."""
+    plan = Plan()
+    if not _require_administrator(live, plan):
+        return plan
+    categories = sorted(
+        (
+            (key, live.channels[channel_id])
+            for key, channel_id in snapshot.channel_ids.items()
+            if is_archive_key(key) and channel_id in live.channels
+        ),
+        key=lambda pair: chunk_of(pair[0], ARCHIVED_KEY) or 0,
+    )
+    if not categories:
+        plan.blockers.append(NO_ARCHIVED)
+        return plan
+    for key, category in categories:
+        children = sorted(
+            (c for c in live.channels.values() if c.parent_id == category.id),
+            key=lambda c: (c.position, c.id),
+        )
+        plan.actions.extend(DeleteChannel(DELETE, f"#{c.name}", None, c.id) for c in children)
+        plan.actions.append(DeleteChannel(DELETE, f"Category: {category.name}", key, category.id))
+    plan.warnings.append(DELETE_ARCHIVED_WARNING)
+    return plan
 
 
 NOT_MANAGED = "lobot doesn't manage this."
@@ -2115,7 +2154,9 @@ async def prepare(
 
     snapshot = await asyncio.to_thread(load)
     live = await fetch_live(discord_rest.get_rest(), snapshot)
-    if target is not None:
+    if target == ARCHIVED_TARGET:
+        plan = plan_delete_archived(snapshot, live)
+    elif target is not None:
         plan = plan_scoped_reset(snapshot, live, target)
     else:
         plan = plan_build(snapshot, live, reset=reset)

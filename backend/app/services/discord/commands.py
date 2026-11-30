@@ -60,6 +60,12 @@ COMMANDS: list[dict[str, Any]] = [
             },
         ],
     },
+    {
+        "name": "delete-archived",
+        "description": "Preview, then permanently delete the Archived categories and every channel in them",
+        **_IN_SERVERS,
+        **_STAFF_ONLY,
+    },
 ]
 
 

@@ -141,8 +141,9 @@ Type `/` in any channel of a linked server to see lobot's commands. Every reply 
 | `/reset` | Manage Discord | Previews putting the whole server back to NEXUS's defaults, then does it when you click **Confirm**. |
 | `/reset role:` | Manage Discord | The same, for just one of lobot's roles. |
 | `/reset channel:` | Manage Discord | The same, for just one of lobot's channels or categories. |
+| `/delete-archived` | Manage Discord | Previews deleting the **Archived** categories and every channel in them, then does it when you click **Confirm**. See [Delete archived channels](#delete-archived-channels). |
 
-To run `/sync`, `/setup`, or `/reset`, your Discord account must be linked to a NEXUS account with Manage Discord in the tournament. By default, Discord shows these three only to members with Manage Channels, to keep them out of everyone else's way. To change who sees them, go to **Server Settings → Integrations → lobot**. Whoever can see them, NEXUS still checks Manage Discord.
+To run `/sync`, `/setup`, `/reset`, or `/delete-archived`, your Discord account must be linked to a NEXUS account with Manage Discord in the tournament. By default, Discord shows these four only to members with Manage Channels, to keep them out of everyone else's way. To change who sees them, go to **Server Settings → Integrations → lobot**. Whoever can see them, NEXUS still checks Manage Discord.
 
 Only the person who ran a command can click its **Confirm**, and only within 10 minutes. The preview in Discord shows up to 10 items under each heading. For the full list, open **Settings → Discord** in NEXUS, which the preview links to, and click **Build server** or **Reset to defaults**; you can cancel there.
 
@@ -159,6 +160,13 @@ To reset the whole server, click **Reset to defaults** on **Settings → Discord
 A reset never changes topics, slowmode, colors, icons, or hoist, and never touches your own roles and channels.
 
 To reset just one role or channel, run `/reset role:` or `/reset channel:` and pick it. This restores only that object. It doesn't create, archive, or reorder anything else, and lobot refuses roles and channels it doesn't manage.
+
+## Delete archived channels
+
+Trying out different layouts while setting up a server can leave **Archived** full of channels nobody needs. Run `/delete-archived` to clear it out. lobot replies with a preview listing every channel it will delete, then deletes them when you click **Confirm**:
+
+- Every channel in **Archived**, **Archived (2)**, and on, including any you moved there yourself, with all their messages. This can't be undone.
+- The **Archived** categories themselves. lobot makes a new **Archived** the next time it archives a channel.
 
 ## Which Discord edits stick
 

@@ -93,8 +93,8 @@ async def test_dev_guild_gets_guild_commands_without_global_only_fields():
 
 def test_staff_commands_are_hidden_from_members_without_manage_channels():
     by_name = {c["name"]: c for c in COMMANDS}
-    assert by_name.keys() == {"link", "whoami", "sync", "setup", "reset"}
-    for name in ("sync", "setup", "reset"):
+    assert by_name.keys() == {"link", "whoami", "sync", "setup", "reset", "delete-archived"}
+    for name in ("sync", "setup", "reset", "delete-archived"):
         assert by_name[name]["default_member_permissions"] == str(1 << 4)
     for name in ("link", "whoami"):
         assert "default_member_permissions" not in by_name[name]

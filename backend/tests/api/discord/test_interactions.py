@@ -7,7 +7,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.core.discord.build import ALREADY_BUILT, MOVE_ABOVE_LOBOT
+from app.core.discord.build import (
+    ALREADY_BUILT,
+    DELETE_ARCHIVED_WARNING,
+    MOVE_ABOVE_LOBOT,
+    NO_ARCHIVED,
+)
 from app.core.discord.previews import NOTHING_TO_CHANGE
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
@@ -24,6 +29,7 @@ from app.models.models import (
     utcnow,
 )
 from app.services.discord.interactions import EPHEMERAL
+from app.services.discord.rest import GUILD_CATEGORY
 from tests.conftest import DISCORD_TEST_KEY, grant_role, primary_track_id
 
 GUILD_ID = "1560569782195978320"
@@ -289,13 +295,13 @@ class TestWhoami:
 
 
 class TestStaffCommands:
-    @pytest.mark.parametrize("name", ["sync", "setup", "reset"])
+    @pytest.mark.parametrize("name", ["sync", "setup", "reset", "delete-archived"])
     def test_unlinked_user_is_told_to_link(self, client, discord_on, link, name):
         res = _post(client, _command(name, user_id="9999"))
         assert _content(res) == "Link your NEXUS account first."
         assert _link_url(res) == CONNECT_URL
 
-    @pytest.mark.parametrize("name", ["sync", "setup", "reset"])
+    @pytest.mark.parametrize("name", ["sync", "setup", "reset", "delete-archived"])
     def test_refused_without_manage_discord(
         self, client, db, discord_on, link, td_tournament, name
     ):
@@ -325,7 +331,7 @@ class TestStaffCommands:
         assert content.endswith("isn't active.")
         assert db.query(DiscordSyncMark).count() == 0
 
-    @pytest.mark.parametrize("name", ["sync", "reset"])
+    @pytest.mark.parametrize("name", ["sync", "reset", "delete-archived"])
     def test_unbuilt_server_needs_setup_first(self, client, db, discord_on, link, td_user, name):
         _link_discord(db, td_user, TD_DISCORD)
         assert _content(_post(client, _command(name))) == "Run /setup first."
@@ -512,6 +518,56 @@ class TestSetupAndReset:
                 "allowed_mentions": {"parse": []},
             },
         }
+
+    def _archived(self, db, link, guild) -> None:
+        archived = guild.add_channel("Archived", GUILD_CATEGORY)
+        guild.add_channel("old-event", parent_id=archived)
+        guild.add_channel("notes", parent_id=archived)
+        link.archived_category_id = archived
+        db.commit()
+
+    def test_delete_archived_previews_every_channel_in_red(
+        self, client, db, discord_on, link, td_user, guild, mock_discord_rest
+    ):
+        self._built(client, db, td_user, mock_discord_rest)
+        self._archived(db, link, guild)
+        _post(client, _command("delete-archived"))
+        preview = _last_reply(mock_discord_rest, "command-token")
+        content = preview["content"]
+        assert content.startswith("**Preview of /delete-archived**")
+        assert DELETE_ARCHIVED_WARNING in content
+        for item in ("#old-event", "#notes", "Category: Archived"):
+            assert f"• {item}" in content
+        assert content.index("#notes") < content.index("Category: Archived")
+        assert "Full list in NEXUS" not in content
+        assert content.endswith("/discord#delete-archived-channels>")
+        assert _buttons(preview)[0]["style"] == 4
+
+    def test_delete_archived_deletes_them_and_forgets_archived(
+        self, client, db, discord_on, link, td_user, guild, mock_discord_rest
+    ):
+        self._built(client, db, td_user, mock_discord_rest)
+        self._archived(db, link, guild)
+        _post(client, _command("delete-archived"))
+        preview = _last_reply(mock_discord_rest, "command-token")
+        res = _post(client, _click(_buttons(preview)[0]["custom_id"]))
+        assert res.json()["data"]["content"].startswith("Deleting")
+        names = {c["name"] for c in guild.channels.values()}
+        assert not names & {"Archived", "old-event", "notes"}
+        db.refresh(link)
+        assert link.archived_category_id is None
+        assert _last_reply(mock_discord_rest, "click-token")["content"].startswith(
+            "Done. lobot makes a new Archived category"
+        )
+
+    def test_delete_archived_without_archived_has_no_confirm(
+        self, client, db, discord_on, link, td_user, guild, mock_discord_rest
+    ):
+        self._built(client, db, td_user, mock_discord_rest)
+        _post(client, _command("delete-archived"))
+        preview = _last_reply(mock_discord_rest, "command-token")
+        assert NO_ARCHIVED in preview["content"]
+        assert [b["custom_id"] for b in _buttons(preview)] == ["nexus:cancel"]
 
     def test_reset_confirm_is_red(
         self, client, db, discord_on, link, td_user, guild, mock_discord_rest
