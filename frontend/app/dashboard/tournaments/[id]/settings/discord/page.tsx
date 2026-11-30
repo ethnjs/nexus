@@ -204,6 +204,29 @@ function DiscordSettingsContent() {
   );
 }
 
+function layoutChangeCopy(change: Partial<DiscordLinkSettings>) {
+  if (change.merge_divisions === true)
+    return {
+      title: "Turn on division merge?",
+      description:
+        "Within a few seconds, lobot will merge the divisions of each catalog event in the same building or zone into one channel, like #circuit-lab-bc. Each merged channel will keep the messages of the division added first; the others will move to Archived, where only staff can see them.",
+      confirmLabel: "Merge channels",
+    };
+  if (change.merge_divisions === false)
+    return {
+      title: "Turn off division merge?",
+      description:
+        "Within a few seconds, lobot will split each merged channel into one channel per division. The division added first will keep the merged channel and its messages; the others will get new channels.",
+      confirmLabel: "Split channels",
+    };
+  const place = change.category_grouping === "zone" ? "zone" : "building";
+  return {
+    title: `Group channels by ${place}?`,
+    description: `Within a few seconds, lobot will move every event channel into a category for its ${place}, each with its own #general. Categories left empty will be deleted.`,
+    confirmLabel: "Regroup channels",
+  };
+}
+
 function TrackDiscord({
   tournamentId,
   track,
@@ -265,12 +288,19 @@ function TrackDiscord({
     }
   }
 
+  // On a built server either setting regroups every channel within seconds, so it's confirmed.
+  const [confirming, setConfirming] = useState<Partial<DiscordLinkSettings> | null>(null);
+  function request(change: Partial<DiscordLinkSettings>) {
+    if (link?.built_at) setConfirming(change);
+    else save(change);
+  }
+
   const settingsRows = (
     <>
       <SettingsRow label="Division merge" helper={MERGE_HELPER} alignEnd>
         <Switch
           checked={draft.merge_divisions}
-          onChange={(merge_divisions) => save({ merge_divisions })}
+          onChange={(merge_divisions) => request({ merge_divisions })}
           locked={locked}
         />
       </SettingsRow>
@@ -278,7 +308,7 @@ function TrackDiscord({
         <ButtonGroup
           options={GROUPING_OPTIONS}
           value={draft.category_grouping}
-          onChange={(value) => save({ category_grouping: value as DiscordCategoryGrouping })}
+          onChange={(value) => request({ category_grouping: value as DiscordCategoryGrouping })}
           size="sm"
           locked={locked}
         />
@@ -415,10 +445,21 @@ function TrackDiscord({
           onStarted={onChange}
         />
       )}
+      {confirming && (
+        <ConfirmModal
+          {...layoutChangeCopy(confirming)}
+          variant="primary"
+          onConfirm={async () => {
+            onChange(await discordApi.update(tournamentId, track.id, confirming));
+            setDraft((current) => ({ ...current, ...confirming }));
+          }}
+          onClose={() => setConfirming(null)}
+        />
+      )}
       {unlinking && (
         <ConfirmModal
           title="Unlink this Discord server?"
-          description={`lobot leaves ${link.guild_name ?? "the server"}. Roles and channels stay as they are, and syncing stops. You can add it back later.`}
+          description={`lobot will leave ${link.guild_name ?? "the server"} and stop syncing it until you add lobot back. The server's roles and channels will stay as they are.`}
           confirmLabel="Unlink"
           onConfirm={() => discordApi.unlink(tournamentId, track.id)}
           onClose={() => setUnlinking(false)}
