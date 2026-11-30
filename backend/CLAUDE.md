@@ -31,7 +31,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 - Prefer fewer, query-shaped routes over one route per screen. Before adding a route, check whether a query parameter on an existing one covers it. When callers want different amounts of the same data, add a `fields` query: omitting it returns everything, and an unrequested group is absent from the JSON, while `null` always means "no value".
 - Gate access on the route with permission dependencies. Don't build a full response and redact it afterwards.
 - Look up tournament-scoped rows with `get_scoped_or_404(db, Model, id, tournament_id, "Label")`. It returns 404 for both missing and cross-tournament rows, so ids can't be probed.
-- Every tournament write route calls `get_tournament()` then `require_not_archived()`. Archived tournaments stay readable, so neither dependency enforces it. Form write routes call `require_form_not_archived()`.
+- Every tournament write route calls `get_tournament()` then `require_not_archived()`, except unlinking a Discord server, so lobot can still leave a finished tournament's server. Archived tournaments stay readable, so neither dependency enforces it. Form write routes call `require_form_not_archived()`.
 - Core helpers raise `HTTPException` directly (`require_*`, `get_*_or_404`). The exception is form validation, which raises `FormFieldValidationError` (a `ValueError`) for routes to turn into a 422.
 - Writes to an audited tournament action call `log_action()` before `db.commit()`; see `.claude/rules/audit-log.md`.
 
