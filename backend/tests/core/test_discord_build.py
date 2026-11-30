@@ -274,7 +274,7 @@ class TestPlaceGenerals:
         assert guild.category_names()[-1] == "Archived"
 
     async def test_adding_lobot_back_adopts_each_general_in_its_category(
-        self, db, link, guild, scope
+        self, db, link, guild, scope, mock_discord_rest
     ):
         await _build(db, link, scope)
         before = {c["id"] for c in guild.channels.values() if c["name"] == "general"}
@@ -286,10 +286,14 @@ class TestPlaceGenerals:
         db.add(relinked)
         db.commit()
 
+        mock_discord_rest.writes.clear()
         await _build(db, relinked, scope)
         after = {c["id"] for c in guild.channels.values() if c["name"] == "general"}
         assert after == before
         assert len(after) == 2
+        # Its old roles and channels are already set up, so adopting them changes nothing.
+        edits = ("edit_channel", "edit_role", "edit_message")
+        assert [w for w in mock_discord_rest.writes if w[0] in edits] == []
 
 
 class TestAdoption:
@@ -321,6 +325,8 @@ class TestAdoption:
         await _build(db, link, scope)
         verify_id = int(guild.channel("verify")["id"])
         [old] = mock_discord_rest.posted[verify_id]
+        # Written by an older version of lobot, so it's brought up to date.
+        mock_discord_rest.posted[verify_id][old]["content"] = "Click Verify."
         db.delete(link)
         db.commit()
         relinked = DiscordGuildLink(
@@ -332,7 +338,9 @@ class TestAdoption:
         await _build(db, relinked, scope)
         assert list(mock_discord_rest.posted[verify_id]) == [old]
         assert relinked.verify_message_id == old
-        [row] = mock_discord_rest.posted[verify_id][old]["components"]
+        message = mock_discord_rest.posted[verify_id][old]
+        assert message["content"].startswith("**Welcome!**")
+        [row] = message["components"]
         verified = int(guild.role("Verified")["id"])
         assert row["components"][0]["custom_id"] == f"nexus:verify:{verified}"
 

@@ -817,9 +817,21 @@ class PostVerifyMessage(Action):
         )
         if earlier is None:
             message = await ctx.rest.send_message(channel_id, payload)
-        else:
+        elif _shown(earlier) != _shown(payload):
             message = await ctx.rest.edit_message(channel_id, int(earlier["id"]), payload)
+        else:
+            message = earlier
         await ctx.save(ctx.store.save_verify_message, int(message["id"]))
+
+
+def _shown(message: dict[str, Any]) -> tuple[Any, ...]:
+    """What a message shows: its text and buttons, without the fields Discord adds."""
+    buttons = tuple(
+        (b.get("label"), b.get("custom_id"), b.get("url"))
+        for row in message.get("components", [])
+        for b in row.get("components", [])
+    )
+    return message.get("content"), buttons
 
 
 def _is_verify_message(message: dict[str, Any], bot_id: int) -> bool:
@@ -1215,7 +1227,9 @@ class _Planner:
             [role] = named
             self.claimed.add(role.id)
             self.roles[spec.key] = role.id
-            fields = {} if self.sync else {"permissions": spec.permissions}
+            # Only what differs: after lobot is added back, its old roles are already right.
+            same = role.permissions == spec.permissions
+            fields = {} if same else {"permissions": spec.permissions}
             self.add(SetUpRole(ADOPT, f"Role: {spec.name}", spec.key, role.id, fields, spec.tier))
             return
         self.roles[spec.key] = None
@@ -1280,13 +1294,35 @@ class _Planner:
             self.creates += 1
             self.add(CreateChannel(CREATE, label, key, name, type, parent, overwrites, position))
             return
-        self.claimed.add(adopted.id)
-        self.channels[key] = adopted.id
+        self._adopt(key, adopted, parent, overwrites, label)
+
+    def _adopt(
+        self, key: str, channel: LiveChannel, parent: str, overwrites: OverwriteSpec, label: str
+    ) -> None:
+        """Takes over an unmanaged channel or category. Outside the sync it's set up as a create
+        would set it up, sending only what differs: after lobot is added back, its old channels
+        are already right."""
+        self.claimed.add(channel.id)
+        self.channels[key] = channel.id
         if self.sync:
-            self.add(SetUpChannel(None, label, key, adopted.id))
-        else:
-            self.overwritten.add(adopted.id)
-            self.add(SetUpChannel(ADOPT, label, key, adopted.id, None, parent, overwrites))
+            self.add(SetUpChannel(None, label, key, channel.id))
+            return
+        parent_id = None if parent == TOP else self.channels.get(parent)
+        moved = (parent != TOP and parent_id is None) or channel.parent_id != parent_id
+        differs = overwrites_differ(channel, overwrites, self.roles, self.live.guild_id)
+        if differs:
+            self.overwritten.add(channel.id)
+        self.add(
+            SetUpChannel(
+                ADOPT,
+                label,
+                key,
+                channel.id,
+                None,
+                parent if moved else None,
+                overwrites if differs else None,
+            )
+        )
 
     def _adoptable(
         self, name: str, type: int, parent: str, overwrites: OverwriteSpec, *, in_place: bool
@@ -1433,13 +1469,8 @@ class _Planner:
             adopted = self._adoptable(name, GUILD_CATEGORY, TOP, overwrites, in_place=False)
             if adopted is None:
                 return
-            self.claimed.add(adopted.id)
             self.adopted_archives[key] = adopted.id
-            label = f"Category: {name}"
-            if self.sync:
-                self.add(SetUpChannel(None, label, key, adopted.id, None, TOP))
-            else:
-                self.add(SetUpChannel(ADOPT, label, key, adopted.id, None, TOP, overwrites))
+            self._adopt(key, adopted, TOP, overwrites, f"Category: {name}")
 
     def plan_archive(self) -> None:
         """Archives event channels whose events are gone, deletes managed categories left empty,
