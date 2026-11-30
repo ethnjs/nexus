@@ -236,6 +236,13 @@ class DiscordRest:
         route = Route("POST", "/guilds/{guild_id}/channels", guild_id=guild_id)
         return await self._request(route, json=fields)
 
+    async def delete_channel(self, channel_id: int) -> None:
+        route = Route("DELETE", "/channels/{channel_id}", channel_id=channel_id)
+        try:
+            await self._request(route)
+        except discord.NotFound:
+            return
+
     async def edit_channel(self, channel_id: int, **fields: Any) -> dict[str, Any]:
         """`fields`: any of name, parent_id and permission_overwrites, which replaces them all."""
         route = Route("PATCH", "/channels/{channel_id}", channel_id=channel_id)

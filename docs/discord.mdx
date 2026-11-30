@@ -80,11 +80,11 @@ New roles get no color. You can set colors, icons, and hoist yourself; lobot nev
 - **Information and Volunteers:** two categories every server gets, above the event categories. **Information** holds `#announcements` and `#useful-links`, where only staff roles and members with Administrator can post; everyone else can read and react. **Volunteers** holds `#general` and `#random`, open to every verified member. If the server already has one `#general`, like the one Discord creates in a new server, lobot moves it into Volunteers instead of making a second.
 - **Event channels:** one text channel per event on the track, named after the event and its division, like `#circuit-lab-c`. Each one's permission overwrites deny `@everyone` and allow that event's role and every staff role, so it's visible to the event's volunteers, staff, and anyone with Administrator.
 - **Division merge:** with this on, events that are the same catalog event and are in the same building or zone share one channel, named with every division that runs there, like `#circuit-lab-bc`. Events with no building or zone count as one place. Custom events never merge.
-- **Categories by building or zone:** channels are grouped into categories named after each event's building or zone. Events without one go in **Other Events**, or in **Events** if no event on the track has one. Discord allows 50 channels in a category, counting any you've added yourself. When one is full, lobot puts new channels in a second category, like **Science Building (2)**. Channels already in one of a building's categories stay where they are, so the second category isn't always the end of the alphabet.
+- **Categories by building or zone:** channels are grouped into categories named after each event's building or zone. Events without one go in **Other Events**, or in **Events** if no event on the track has one. Discord allows 50 channels in a category, counting any you've added yourself. When one is full, lobot puts new channels in a second category, like **Science Building (2)**. Channels already in one of a building's categories stay where they are, so the second category isn't always the end of the alphabet. When a building or zone no longer has a category, lobot deletes its old one once it's empty; if you've put a channel of your own in it, lobot leaves it and stops managing it.
 
 lobot's categories go below the server's own, so Discord's default **Text Channels** and **Voice Channels** stay at the top, where you can delete them if you don't need them.
 
-Changing **Division merge** or **Categories by** after the first build, or moving events to a different building or zone, takes effect only the next time you [reset the server](#reset-to-defaults). lobot never regroups channels on its own.
+Changing **Division merge** or **Categories by**, editing buildings or zones, or moving events between them reaches the server within a few seconds: lobot renames, moves, merges, and archives channels to match. When divisions merge, one of their channels becomes the merged channel and keeps its messages; the others move to **Archived**.
 
 ### Nicknames
 
@@ -105,7 +105,7 @@ If a role or channel already has the exact name lobot would use, and only one do
 
 Once a server is built, lobot keeps it in step with NEXUS by itself. Changes reach Discord within seconds, and every 15 minutes lobot checks every member of every server, which catches anything missed and puts back hand edits to members' roles and nicknames.
 
-The rule of thumb: **changes about people sync on their own; changes about how the server is set up wait for a reset.**
+The rule of thumb: **people, names, and where channels go sync on their own; only permissions wait for a reset.**
 
 | In NEXUS, you… | In Discord |
 |---|---|
@@ -114,12 +114,12 @@ The rule of thumb: **changes about people sync on their own; changes about how t
 | Remove someone from the tournament, or they unlink Discord | They lose lobot's roles and see only `#verify`. They aren't kicked. |
 | Transfer the tournament's ownership | **Tournament Owner** moves to the new owner. |
 | Add a role, or add an event to the track | lobot creates the role, and the event's channel. |
-| Rename a role or an event | lobot renames the role. An event's channel keeps its old name until a reset. |
+| Rename a role or an event | lobot renames the role, and the event's channel. |
 | Delete a role, or delete an event or remove it from the track | lobot deletes the role. A channel whose events are all gone moves to an **Archived** category (or **Archived (2)** and on, once one holds 50), keeping its messages, and lobot stops managing it. |
 | Change a role's permissions | Nothing until a reset. The role keeps the permissions and channel access it was built with. |
-| Turn on division merge, change categories, or move events between buildings or zones | Nothing until a reset. |
+| Turn on division merge, change categories, edit buildings or zones, or move events between them | lobot moves, renames, merges, and archives channels and categories to match. |
 
-lobot also recreates anything of its own that's deleted in Discord: a role, a channel, a category, or `#verify` and its message. If you've already made an exact replacement (same name, same permissions, and for a channel the same category and permissions), lobot takes that over instead of making a second one.
+lobot also recreates anything of its own that's deleted in Discord: a role, a channel, a category, or `#verify` and its message. It puts its channels back if someone renames, moves, or reorders them. If you've already made an exact replacement (same name, same permissions, and for a channel the same category and permissions), lobot takes that over instead of making a second one.
 
 ## Commands
 
@@ -141,14 +141,13 @@ Only the person who ran a command can click its **Confirm**, and only within 10 
 
 ## Reset to defaults
 
-Over time, people edit the server by hand: they move roles, rename channels, and change permissions. A reset puts lobot's roles and channels back the way NEXUS sets them up, and applies any setup changes waiting for one, like division merge or new buildings. It always shows a preview first.
+Over time, people edit the server by hand: they move roles and change permissions. A reset puts the permissions of lobot's roles and channels back the way NEXUS sets them up. It always shows a preview first.
 
 To reset the whole server, click **Reset to defaults** on **Settings → Discord**, or run `/reset` in the server. A reset:
 
 - Restores the permissions and order of lobot's roles, and the staff or admin permissions that match each role's current NEXUS permissions.
-- Restores the names, categories, and order of lobot's channels, and their `@everyone` and lobot-role overwrites. Overwrites you added for your own roles or for individual members stay.
+- Restores the `@everyone` and lobot-role overwrites of lobot's channels. Overwrites you added for your own roles or for individual members stay.
 - Restores the `#verify` gate, and takes Change Nickname away from `@everyone` again.
-- Applies the current division merge and category settings, buildings, and zones, moving channels into their new categories and archiving channels that no longer fit.
 
 A reset never changes topics, slowmode, colors, icons, or hoist, and never touches your own roles and channels.
 
@@ -170,7 +169,8 @@ When a Discord admin edits lobot's roles or channels by hand, whether the edit l
 | Deletes one of lobot's roles, channels, or categories, or `#verify` or its message | Recreates it | Recreates it | Recreates it |
 | Changes the permissions or position of one of lobot's roles | Kept | Kept | Restored |
 | Changes the color, icon, hoist, or mentionable setting of one of lobot's roles | Kept | Kept | Kept |
-| Renames or moves one of lobot's channels, or edits its `@everyone` or lobot-role overwrites | Kept | Kept | Restored |
+| Renames, moves, or reorders one of lobot's channels or categories | Puts it back | Puts it back | Puts it back |
+| Edits the `@everyone` or lobot-role overwrites of one of lobot's channels | Kept | Kept | Restored |
 | Denies a staff role View Channels on a channel | Kept | Kept | Restored to allowed on lobot's channels; kept on yours |
 | Deletes a staff role's overwrite from a channel entirely, or Verified's from `#verify` | Added back | Added back | Restored |
 | Gives `@everyone` View Channels or Change Nickname in the server's role permissions | Kept | Kept | Removed again |

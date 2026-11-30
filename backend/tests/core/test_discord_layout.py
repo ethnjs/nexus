@@ -273,14 +273,6 @@ class TestCategories:
             ("building:2:2", "botany-c", "event:2"),
         ]
 
-    def test_without_moving_channels_elsewhere_stay_and_take_no_room(self):
-        events = [_event(1, "Anatomy", building=ROWLAND), _event(2, "Botany", building=ROWLAND)]
-        occupancy = Occupancy(
-            current={"event:1": None}, taken={"building:1": CATEGORY_CAPACITY - 1}, moving=False
-        )
-        layout = compute_layout([], events, BY_BUILDING, occupancy)
-        assert [c.key for c in _event_categories(layout)] == ["building:1"]
-
     def test_empty_track_has_only_the_fixed_categories(self):
         layout = compute_layout([], [], BY_BUILDING)
         assert [(c.key, c.name) for c in layout.categories] == [

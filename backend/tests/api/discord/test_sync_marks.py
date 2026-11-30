@@ -254,7 +254,7 @@ class TestAssignments:
 
         _clear(db)
         assert td.delete(f"/tournaments/{td_tournament.id}/zones/{zone.id}/").status_code == 204
-        assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
+        assert _marks(db, links) == {("day1", "member", VOL_DISCORD), ("day1", "structure", None)}
 
     def test_demoting_a_track_marks_its_zone_staff(
         self, db, td, td_tournament, links, volunteer, day1, day2
@@ -280,7 +280,7 @@ class TestAssignments:
             f"/tournaments/{td_tournament.id}/tracks/{day1}/", json={"is_primary": False, **cleared}
         )
         assert res.status_code == 200, res.text
-        assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
+        assert _marks(db, links) == {("day1", "member", VOL_DISCORD), ("day1", "structure", None)}
 
     def test_reassigning_and_demoting_a_track_marks_in_one_sorted_write(
         self, db, td, td_tournament, links, volunteer, event, day1, day2, monkeypatch
@@ -324,7 +324,10 @@ class TestAssignments:
         )
         assert res.status_code == 200, res.text
         day1_link = links["day1"].id
-        assert writes == [[(day1_link, "member", 7999), (day1_link, "member", VOL_DISCORD)]]
+        assert writes == [
+            [(day1_link, "member", 7999), (day1_link, "member", VOL_DISCORD)],
+            [(day1_link, "structure", None)],
+        ]
 
     def test_deleting_a_shift_unpins_its_staff_without_marks(
         self, db, td, td_tournament, links, volunteer, event, day1
@@ -700,6 +703,66 @@ class TestAccounts:
                 (day2_id, "member", VOL_DISCORD),
             ]
         ]
+
+
+class TestVenue:
+    """Buildings, rooms, zones, placements, and layout settings decide categories, so they mark
+    the servers whose layout they change."""
+
+    def test_buildings_and_rooms_mark_every_server(self, db, td, td_tournament, links, day1):
+        url = f"/tournaments/{td_tournament.id}/buildings/"
+        res = td.post(url, json={"name": "Rowland Hall", "track_ids": [day1]})
+        assert res.status_code == 201
+        every = {("day1", "structure", None), ("day2", "structure", None)}
+        assert _marks(db, links) == every
+        building = f"{url}{res.json()['id']}/"
+
+        _clear(db)
+        assert td.patch(building, json={"name": "Steinhaus"}).status_code == 200
+        assert _marks(db, links) == every
+
+        [room] = td.post(f"{building}rooms/", json={"names": ["101"]}).json()
+        _clear(db)
+        assert td.patch(f"{building}rooms/{room['id']}/", json={"floor": "2"}).status_code == 200
+        assert _marks(db, links) == every
+
+        _clear(db)
+        assert td.delete(building).status_code == 200
+        assert _marks(db, links) == every
+
+    def test_moving_an_event_marks_every_server(self, db, td, td_tournament, links, event, day1):
+        _clear(db)
+        res = td.patch(
+            f"/tournaments/{td_tournament.id}/events/{event.id}/",
+            json={"track_details": [{"track_id": day1, "floor": "3"}]},
+        )
+        assert res.status_code == 200, res.text
+        assert _marks(db, links) == {("day1", "structure", None), ("day2", "structure", None)}
+
+    def test_zones_mark_their_tracks_server(self, db, td, td_tournament, links, day1):
+        url = f"/tournaments/{td_tournament.id}/zones/"
+        res = td.post(url, json={"track_id": day1, "name": "North"})
+        assert res.status_code == 201, res.text
+        assert _marks(db, links) == {("day1", "structure", None)}
+
+        _clear(db)
+        assert td.patch(f"{url}{res.json()['id']}/", json={"name": "South"}).status_code == 200
+        assert _marks(db, links) == {("day1", "structure", None)}
+
+        _clear(db)
+        assert td.delete(f"{url}{res.json()['id']}/").status_code == 204
+        assert _marks(db, links) == {("day1", "structure", None)}
+
+    def test_layout_settings_mark_their_server(
+        self, db, td, discord_on, td_tournament, links, day1
+    ):
+        _clear(db)
+        res = td.patch(
+            f"/tournaments/{td_tournament.id}/tracks/{day1}/discord/",
+            json={"category_grouping": "zone"},
+        )
+        assert res.status_code == 200, res.text
+        assert _marks(db, links) == {("day1", "structure", None)}
 
 
 class TestConflictsStillReport409:

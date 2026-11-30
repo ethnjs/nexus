@@ -237,6 +237,8 @@ def update_track(
         scopes += [row_scope(row) for row in zoned]
         clear_track_venue(db, track.id)
     mark_memberships(db, tournament_id, scopes)
+    if demoting:
+        mark_servers(db, tournament_id, "structure", track_id=track.id)
     for field, value in updates.items():
         setattr(track, field, value)
     _validate_state(track)

@@ -21,7 +21,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from itertools import count
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -100,7 +100,8 @@ ADOPT = "Adopt"
 UNDO = "Undo hand edits"
 STAFF = "Staff access"
 ARCHIVE = "Archive"
-GROUP_ORDER = (CREATE, ADOPT, UNDO, STAFF, ARCHIVE)
+DELETE = "Delete"
+GROUP_ORDER = (CREATE, ADOPT, UNDO, STAFF, ARCHIVE, DELETE)
 GATE_NOTICE = (
     "Unverified members will no longer see any channel except #verify, and members' nicknames "
     "will be set to their NEXUS names."
@@ -318,10 +319,10 @@ async def fetch_live(rest: DiscordRest, snapshot: Snapshot) -> Live:
     )
 
 
-def fit_to_server(snapshot: Snapshot, live: Live, *, moving: bool) -> Snapshot:
+def fit_to_server(snapshot: Snapshot, live: Live) -> Snapshot:
     """The snapshot with its event channels placed in categories that have room. Discord refuses
     a category's 51st channel, and an adopted category, or one channels were added to since
-    the last build, may already hold some. `moving` is for a reset, which moves channels."""
+    the last build, may already hold some."""
     managed_ids = set(snapshot.channel_ids.values())
     category_of = {
         channel_id: key
@@ -352,8 +353,37 @@ def fit_to_server(snapshot: Snapshot, live: Live, *, moving: bool) -> Snapshot:
             current[key] = category
         elif category is not None:
             taken[category] += 1
-    layout = snapshot.relayout(Occupancy(current, taken, moving))
+    layout = snapshot.relayout(Occupancy(current, taken))
     return dataclasses.replace(snapshot, layout=layout)
+
+
+def _covered(key: str) -> set[int]:
+    return {int(e) for e in key.removeprefix("event:").split(",")}
+
+
+def match_event_channels(snapshot: Snapshot) -> tuple[Snapshot, list[tuple[str, str]]]:
+    """The snapshot with each layout event channel holding the managed channel that covers the
+    same events or, failing that, the one sharing most of them, and the (old, new) keys that
+    moved. So a channel keeps its history when a division joins or leaves its merged group."""
+    managed = {k: _covered(k) for k in snapshot.channel_ids if k.startswith("event:")}
+    taken = {spec.key for spec in snapshot.layout.channels if spec.key in managed}
+    rekeys = []
+    for spec in snapshot.layout.channels:
+        if spec.key in managed:
+            continue
+        wanted = set(spec.event_ids)
+        candidates = [k for k, events in managed.items() if k not in taken and events & wanted]
+        if not candidates:
+            continue
+        best = min(
+            candidates, key=lambda k: (-len(managed[k] & wanted), len(managed[k] - wanted), k)
+        )
+        taken.add(best)
+        rekeys.append((best, spec.key))
+    channel_ids = dict(snapshot.channel_ids)
+    for old, new in rekeys:
+        channel_ids[new] = channel_ids.pop(old)
+    return dataclasses.replace(snapshot, channel_ids=channel_ids), rekeys
 
 
 # -- Actions -----------------------------------------------------------------------------
@@ -623,6 +653,49 @@ class ForgetChannel(Action):
 
     async def run(self, ctx: Context) -> None:
         await ctx.save(ctx.store.forget_channel, self.key)
+
+
+@dataclass
+class DeleteChannel(Action):
+    """Deletes an empty managed category that left the layout."""
+
+    key: str
+    channel_id: int
+
+    async def run(self, ctx: Context) -> None:
+        await ctx.rest.delete_channel(self.channel_id)
+        ctx.channel_ids.pop(self.key, None)
+        await ctx.save(ctx.store.forget_channel, self.key)
+
+
+@dataclass
+class RekeyChannel(Action):
+    old_key: str
+    new_key: str
+
+    async def run(self, ctx: Context) -> None:
+        ctx.channel_ids[self.new_key] = ctx.channel_ids.pop(self.old_key)
+        await ctx.save(ctx.store.rekey_channel, self.old_key, self.new_key)
+
+
+@dataclass
+class DeleteRole(Action):
+    key: str
+    role_id: int
+
+    async def run(self, ctx: Context) -> None:
+        await ctx.rest.delete_role(ctx.guild_id, self.role_id)
+        ctx.role_ids.pop(self.key, None)
+        await ctx.save(ctx.store.forget_role, self.key)
+
+
+@dataclass
+class ForgetRole(Action):
+    key: str
+
+    async def run(self, ctx: Context) -> None:
+        ctx.role_ids.pop(self.key, None)
+        await ctx.save(ctx.store.forget_role, self.key)
 
 
 @dataclass
@@ -982,13 +1055,22 @@ def above_bot_message(names: set[str]) -> str | None:
     return f"{MOVE_ABOVE_LOBOT} {listed}. lobot can't give or remove {pronoun}."
 
 
+Mode = Literal["build", "sync", "reset"]
+
+
 class _Planner:
-    def __init__(self, snapshot: Snapshot, live: Live, plan: Plan, *, reset: bool) -> None:
+    """One plan for a server. Every mode creates what's missing and keeps names, categories,
+    and channel order in step with NEXUS; a first build also sets the gate, and a reset also
+    restores permissions, tiers, role order, and overwrites. The sync adopts an unmanaged object
+    only if it's already set up as a create would set it up, so it never changes configuration."""
+
+    def __init__(self, snapshot: Snapshot, live: Live, plan: Plan, *, mode: Mode) -> None:
         self.s = snapshot
         self.live = live
         self.plan = plan
-        self.reset = reset
         self.first = not snapshot.built
+        self.reset = mode == "reset"
+        self.sync = mode == "sync"
         # Role keys with a Discord id now, or None while their creation is pending.
         self.roles: dict[str, int | None] = {}
         self.tiers: dict[str, str | None] = {}
@@ -997,8 +1079,10 @@ class _Planner:
         self.channels: dict[str, int | None] = {}
         # Channels whose overwrites this plan sets in full, so staff access leaves them alone.
         self.overwritten: set[int] = set()
+        # Channels this plan moves out of their category.
+        self.leaving: set[int] = set()
         self.claimed: set[int] = set()
-        # Live managed channels this plan leaves as they are, with their default overwrites.
+        # Live managed channels whose overwrites this plan leaves as they are, with their defaults.
         self.untouched: list[tuple[LiveChannel, OverwriteSpec]] = []
         self.creates = 0
         self.role_creates = 0
@@ -1018,39 +1102,16 @@ class _Planner:
         return by_name
 
     def plan_roles(self) -> None:
-        managed = set(self.s.role_ids.values())
         candidates = self._unmanaged(
             [r for r in self.live.roles.values() if r.id != self.live.guild_id and not r.managed],
-            managed,
+            set(self.s.role_ids.values()),
         )
         for spec in self.s.layout.roles:
             role_id = self.s.role_ids.get(spec.key)
             live = self.live.roles.get(role_id) if role_id else None
             if live is None:
-                matches = [r for r in candidates.get(spec.name, []) if r.id not in self.claimed]
-                if len(matches) == 1:
-                    live = matches[0]
-                    if not self.live.below_bot(live.id):
-                        self._skip(spec.key, live.name)
-                        continue
-                    self.claimed.add(live.id)
-                    self.roles[spec.key] = live.id
-                    self.tiers[spec.key] = spec.tier
-                    self.add(
-                        SetUpRole(
-                            ADOPT,
-                            f"Role: {spec.name}",
-                            spec.key,
-                            live.id,
-                            {"permissions": spec.permissions},
-                            spec.tier,
-                        )
-                    )
-                else:
-                    self.roles[spec.key] = None
-                    self.tiers[spec.key] = spec.tier
-                    self.role_creates += 1
-                    self.add(CreateRole(CREATE, f"Role: {spec.name}", spec))
+                named = [r for r in candidates.get(spec.name, []) if r.id not in self.claimed]
+                self._plan_missing_role(spec, named)
                 continue
 
             self.roles[spec.key] = live.id
@@ -1058,22 +1119,54 @@ class _Planner:
                 self._skip(spec.key, live.name)
                 self.tiers[spec.key] = self.s.tiers.get(spec.key)
                 continue
-            if not self.reset:
-                self.tiers[spec.key] = self.s.tiers.get(spec.key, spec.tier)
-                continue
-            self.tiers[spec.key] = spec.tier
+            tier = spec.tier if self.reset else self.s.tiers.get(spec.key, spec.tier)
+            self.tiers[spec.key] = tier
             fields: dict[str, Any] = {}
             changes = []
             if live.name != spec.name:
                 fields["name"] = spec.name
                 changes.append(f"renamed from {live.name}")
-            if live.permissions != spec.permissions:
+            if self.reset and live.permissions != spec.permissions:
                 fields["permissions"] = spec.permissions
                 changes.append("permissions")
-            if fields or self.s.tiers.get(spec.key) != spec.tier:
+            if fields or self.s.tiers.get(spec.key) != tier:
                 group = UNDO if fields else None
                 label = f"{spec.name}: {', '.join(changes)}" if changes else spec.name
-                self.add(SetUpRole(group, label, spec.key, live.id, fields, spec.tier))
+                self.add(SetUpRole(group, label, spec.key, live.id, fields, tier))
+        self._plan_gone_roles()
+
+    def _plan_missing_role(self, spec: RoleSpec, named: list[LiveRole]) -> None:
+        self.tiers[spec.key] = spec.tier
+        above = [r for r in named if not self.live.below_bot(r.id)]
+        if above:
+            # lobot can't adopt a role from below, and a create would duplicate it. Once lobot is
+            # moved above it, it's adopted.
+            self._skip(spec.key, above[0].name)
+            return
+        if len(named) == 1 and not (self.sync and named[0].permissions != spec.permissions):
+            [role] = named
+            self.claimed.add(role.id)
+            self.roles[spec.key] = role.id
+            fields = {} if self.sync else {"permissions": spec.permissions}
+            self.add(SetUpRole(ADOPT, f"Role: {spec.name}", spec.key, role.id, fields, spec.tier))
+            return
+        self.roles[spec.key] = None
+        self.role_creates += 1
+        self.add(CreateRole(CREATE, f"Role: {spec.name}", spec))
+
+    def _plan_gone_roles(self) -> None:
+        """Managed roles whose NEXUS role or event is gone."""
+        layout_keys = {spec.key for spec in self.s.layout.roles}
+        for key, role_id in self.s.role_ids.items():
+            if key in layout_keys:
+                continue
+            role = self.live.roles.get(role_id)
+            if role is None:
+                self.add(ForgetRole(None, key, key))
+            elif self.live.below_bot(role_id):
+                self.add(DeleteRole(DELETE, f"Role: {role.name}", key, role_id))
+            else:
+                self.skipped_names.add(role.name)
 
     def _skip(self, key: str, name: str) -> None:
         self.skipped.add(key)
@@ -1104,38 +1197,51 @@ class _Planner:
         label: str,
         position: int | None = None,
     ) -> None:
-        """One category or channel: create it, adopt it, or (on reset) put its defaults back."""
+        """One category or channel: create it, adopt it, or bring it in line."""
         channel_id = self.s.channel_ids.get(key)
         live = self.live.channels.get(channel_id) if channel_id else None
-        if live is None or live.type != type:
-            matches = [
-                c
-                for c in self._unmanaged(
-                    list(self.live.channels.values()), set(self.s.channel_ids.values())
-                ).get(name, [])
-                if c.type == type
-            ]
-            if len(matches) == 1:
-                live = matches[0]
-                self.claimed.add(live.id)
-                self.channels[key] = live.id
-                self.overwritten.add(live.id)
-                self.add(SetUpChannel(ADOPT, label, key, live.id, None, parent, overwrites))
-            else:
-                self.channels[key] = None
-                self.creates += 1
-                self.add(
-                    CreateChannel(CREATE, label, key, name, type, parent, overwrites, position)
-                )
+        if live is not None and live.type == type:
+            self.channels[key] = live.id
+            self.align_object(key, live, name, parent, overwrites, label=label)
             return
-
-        self.channels[key] = live.id
-        if not self.reset:
-            self.untouched.append((live, overwrites))
+        adopted = self._adoptable(name, type, parent, overwrites)
+        if adopted is None:
+            self.channels[key] = None
+            self.creates += 1
+            self.add(CreateChannel(CREATE, label, key, name, type, parent, overwrites, position))
             return
-        self.reset_object(key, live, name, parent, overwrites, label=label)
+        self.claimed.add(adopted.id)
+        self.channels[key] = adopted.id
+        if self.sync:
+            self.add(SetUpChannel(None, label, key, adopted.id))
+        else:
+            self.overwritten.add(adopted.id)
+            self.add(SetUpChannel(ADOPT, label, key, adopted.id, None, parent, overwrites))
 
-    def reset_object(
+    def _adoptable(
+        self, name: str, type: int, parent: str, overwrites: OverwriteSpec
+    ) -> LiveChannel | None:
+        """The one unmanaged channel of this name and type. The sync takes it only where a create
+        would put it and with the overwrites a create would give it, as when a create timed out
+        after Discord made it."""
+        managed = set(self.s.channel_ids.values())
+        live = list(self.live.channels.values())
+        matches = [c for c in self._unmanaged(live, managed).get(name, []) if c.type == type]
+        if len(matches) != 1:
+            return None
+        [channel] = matches
+        if not self.sync:
+            return channel
+        parent_id = None if parent == TOP else self.channels.get(parent)
+        if parent != TOP and parent_id is None:
+            return None
+        if channel.parent_id != parent_id:
+            return None
+        if overwrites_differ(channel, overwrites, self.roles, self.live.guild_id):
+            return None
+        return channel
+
+    def align_object(
         self,
         key: str,
         live: LiveChannel,
@@ -1145,6 +1251,7 @@ class _Planner:
         *,
         label: str,
     ) -> None:
+        """Puts a managed channel's name and category back, and on a reset its overwrites."""
         changes = []
         action = SetUpChannel(UNDO, "", key, live.id)
         if live.name != name:
@@ -1155,9 +1262,12 @@ class _Planner:
         )
         if (parent != TOP and wanted_parent is None) or live.parent_id != wanted_parent:
             action.parent = parent
+            self.leaving.add(live.id)
             current = self.live.channels.get(live.parent_id) if live.parent_id else None
             changes.append(f"moved from {current.name}" if current else "category")
-        if overwrites_differ(live, overwrites, self.roles, self.live.guild_id):
+        if not self.reset:
+            self.untouched.append((live, overwrites))
+        elif overwrites_differ(live, overwrites, self.roles, self.live.guild_id):
             action.overwrites = overwrites
             self.overwritten.add(live.id)
             changes.insert(0, "overwrites")
@@ -1214,8 +1324,8 @@ class _Planner:
             self.add(PostVerifyMessage(CREATE, "#verify message"))
 
     def plan_archive(self) -> None:
-        if not self.reset:
-            return
+        """Archives event channels whose events are gone, deletes managed categories left empty,
+        and forgets the rest of what left the layout."""
         layout_keys = {
             c.key
             for c in (
@@ -1225,12 +1335,17 @@ class _Planner:
             )
         }
         archive = []
+        categories = []
         for key, channel_id in self.s.channel_ids.items():
             if key == VERIFY_KEY or is_archive_key(key) or key in layout_keys:
                 continue
             live = self.live.channels.get(channel_id)
-            if key.startswith("event:") and live is not None:
+            if live is None:
+                self.add(ForgetChannel(None, key, key))
+            elif key.startswith("event:"):
                 archive.append((key, live))
+            elif live.type == GUILD_CATEGORY:
+                categories.append((key, live))
             else:
                 self.add(ForgetChannel(None, key, key))
         for action in archive_actions(
@@ -1238,6 +1353,16 @@ class _Planner:
         ):
             self.creates += isinstance(action, CreateChannel)
             self.add(action)
+        self.leaving |= {channel.id for _, channel in archive}
+        for key, category in categories:
+            kept = any(
+                c.parent_id == category.id and c.id not in self.leaving
+                for c in self.live.channels.values()
+            )
+            if kept:
+                self.add(ForgetChannel(None, key, key))
+            else:
+                self.add(DeleteChannel(DELETE, f"Category: {category.name}", key, category.id))
 
     def plan_missing_overwrites(self) -> None:
         """A managed role with no overwrite at all on a managed channel that should have one gets
@@ -1303,14 +1428,16 @@ class _Planner:
                     )
 
     def plan_order(self) -> None:
-        if not (self.first or self.reset):
-            return
-        role_keys = [spec.key for spec in self.s.layout.roles if spec.key not in self.skipped]
-        roles_added = any(isinstance(a, CreateRole) or a.group == ADOPT for a in self.plan.actions)
-        roles_moved = self._out_of_order(role_keys, self.roles, self.live.roles, reverse=True)
-        if self.first or roles_added or roles_moved:
-            group = UNDO if roles_moved and not self.first else None
-            self.add(OrderRoles(group, "Role order", role_keys))
+        """Channel order always; role order, which also ranks permissions, on a build or reset."""
+        if self.first or self.reset:
+            role_keys = [spec.key for spec in self.s.layout.roles if spec.key not in self.skipped]
+            roles_added = any(
+                isinstance(a, CreateRole) or a.group == ADOPT for a in self.plan.actions
+            )
+            roles_moved = self._out_of_order(role_keys, self.roles, self.live.roles, reverse=True)
+            if self.first or roles_added or roles_moved:
+                group = UNDO if roles_moved and not self.first else None
+                self.add(OrderRoles(group, "Role order", role_keys))
 
         category_keys = [c.key for c in self.s.layout.categories]
         channels = [*self.s.layout.fixed_channels, *self.s.layout.channels]
@@ -1375,15 +1502,14 @@ def _require_administrator(live: Live, plan: Plan) -> bool:
     return False
 
 
-def plan_build(snapshot: Snapshot, live: Live, *, reset: bool) -> Plan:
+def plan_server(snapshot: Snapshot, live: Live, mode: Mode) -> tuple[Plan, _Planner]:
+    """The plan shared by a build, a reset, and the sync's structure step."""
     plan = Plan()
-    if not _require_administrator(live, plan):
-        return plan
-    snapshot = fit_to_server(snapshot, live, moving=reset)
-    planner = _Planner(snapshot, live, plan, reset=reset)
+    snapshot, rekeys = match_event_channels(snapshot)
+    planner = _Planner(fit_to_server(snapshot, live), live, plan, mode=mode)
+    for old, new in rekeys:
+        planner.add(RekeyChannel(None, new, old, new))
     planner.plan_roles()
-    if warning := above_bot_message(planner.skipped_names):
-        plan.warnings.append(warning)
     planner.plan_gate()
     planner.plan_categories()
     planner.plan_channels()
@@ -1393,6 +1519,15 @@ def plan_build(snapshot: Snapshot, live: Live, *, reset: bool) -> Plan:
     planner.plan_missing_overwrites()
     planner.plan_staff_access()
     planner.plan_order()
+    return plan, planner
+
+
+def plan_build(snapshot: Snapshot, live: Live, *, reset: bool) -> Plan:
+    if not _require_administrator(live, plan := Plan()):
+        return plan
+    plan, planner = plan_server(snapshot, live, "reset" if reset else "build")
+    if warning := above_bot_message(planner.skipped_names):
+        plan.warnings.append(warning)
     planner.plan_capacity()
     return plan
 
@@ -1406,9 +1541,9 @@ class Target:
 
 
 NOT_MANAGED = "lobot doesn't manage this."
-NEEDS_FULL_RESET = (
-    "NEXUS's layout no longer has a place for this channel. Run /reset with no options to apply "
-    "the new layout."
+NOT_IN_LAYOUT = (
+    "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or archives "
+    "it; run /sync to do that now."
 )
 
 
@@ -1416,8 +1551,8 @@ def plan_scoped_reset(snapshot: Snapshot, live: Live, target: Target) -> Plan:
     plan = Plan()
     if not _require_administrator(live, plan):
         return plan
-    snapshot = fit_to_server(snapshot, live, moving=True)
-    planner = _Planner(snapshot, live, plan, reset=True)
+    snapshot = fit_to_server(snapshot, live)
+    planner = _Planner(snapshot, live, plan, mode="reset")
     for key, role_id in snapshot.role_ids.items():
         if role_id in live.roles:
             planner.roles[key] = role_id
@@ -1502,7 +1637,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
         return
     staff = planner.staff_keys
     if key == VERIFY_KEY:
-        planner.reset_object(
+        planner.align_object(
             key, channel, VERIFY_CHANNEL_NAME, TOP, _verify_overwrites(staff), label="#verify"
         )
         return
@@ -1516,10 +1651,10 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
         _reset_fixed_channel(planner, fixed[key], channel)
         return
     if key not in categories:
-        plan.blockers.append(NEEDS_FULL_RESET)
+        plan.blockers.append(NOT_IN_LAYOUT)
         return
     category = categories[key]
-    planner.reset_object(
+    planner.align_object(
         key,
         channel,
         category.name,
@@ -1539,9 +1674,9 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
 
 def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(NEEDS_FULL_RESET)
+        planner.plan.blockers.append(NOT_IN_LAYOUT)
         return
-    planner.reset_object(
+    planner.align_object(
         spec.key,
         channel,
         spec.name,
@@ -1553,9 +1688,9 @@ def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChan
 
 def _reset_fixed_channel(planner: _Planner, spec: FixedChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(NEEDS_FULL_RESET)
+        planner.plan.blockers.append(NOT_IN_LAYOUT)
         return
-    planner.reset_object(
+    planner.align_object(
         spec.key,
         channel,
         spec.name,

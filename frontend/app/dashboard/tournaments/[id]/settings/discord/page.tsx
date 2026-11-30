@@ -375,7 +375,7 @@ function TrackDiscord({
         label={link.built_at ? "Reset to defaults" : "Build server"}
         helper={
           link.built_at
-            ? "Puts NEXUS's roles, channels, and permissions back the way NEXUS sets them up, undoing hand edits. Shows a preview of exactly what changes first."
+            ? "Puts the permissions of NEXUS's roles and channels back the way NEXUS sets them up, undoing hand edits. Shows a preview of exactly what changes first."
             : "Creates the server's roles, categories, and channels, and the #verify gate. Shows a preview of exactly what changes first."
         }
         alignEnd
@@ -398,18 +398,6 @@ function TrackDiscord({
           Unlink
         </Button>
       </SettingsRow>
-      {link.built_at && (
-        <p
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "12px",
-            color: "var(--color-text-secondary)",
-            margin: "0 0 12px",
-          }}
-        >
-          Changes to division merge and categories take effect the next time the server is reset.
-        </p>
-      )}
       {previewing && (
         <DiscordBuildModal
           tournamentId={tournamentId}

@@ -122,12 +122,11 @@ class Occupancy:
 
     `current` maps each existing event channel's key to the category key it's in, or None for a
     category lobot doesn't manage; a channel with no category is left out, so it gets a place.
-    `taken` counts each category's other channels. With `moving` (a reset), channels outside
-    their own place's categories are placed again; without it they stay put and take no room."""
+    `taken` counts each category's other channels. A channel outside its own place's categories
+    is placed again."""
 
     current: Mapping[str, str | None] = field(default_factory=dict)
     taken: Mapping[str, int] = field(default_factory=dict)
-    moving: bool = True
 
 
 @dataclass(frozen=True)
@@ -331,9 +330,6 @@ def _event_specs(
                 if n is not None:
                     placed_in[key] = n
                     load[n] += 1
-                    continue
-                if not occupancy.moving:
-                    placed_in[key] = 1
                     continue
             unplaced.append(key)
         for key in unplaced:

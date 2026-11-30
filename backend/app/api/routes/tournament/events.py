@@ -485,14 +485,12 @@ def update_event(
                 detail="Cannot clear both name and event_id — at least one must be set",
             )
 
-        # A rename or a track change reaches Discord through the sync; a move between
-        # buildings or zones waits for /reset.
         tracks_after = {detail.track_id for detail in event.track_details}
         renamed = any(field in update_data for field in ("name", "division", "event_id"))
         dropped = tracks_before - tracks_after
         # Member marks before structure marks, as every writer takes them, so two can't deadlock.
         mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
-        if renamed or tracks_before != tracks_after:
+        if renamed or payload.track_details is not None:
             mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:

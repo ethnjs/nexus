@@ -617,7 +617,7 @@ class TestStructure:
         await _sync(scope)
         assert guild.overwrite(guild.channels[channel_id], vc) == (STAFF_OVERWRITE, 0)
 
-    async def test_configuration_waits_for_reset(self, db, built, guild, scope):
+    async def test_names_come_back_and_configuration_waits_for_reset(self, db, built, guild, scope):
         guild.role("Runner")["permissions"] = str(VIEW_CHANNEL)
         channel = guild.channel("circuit-lab-b")
         channel["name"] = "circuits"
@@ -625,7 +625,7 @@ class TestStructure:
         everyone["deny"] = "0"
         await self._full(db, built, scope)
         assert guild.role("Runner")["permissions"] == str(VIEW_CHANNEL)
-        assert channel["name"] == "circuits"
+        assert channel["name"] == "circuit-lab-b"
         assert guild.overwrite(channel, GUILD_ID) == (0, 0)
 
     async def test_a_role_set_up_as_the_sync_would_create_it_is_adopted(
@@ -703,6 +703,69 @@ class TestStructure:
         assert "create_channel" not in [kind for kind, _ in mock_discord_rest.writes]
 
 
+class TestLayout:
+    """The sync keeps channels in their categories and in order, as NEXUS lays them out."""
+
+    async def _structure(self, db, link, scope):
+        mark_structure(db, link.id)
+        db.commit()
+        await _sync(scope)
+
+    async def test_a_moved_channel_goes_back_to_its_category(self, db, built, guild, scope):
+        channel = guild.channel("circuit-lab-b")
+        channel["parent_id"] = guild.channel("Other Events", GUILD_CATEGORY)["id"]
+        await self._structure(db, built, scope)
+        assert channel["parent_id"] == guild.channel("Rowland Hall", GUILD_CATEGORY)["id"]
+
+    async def test_reordered_channels_are_put_back_in_order(self, db, built, guild, scope):
+        rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        guild.channel("circuit-lab-b")["position"], guild.channel("circuit-lab-c")["position"] = (
+            guild.channel("circuit-lab-c")["position"],
+            guild.channel("circuit-lab-b")["position"],
+        )
+        assert guild.children(rowland) == ["circuit-lab-c", "circuit-lab-b"]
+        await self._structure(db, built, scope)
+        assert guild.children(rowland) == ["circuit-lab-b", "circuit-lab-c"]
+
+    async def test_turning_merge_on_merges_at_the_next_sync(self, db, built, guild, scope, events):
+        circuit_b = guild.channel("circuit-lab-b")
+        category = EventCategory(name="Lab")
+        db.add(category)
+        db.flush()
+        catalog = Event(name="Circuit Lab", category_id=category.id)
+        db.add(catalog)
+        db.flush()
+        for name in ("Circuit Lab B", "Circuit Lab C"):
+            events[name].event_id = catalog.id
+        built.merge_divisions = True
+        await self._structure(db, built, scope)
+        assert circuit_b["name"] == "circuit-lab-bc"
+        assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["circuit-lab-c"]
+
+    async def test_a_category_its_events_left_is_deleted(self, db, built, guild, scope, events):
+        for name in ("Circuit Lab B", "Circuit Lab C"):
+            events[name].track_details[0].rooms = []
+        await self._structure(db, built, scope)
+        assert "Rowland Hall" not in guild.category_names()
+        assert guild.children(guild.channel("Events", GUILD_CATEGORY)) == [
+            "anatomy-c",
+            "circuit-lab-b",
+            "circuit-lab-c",
+        ]
+
+    async def test_a_category_holding_an_admin_channel_is_kept_unmanaged(
+        self, db, built, guild, scope, events
+    ):
+        rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        guild.add_channel("judges", parent_id=int(rowland["id"]))
+        for name in ("Circuit Lab B", "Circuit Lab C"):
+            events[name].track_details[0].rooms = []
+        await self._structure(db, built, scope)
+        assert guild.children(rowland) == ["judges"]
+        managed = {c.discord_channel_id for c in built.managed_channels if not c.archived}
+        assert int(rowland["id"]) not in managed
+
+
 class TestMergedChannels:
     @pytest.fixture
     async def merged(self, db, link, guild, scope, td_tournament, events):
@@ -724,6 +787,7 @@ class TestMergedChannels:
     async def test_a_new_division_joins_the_merged_channel(
         self, db, link, guild, scope, td_tournament, track_id, events, merged
     ):
+        channel = guild.channel("circuit-lab-bc")
         building = events["Circuit Lab B"].track_details[0].building
         a = TournamentEvent(
             tournament_id=td_tournament.id, name="Circuit Lab", division="A", event_id=merged.id
@@ -740,12 +804,12 @@ class TestMergedChannels:
         mark_structure(db, link.id)
         db.commit()
         await _sync(scope)
-        channel = guild.channel("circuit-lab-bc")
+        assert channel["name"] == "circuit-lab-abc"
         assert guild.overwrite(channel, int(guild.role("Circuit Lab A")["id"])) == (VIEW_CHANNEL, 0)
         ids = sorted([a.id, events["Circuit Lab B"].id, events["Circuit Lab C"].id])
         keys = {c.key for c in db.query(DiscordManagedChannel).filter_by(archived=False)}
         assert f"event:{','.join(map(str, ids))}" in keys
-        assert not [c for c in guild.channels.values() if c["name"].startswith("circuit-lab-a")]
+        assert len([c for c in guild.channels.values() if c["name"].startswith("circuit-lab")]) == 1
 
     async def test_one_event_leaving_keeps_the_channel(
         self, db, link, guild, scope, events, merged

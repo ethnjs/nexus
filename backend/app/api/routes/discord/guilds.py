@@ -37,7 +37,7 @@ from app.core.discord.links import (
     notify_leave,
     user_label,
 )
-from app.core.discord.marks import mark_full
+from app.core.discord.marks import mark_full, mark_structure
 from app.core.discord.previews import PreviewExpired, sign, verify
 from app.core.oauth import discord_install_redirect_uri, frontend_redirect, with_query
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
@@ -279,7 +279,7 @@ def update_track_discord(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_DISCORD)),
 ):
-    """Changes the server's layout settings. They take effect on the next reset."""
+    """Changes the server's layout settings. lobot applies them to the server within seconds."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
     link = _scoped_link(db, tournament_id, track_id)
@@ -300,6 +300,7 @@ def update_track_discord(
             track_id,
             {"track_name": link.track.name, "changes": changes},
         )
+        mark_structure(db, link.id)
         db.commit()
     return _status(track_id, link)
 

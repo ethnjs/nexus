@@ -248,6 +248,14 @@ class FakeDiscord:
         self.left.append(guild_id)
         self._write("leave_guild", guild_id)
 
+    async def delete_channel(self, channel_id: int) -> None:
+        guild = self._guild_of(channel_id)
+        channel = guild.channels.pop(channel_id)
+        for child in guild.channels.values():
+            if child.get("parent_id") == str(channel_id):
+                child["parent_id"] = None
+        self._write("delete_channel", channel["name"])
+
     async def delete_role(self, guild_id: int, role_id: int) -> None:
         guild = self.guilds[guild_id]
         role = guild.roles.pop(role_id, None)

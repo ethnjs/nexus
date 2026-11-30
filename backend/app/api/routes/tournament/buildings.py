@@ -5,6 +5,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.discord.marks import mark_servers
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.permissions import MANAGE_EVENTS, require_permission
 from app.db.session import get_db
@@ -153,6 +154,7 @@ def create_building(
     building.tracks = _resolve_tracks(db, tournament_id, payload.track_ids)
     try:
         db.add(building)
+        mark_servers(db, tournament_id, "structure")
         db.commit()
         db.refresh(building)
     except IntegrityError:
@@ -213,6 +215,7 @@ def update_building(
         building.tracks = resolved
 
     try:
+        mark_servers(db, tournament_id, "structure")
         db.commit()
         db.refresh(building)
     except IntegrityError:
@@ -251,6 +254,7 @@ def delete_building(
         placement.floor = None
     cleared = len(placements)
     db.delete(building)
+    mark_servers(db, tournament_id, "structure")
     db.commit()
     return TournamentBuildingDeleteResult(locations_cleared=cleared)
 
@@ -339,6 +343,7 @@ def update_room(
         setattr(room, field, value)
 
     try:
+        mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -376,4 +381,5 @@ def delete_room(
         if len(placement.rooms) == 1:
             placement.floor = None
     db.delete(room)
+    mark_servers(db, tournament_id, "structure")
     db.commit()

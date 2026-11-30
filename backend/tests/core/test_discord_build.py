@@ -491,7 +491,6 @@ class TestFixedChannels:
         announcements = guild.channel("announcements")
         announcements["name"] = "news"
         await mock_discord_rest.delete_overwrite(int(announcements["id"]), GUILD_ID)
-        assert (await _preview(link, scope)).empty
 
         plan = await _preview(link, scope, reset=True)
         assert dict(plan.groups())["Undo hand edits"] == [
@@ -652,7 +651,9 @@ class TestReset:
         assert guild.overwrite(channel, GUILD_ID) == (0, VIEW_CHANNEL)
         assert guild.overwrite(channel, mods) == (VIEW_CHANNEL, 0)
 
-    async def test_changed_layout_archives_and_creates(self, db, link, guild, scope):
+    async def test_merging_divisions_keeps_one_channel_and_archives_the_other(
+        self, db, link, guild, scope
+    ):
         await _build(db, link, scope)
         circuit_b = guild.channel("circuit-lab-b")
         category = EventCategory(name="Lab")
@@ -668,12 +669,15 @@ class TestReset:
 
         plan = await _preview(link, scope, reset=True)
         groups = dict(plan.groups())
-        assert "#circuit-lab-bc" in groups["Create"]
-        assert "Category: Archived" in groups["Create"]
-        assert sorted(groups["Archive"]) == ["#circuit-lab-b", "#circuit-lab-c"]
+        assert (
+            "#circuit-lab-bc: overwrites, renamed from #circuit-lab-b" in groups["Undo hand edits"]
+        )
+        assert groups["Create"] == ["Category: Archived"]
+        assert groups["Archive"] == ["#circuit-lab-c"]
         await _build(db, link, scope, reset=True)
         archived = guild.channel("Archived", GUILD_CATEGORY)
-        assert circuit_b["parent_id"] == archived["id"]
+        assert circuit_b["name"] == "circuit-lab-bc"
+        assert guild.children(archived) == ["circuit-lab-c"]
         assert guild.children(guild.channel("Rowland Hall", GUILD_CATEGORY)) == ["circuit-lab-bc"]
         staff = int(guild.role("Volunteer Coordinator")["id"])
         assert guild.overwrite(archived, staff) == (STAFF_OVERWRITE, 0)
@@ -695,8 +699,8 @@ class TestReset:
         link.merge_divisions = True
         db.commit()
 
-        plan = await _preview(link, scope, reset=True)
-        assert "#circuit-lab-bc" in dict(plan.groups())["Create"]
+        await _build(db, link, scope, reset=True)
+        assert guild.channel("circuit-lab-bc")
 
 
 class TestScopedReset:
