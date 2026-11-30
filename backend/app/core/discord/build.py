@@ -24,7 +24,7 @@ from itertools import count
 from typing import Any
 
 from sqlalchemy import ColumnElement, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.discord.layout import (
     CATEGORY_CAPACITY,
@@ -161,7 +161,10 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
         db.query(TournamentEventTrack, TournamentEvent)
         .join(TournamentEvent, TournamentEvent.id == TournamentEventTrack.tournament_event_id)
         .filter(TournamentEventTrack.track_id == link.track_id)
-        .options(selectinload(TournamentEventTrack.rooms).joinedload(TournamentRoom.building))
+        .options(
+            selectinload(TournamentEventTrack.rooms).joinedload(TournamentRoom.building),
+            joinedload(TournamentEvent.event),
+        )
     ):
         zone_id = zone_of.get(event.id)
         building = placement.building
@@ -171,7 +174,7 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
                 name=event_name_with_division(event),
                 division=event.division,
                 catalog_id=event.event_id,
-                catalog_name=event.display_name if event.event_id else None,
+                catalog_name=event.event.name if event.event else None,
                 building=Place(building.id, building.name) if building else None,
                 zone=zones.get(zone_id) if zone_id else None,
             )

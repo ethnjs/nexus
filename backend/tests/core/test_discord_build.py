@@ -644,6 +644,25 @@ class TestReset:
         assert guild.overwrite(archived, staff) == (STAFF_OVERWRITE, 0)
         assert (await _preview(link, scope, reset=True)).empty
 
+    async def test_a_merged_channel_takes_the_catalog_name_over_overrides(
+        self, db, link, guild, scope
+    ):
+        await _build(db, link, scope)
+        category = EventCategory(name="Lab")
+        db.add(category)
+        db.flush()
+        catalog = Event(name="Circuit Lab", category_id=category.id)
+        db.add(catalog)
+        db.flush()
+        for event in db.query(TournamentEvent).filter_by(name="Circuit Lab"):
+            event.event_id = catalog.id
+            event.name = f"Circuit Lab ({'Novice' if event.division == 'B' else 'Varsity'})"
+        link.merge_divisions = True
+        db.commit()
+
+        plan = await _preview(link, scope, reset=True)
+        assert "#circuit-lab-bc" in dict(plan.groups())["Create"]
+
 
 class TestScopedReset:
     async def test_role_reset_changes_only_that_role(self, db, link, guild, scope):
