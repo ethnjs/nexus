@@ -16,6 +16,7 @@ import dataclasses
 import functools
 import hashlib
 import logging
+import math
 from collections import Counter
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from dataclasses import dataclass, field
@@ -50,7 +51,7 @@ from app.core.discord.layout import (
     event_role_key,
 )
 from app.core.discord.links import NOT_IN_SERVER, mark_removed
-from app.core.discord.marks import mark_full
+from app.core.discord.marks import mark_full, mark_structure_later
 from app.core.oauth import frontend_redirect
 from app.core.tournament.zones import resolve_track_zones
 from app.models.discord import DiscordGuildLink, DiscordManagedChannel, DiscordManagedRole
@@ -531,6 +532,10 @@ class Store:
         with self._link(link_id) as (_db, link):
             link.verify_message_id = message_id
 
+    def sync_later(self, link_id: int, seconds: float) -> None:
+        with self._link(link_id) as (db, _link):
+            mark_structure_later(db, link_id, timedelta(seconds=seconds))
+
 
 @dataclass
 class Context:
@@ -540,6 +545,8 @@ class Context:
     live: Live
     role_ids: dict[str, int]
     channel_ids: dict[str, int]
+    # Seconds until Discord allows the renames it refused, so a later sync can make them.
+    renames_after: float | None = None
 
     @property
     def guild_id(self) -> int:
@@ -656,7 +663,8 @@ class CreateChannel(Action):
 @dataclass
 class SetUpChannel(Action):
     """Adopts an unmanaged channel or category, or puts back a managed one's defaults. Each of
-    name, parent and overwrites is set only when given."""
+    name, parent and overwrites is set only when given. The name goes on its own, last, as
+    Discord may refuse it for a while."""
 
     key: str
     channel_id: int
@@ -666,8 +674,6 @@ class SetUpChannel(Action):
 
     async def run(self, ctx: Context) -> None:
         fields: dict[str, Any] = {}
-        if self.name is not None:
-            fields["name"] = self.name
         if self.parent is not None:
             parent_id = ctx.parent_id(self.parent)
             fields["parent_id"] = str(parent_id) if parent_id is not None else None
@@ -675,6 +681,10 @@ class SetUpChannel(Action):
             fields["permission_overwrites"] = ctx.merged(self.channel_id, self.overwrites)
         if fields:
             await ctx.rest.edit_channel(self.channel_id, **fields)
+        if self.name is not None:
+            wait = await ctx.rest.rename_channel(self.channel_id, self.name)
+            if wait is not None:
+                ctx.renames_after = max(ctx.renames_after or 0, wait)
         ctx.channel_ids[self.key] = self.channel_id
         await ctx.save(ctx.store.save_channel, self.key, self.channel_id)
 
@@ -1141,6 +1151,19 @@ def above_bot_message(names: set[str]) -> str | None:
         listed = " and ".join(ordered)
     pronoun = "it" if len(ordered) == 1 else "them"
     return f"{MOVE_ABOVE_LOBOT} {listed}. lobot can't give or remove {pronoun}."
+
+
+def sync_warning(above_bot: set[str], renames_after: float | None) -> str | None:
+    """The warning a whole-server sync leaves: roles above lobot's, and renames Discord refused
+    for now."""
+    parts = [above_bot_message(above_bot)]
+    if renames_after is not None:
+        minutes = max(1, math.ceil(renames_after / 60))
+        parts.append(
+            "Discord limits how often a channel can be renamed, so lobot will finish renaming "
+            f"channels in about {minutes} minute{'' if minutes == 1 else 's'}."
+        )
+    return " ".join(p for p in parts if p) or None
 
 
 Mode = Literal["build", "sync", "reset"]
@@ -1897,8 +1920,9 @@ async def execute(
     rest: DiscordRest,
     store: Store,
     progress: Progress | None = None,
-) -> None:
-    """Runs the plan's actions in order."""
+) -> float | None:
+    """Runs the plan's actions in order. A rename Discord refuses for now is left to a sync once
+    it allows it; returns the seconds until then, if any."""
     ctx = Context(
         rest=rest,
         store=store,
@@ -1912,6 +1936,9 @@ async def execute(
         await action.run(ctx)
         if progress is not None:
             await progress(done, total)
+    if ctx.renames_after is not None:
+        await ctx.save(store.sync_later, ctx.renames_after)
+    return ctx.renames_after
 
 
 @contextlib.asynccontextmanager

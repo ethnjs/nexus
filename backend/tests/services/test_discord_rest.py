@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from unittest.mock import Mock
 
@@ -6,6 +7,7 @@ import discord
 import httpx2
 import pytest
 from discord.http import Route
+from discord.utils import MISSING
 
 from app.services.discord import rest
 from app.services.discord.rest import DiscordRest, DiscordWaitTooLong, InteractionReplyError
@@ -94,3 +96,90 @@ async def test_other_timeouts_pass_through():
     with pytest.raises(TimeoutError) as caught:
         await rest._within_deadline(socket_timeout())
     assert not isinstance(caught.value, DiscordWaitTooLong)
+
+
+class _Response:
+    """Enough of an aiohttp response for discord.py's request loop."""
+
+    def __init__(self, status: int, body: dict, headers: dict):
+        self.status = status
+        self.reason = "Too Many Requests" if status == 429 else "OK"
+        self.headers = {"content-type": "application/json", **headers}
+        self._body = body
+
+    async def text(self, encoding="utf-8"):
+        return json.dumps(self._body)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _Session:
+    def __init__(self, responses: list[_Response]):
+        self.responses = responses
+        self.sent = 0
+
+    def request(self, method, url, **kwargs):
+        self.sent += 1
+        return self.responses.pop(0)
+
+
+# A channel rename refused the way Discord refuses a third rename within 10 minutes: a 429 from
+# a sub-limit, with requests left in the route's bucket.
+RENAME_REFUSED = _Response(
+    429,
+    {"message": "You are being rate limited.", "retry_after": 531.9, "global": False},
+    {
+        "Via": "1.1 google",
+        "X-Ratelimit-Remaining": "4",
+        "X-Ratelimit-Limit": "5",
+        "X-Ratelimit-Reset-After": "4.0",
+        "X-Ratelimit-Bucket": "abc",
+    },
+)
+OK = _Response(
+    200,
+    {"id": "1"},
+    {
+        "X-Ratelimit-Remaining": "4",
+        "X-Ratelimit-Limit": "5",
+        "X-Ratelimit-Reset-After": "4.0",
+        "X-Ratelimit-Bucket": "abc",
+    },
+)
+
+
+async def test_a_held_rename_is_refused_at_once_and_holds_nothing_up():
+    """Runs discord.py's own rate-limit handling: the rename client gives up on a long wait
+    instead of sleeping, and the channel's next call goes straight through."""
+    http = rest._http_client(rest.RENAME_WAIT)
+    session = _Session([RENAME_REFUSED, OK])
+    setattr(http, "_HTTPClient__session", session)  # noqa: B010
+    # Set by static_login, which would reach Discord.
+    http._global_over = asyncio.Event()
+    http._global_over.set()
+    route = Route("PATCH", "/channels/{channel_id}", channel_id=1)
+    try:
+        async with asyncio.timeout(2):
+            with pytest.raises(discord.RateLimited) as caught:
+                await http.request(route, json={"name": "renamed"})
+            assert caught.value.retry_after == pytest.approx(531.9)
+            assert await http.request(route, json={"parent_id": "2"}) == {"id": "1"}
+    finally:
+        setattr(http, "_HTTPClient__session", MISSING)  # noqa: B010
+    assert session.sent == 2
+
+
+async def test_rename_channel_returns_the_wait_discord_asks_for(monkeypatch):
+    calls = []
+
+    async def held(self, route, *, max_wait=None, **kwargs):
+        calls.append((route.path, max_wait, kwargs["json"]))
+        raise discord.RateLimited(531.9)
+
+    monkeypatch.setattr(DiscordRest, "_request", held)
+    assert await DiscordRest("token").rename_channel(5, "renamed") == pytest.approx(531.9)
+    assert calls == [("/channels/{channel_id}", rest.RENAME_WAIT, {"name": "renamed"})]

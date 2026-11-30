@@ -7,6 +7,7 @@ so a reconcile already running for the older change doesn't delete it on success
 """
 
 from collections.abc import Iterable, Mapping
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import func, or_, select, text
@@ -102,6 +103,31 @@ def mark_servers(db: Session, tournament_id: int, kind: str, track_id: int | Non
     """A structure or full mark on every server of the tournament, or on one track's."""
     links = syncing_links(db, tournament_id, None if track_id is None else [track_id])
     _upsert(db, sorted((link.id, kind, None) for link in links))
+
+
+def mark_structure_later(db: Session, link_id: int, delay: timedelta) -> None:
+    """A structure mark due after `delay`, or sooner if one is already due. Dated now, so the
+    sync that writes it doesn't settle it."""
+    now = func.clock_timestamp()
+    due = now + delay
+    db.execute(
+        insert(DiscordSyncMark)
+        .values(
+            link_id=link_id,
+            kind="structure",
+            discord_user_id=None,
+            attempts=0,
+            next_attempt_at=due,
+            created_at=now,
+        )
+        .on_conflict_do_update(
+            constraint="uq_discord_sync_mark",
+            set_={
+                "next_attempt_at": func.least(DiscordSyncMark.next_attempt_at, due),
+                "created_at": now,
+            },
+        )
+    )
 
 
 def mark_catalog_rename(db: Session, event_id: int) -> None:

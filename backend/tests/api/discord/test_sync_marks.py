@@ -6,9 +6,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import event as sa_event
+from sqlalchemy import func, select
 
 from app.core.auth import hash_password
-from app.core.discord.marks import mark_memberships
+from app.core.discord.marks import mark_memberships, mark_structure, mark_structure_later
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
     OAuthIdentity,
@@ -607,6 +608,22 @@ class TestRolesAndEvents:
             ("day2", "structure", None),
             ("day1", "member", VOL_DISCORD),
         }
+
+
+class TestLaterSync:
+    def test_a_later_sync_waits_unless_one_is_already_due(self, db, links):
+        link_id = links["day1"].id
+        mark_structure_later(db, link_id, timedelta(minutes=10))
+        db.commit()
+        [mark] = db.query(DiscordSyncMark).all()
+        now = db.scalar(select(func.clock_timestamp()))
+        assert mark.next_attempt_at > now + timedelta(minutes=9)
+
+        mark_structure(db, link_id)
+        mark_structure_later(db, link_id, timedelta(minutes=10))
+        db.commit()
+        db.refresh(mark)
+        assert mark.next_attempt_at <= db.scalar(select(func.clock_timestamp()))
 
 
 class TestCatchUp:

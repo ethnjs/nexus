@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import discord
 import pytest
 from sqlalchemy import event as sa_event
+from sqlalchemy import func, select
 
 from app.core.discord import events as gateway_events
 from app.core.discord.build import (
@@ -865,6 +866,31 @@ class TestLayout:
         earth = guild.channel("Earth & Space Science", GUILD_CATEGORY)
         assert guild.children(earth) == ["general"]
         assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["anatomy-c"]
+
+    async def test_a_held_rename_waits_for_a_later_sync(
+        self, db, built, guild, scope, events, mock_discord_rest
+    ):
+        circuit_b = guild.channel("circuit-lab-b")
+        mock_discord_rest.rename_waits[int(circuit_b["id"])] = 500.0
+        await self._merge(db, built, scope, events)
+        assert circuit_b["name"] == "circuit-lab-b"
+        assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["circuit-lab-c"]
+        db.refresh(built)
+        assert built.last_sync_error is None
+        assert "finish renaming channels in about 9 minutes" in built.last_sync_warning
+        [mark] = db.query(DiscordSyncMark).filter_by(link_id=built.id).all()
+        now = db.scalar(select(func.clock_timestamp()))
+        assert mark.kind == "structure"
+        assert timedelta(minutes=7) < mark.next_attempt_at - now <= timedelta(seconds=500)
+
+        mock_discord_rest.rename_waits.clear()
+        mark.next_attempt_at = now
+        db.commit()
+        await _sync(scope)
+        assert circuit_b["name"] == "circuit-lab-bc"
+        db.refresh(built)
+        assert built.last_sync_warning is None
+        assert _marks(db, built.id) == []
 
     def _general(self, guild):
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)

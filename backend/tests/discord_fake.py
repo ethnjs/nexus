@@ -170,6 +170,8 @@ class FakeDiscord:
         self.interaction_replies: list[tuple[str, dict[str, Any]]] = []
         self.left: list[int] = []
         self.bot_user_id = BOT_USER_ID
+        # Channel id -> seconds Discord holds its renames for; those renames are refused.
+        self.rename_waits: dict[int, float] = {}
 
     def add_guild(self, guild_id: int, owner_id: int = 1) -> FakeGuild:
         guild = FakeGuild(guild_id, owner_id, self._ids)
@@ -334,6 +336,14 @@ class FakeDiscord:
         channel.update(fields)
         self._write("edit_channel", (channel["name"], sorted(fields)))
         return dict(channel)
+
+    async def rename_channel(self, channel_id: int, name: str) -> float | None:
+        if channel_id in self.rename_waits:
+            return self.rename_waits[channel_id]
+        channel = self._guild_of(channel_id).channels[channel_id]
+        self._write("rename_channel", (channel["name"], name))
+        channel["name"] = name
+        return None
 
     async def move_channels(self, guild_id: int, positions: list[dict[str, Any]]) -> None:
         guild = self.guilds[guild_id]

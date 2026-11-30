@@ -21,6 +21,9 @@ MEMBER_OVERWRITE = 1
 UNKNOWN_GUILD = 10004
 # Covers waiting out one full role-create window (Discord reports 691 seconds) with room to spare.
 REQUEST_DEADLINE = 15 * 60.0
+# Discord allows two renames of a channel per 10 minutes. A rename it would hold longer than this
+# is refused at once instead (discord.py's smallest max_ratelimit_timeout), so it can't stall a sync.
+RENAME_WAIT = 30.0
 
 
 class DiscordWaitTooLong(Exception):
@@ -91,17 +94,19 @@ async def _within_deadline[T](request: Awaitable[T]) -> T:
 class DiscordRest:
     def __init__(self, token: str) -> None:
         self._token = token
-        self._http: HTTPClient | None = None
+        # One client per max_ratelimit_timeout: renames get their own, so their refusals can't
+        # touch other calls' rate-limit state.
+        self._clients: dict[float | None, HTTPClient] = {}
         self._login: asyncio.Lock | None = None
         self.bot_user_id: int | None = None
 
-    async def _request(self, route: Route, **kwargs: Any) -> Any:
-        if self._http is None:
+    async def _client(self, max_wait: float | None) -> HTTPClient:
+        if max_wait not in self._clients:
             if self._login is None:
                 self._login = asyncio.Lock()
             async with self._login:
-                if self._http is None:
-                    http = _http_client()
+                if max_wait not in self._clients:
+                    http = _http_client(max_wait)
                     try:
                         user = await http.static_login(self._token)
                     except BaseException:
@@ -109,10 +114,13 @@ class DiscordRest:
                         await http.close()
                         raise
                     self.bot_user_id = int(user["id"])
-                    self._http = http
-        assert self._http is not None
+                    self._clients[max_wait] = http
+        return self._clients[max_wait]
+
+    async def _request(self, route: Route, *, max_wait: float | None = None, **kwargs: Any) -> Any:
+        http = await self._client(max_wait)
         try:
-            result = await _within_deadline(self._http.request(route, **kwargs))
+            result = await _within_deadline(http.request(route, **kwargs))
         except discord.HTTPException as exc:
             log_call(route, kwargs.get("json"), exc)
             raise
@@ -120,9 +128,9 @@ class DiscordRest:
         return result
 
     async def close(self) -> None:
-        if self._http is not None:
-            await self._http.close()
-            self._http = None
+        clients, self._clients = self._clients, {}
+        for http in clients.values():
+            await http.close()
 
     async def me(self) -> int:
         """The bot's own user id."""
@@ -248,6 +256,16 @@ class DiscordRest:
         route = Route("PATCH", "/channels/{channel_id}", channel_id=channel_id)
         return await self._request(route, json=fields)
 
+    async def rename_channel(self, channel_id: int, name: str) -> float | None:
+        """Renames the channel, or, when Discord would hold the rename past RENAME_WAIT, returns
+        the seconds until it would allow it, without waiting."""
+        route = Route("PATCH", "/channels/{channel_id}", channel_id=channel_id)
+        try:
+            await self._request(route, max_wait=RENAME_WAIT, json={"name": name})
+        except discord.RateLimited as exc:
+            return exc.retry_after
+        return None
+
     async def move_channels(self, guild_id: int, positions: list[dict[str, Any]]) -> None:
         """At most one entry per call may change parent_id."""
         route = Route("PATCH", "/guilds/{guild_id}/channels", guild_id=guild_id)
@@ -328,10 +346,11 @@ class InteractionReplyError(Exception):
         super().__init__(f"editing the interaction reply failed: {reason}")
 
 
-def _http_client() -> HTTPClient:
-    # No max_ratelimit_timeout: discord.py checks it against a bucket's reset time even with
-    # requests left, so Discord's 691-second role-create window would refuse every second role.
-    return HTTPClient(asyncio.get_running_loop())
+def _http_client(max_wait: float | None = None) -> HTTPClient:
+    # No max_ratelimit_timeout but for renames: discord.py checks it against a bucket's reset time
+    # even with requests left, so Discord's 691-second role-create window would refuse every
+    # second role.
+    return HTTPClient(asyncio.get_running_loop(), max_ratelimit_timeout=max_wait)
 
 
 _rest: DiscordRest | None = None

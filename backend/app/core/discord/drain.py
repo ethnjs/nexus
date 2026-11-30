@@ -191,10 +191,11 @@ class Syncer:
         kinds = {m.kind for m in marks}
         try:
             if "full" in kinds or "structure" in kinds:
-                above_bot = await self._sync_structure(link_id)
-                if above_bot is None:
+                synced = await self._sync_structure(link_id)
+                if synced is None:
                     await self._in_db(lambda db: _retry(db, marks, claimed_at, BUSY_RETRY))
                     return
+                above_bot, renames_after = synced
                 if "full" in kinds:
                     await self._sync_everyone(link_id, above_bot)
                 else:
@@ -225,7 +226,8 @@ class Syncer:
                 else:
                     ids = [m.id for m in marks]
                 _settle(db, ids, claimed_at)
-                _succeeded(db, link_id, build.above_bot_message(above_bot), whole_server=True)
+                warning = build.sync_warning(above_bot, renames_after)
+                _succeeded(db, link_id, warning, whole_server=True)
 
             await self._in_db(done)
             return
@@ -293,8 +295,9 @@ class Syncer:
         live = await fetch_roles(discord_rest.get_rest(), snapshot)
         return snapshot, live, desired
 
-    async def _sync_structure(self, link_id: int) -> set[str] | None:
-        """The roles above the bot's, or None if a build started and holds the link."""
+    async def _sync_structure(self, link_id: int) -> tuple[set[str], float | None] | None:
+        """The roles above the bot's and the seconds until Discord allows the renames it refused,
+        or None if a build started and holds the link."""
         claim = await self._in_db(lambda db: build.claim_sync(db, link_id))
         if claim is None:
             return None
@@ -310,9 +313,10 @@ class Syncer:
                 rest = discord_rest.get_rest()
                 live = await build.fetch_live(rest, snapshot)
                 plan, above_bot = plan_structure(snapshot, live)
+                renames_after = None
                 if plan.actions:
-                    await build.execute(plan, snapshot, live, rest, store)
-                return above_bot
+                    renames_after = await build.execute(plan, snapshot, live, rest, store)
+                return above_bot, renames_after
         finally:
             await self._in_db(lambda db: build.release_sync(db, claim))
 
