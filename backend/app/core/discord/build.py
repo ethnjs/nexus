@@ -389,21 +389,29 @@ def match_event_channels(snapshot: Snapshot) -> tuple[Snapshot, list[tuple[str, 
     """The snapshot with each layout event channel holding the managed channel that covers the
     same events or, failing that, the one sharing most of them, and the (old, new) keys that
     moved. So a channel keeps its history when a division joins or leaves its merged group."""
-    managed = {k: _covered(k) for k in snapshot.channel_ids if k.startswith("event:")}
-    taken = {spec.key for spec in snapshot.layout.channels if spec.key in managed}
-    rekeys = []
-    for spec in snapshot.layout.channels:
-        if spec.key in managed:
-            continue
-        wanted = set(spec.event_ids)
-        candidates = [k for k, events in managed.items() if k not in taken and events & wanted]
-        if not candidates:
-            continue
-        best = min(
-            candidates, key=lambda k: (-len(managed[k] & wanted), len(managed[k] - wanted), k)
+    layout = {s.key: set(s.event_ids) for s in snapshot.layout.channels}
+    managed = {
+        k: _covered(k) for k in snapshot.channel_ids if k.startswith("event:") and k not in layout
+    }
+    wanted = {k: events for k, events in layout.items() if k not in snapshot.channel_ids}
+    # Every pairing at once, best first, ties to the lowest event ids: merging keeps the lowest
+    # event's channel, and splitting gives it back to that event.
+    pairs = sorted(
+        (
+            (-len(events & want), len(events - want), min(want), min(events)),
+            new,
+            old,
         )
-        taken.add(best)
-        rekeys.append((best, spec.key))
+        for new, want in wanted.items()
+        for old, events in managed.items()
+        if events & want
+    )
+    taken: set[str] = set()
+    rekeys = []
+    for _, new, old in pairs:
+        if new not in taken and old not in taken:
+            taken |= {new, old}
+            rekeys.append((old, new))
     channel_ids = dict(snapshot.channel_ids)
     for old, new in rekeys:
         channel_ids[new] = channel_ids.pop(old)
@@ -540,8 +548,9 @@ class Context:
 
     def merged(self, channel_id: int | None, spec: OverwriteSpec) -> list[dict[str, Any]]:
         """The default overwrites, plus whatever the channel has for unmanaged roles and for
-        individual members, which NEXUS never touches."""
-        managed = self.managed_role_ids() | {self.guild_id}
+        individual members, which NEXUS never touches. A role deleted earlier in the run still
+        counts as managed, so its stale overwrite isn't sent back."""
+        managed = self.managed_role_ids() | set(self.snapshot.role_ids.values()) | {self.guild_id}
         kept = {}
         if channel_id is not None and channel_id in self.live.channels:
             kept = {
@@ -662,14 +671,22 @@ class SetUpChannel(Action):
 
 @dataclass
 class ArchiveChannel(Action):
+    """Moves a channel into Archived with Archived's overwrites, so only staff still see it.
+    Overwrites for unmanaged roles and members stay."""
+
     key: str
     channel_id: int
     category_key: str
+    overwrites: OverwriteSpec
 
     async def run(self, ctx: Context) -> None:
         archived = ctx.channel_ids.get(self.category_key)
         assert archived is not None
-        await ctx.rest.edit_channel(self.channel_id, parent_id=str(archived))
+        await ctx.rest.edit_channel(
+            self.channel_id,
+            parent_id=str(archived),
+            permission_overwrites=ctx.merged(self.channel_id, self.overwrites),
+        )
         await ctx.save(ctx.store.forget_channel, self.key)
 
 
@@ -1030,8 +1047,12 @@ def is_archive_key(key: str) -> bool:
     return chunk_of(key, ARCHIVED_KEY) is not None
 
 
+def _archived_overwrites(staff: list[str]) -> OverwriteSpec:
+    return {EVERYONE: (0, VIEW_CHANNEL), **{k: (STAFF_OVERWRITE, 0) for k in staff}}
+
+
 def archive_actions(
-    snapshot: Snapshot,
+    categories: dict[str, int],
     live: Live,
     archive: list[tuple[str, LiveChannel]],
     staff: list[str],
@@ -1040,9 +1061,10 @@ def archive_actions(
     archive_group: str | None,
 ) -> list[Action]:
     """Moves each channel into the first Archived category with room, making "Archived (2)" and
-    on as they fill and remaking any that were deleted."""
-    ready = {k for k, i in snapshot.channel_ids.items() if is_archive_key(k) and i in live.channels}
-    key_of = {snapshot.channel_ids[k]: k for k in ready}
+    on as they fill and remaking any that were deleted. `categories` are the Archived ones
+    lobot has now, by key."""
+    ready = {k for k, i in categories.items() if i in live.channels}
+    key_of = {categories[k]: k for k in ready}
     load = Counter(key_of[c.parent_id] for c in live.channels.values() if c.parent_id in key_of)
     actions: list[Action] = []
     for key, channel in archive:
@@ -1059,13 +1081,22 @@ def archive_actions(
                         name,
                         GUILD_CATEGORY,
                         TOP,
-                        _category_overwrites(ARCHIVED_KEY, staff),
+                        _archived_overwrites(staff),
                     )
                 )
             if load[target] < CATEGORY_CAPACITY:
                 break
         load[target] += 1
-        actions.append(ArchiveChannel(archive_group, f"#{channel.name}", key, channel.id, target))
+        actions.append(
+            ArchiveChannel(
+                archive_group,
+                f"#{channel.name}",
+                key,
+                channel.id,
+                target,
+                _archived_overwrites(staff),
+            )
+        )
     return actions
 
 
@@ -1116,6 +1147,8 @@ class _Planner:
         self.overwritten: set[int] = set()
         # Channels this plan moves out of their category.
         self.leaving: set[int] = set()
+        # Archived categories found by name, by key.
+        self.adopted_archives: dict[str, int] = {}
         self.claimed: set[int] = set()
         # Live managed channels whose overwrites this plan leaves as they are, with their defaults.
         self.untouched: list[tuple[LiveChannel, OverwriteSpec]] = []
@@ -1388,6 +1421,26 @@ class _Planner:
         if replaced or not self.live.verify_message_exists:
             self.add(PostVerifyMessage(CREATE, "#verify message"))
 
+    def plan_archived_categories(self) -> None:
+        """Takes back lobot's Archived categories by name, as after unlinking and adding lobot
+        back, so they stay last instead of counting as the admins' own."""
+        overwrites = _archived_overwrites(self.staff_keys)
+        for n in count(1):
+            key = chunk_key(ARCHIVED_KEY, n)
+            if self.s.channel_ids.get(key) in self.live.channels:
+                continue
+            name = chunk_name(ARCHIVED_CATEGORY_NAME, n)
+            adopted = self._adoptable(name, GUILD_CATEGORY, TOP, overwrites, in_place=False)
+            if adopted is None:
+                return
+            self.claimed.add(adopted.id)
+            self.adopted_archives[key] = adopted.id
+            label = f"Category: {name}"
+            if self.sync:
+                self.add(SetUpChannel(None, label, key, adopted.id, None, TOP))
+            else:
+                self.add(SetUpChannel(ADOPT, label, key, adopted.id, None, TOP, overwrites))
+
     def plan_archive(self) -> None:
         """Archives event channels whose events are gone, deletes managed categories left empty,
         and forgets the rest of what left the layout."""
@@ -1414,8 +1467,15 @@ class _Planner:
                 categories.append((key, live))
             else:
                 self.add(ForgetChannel(None, key, key))
+        archived = {k: i for k, i in self.s.channel_ids.items() if is_archive_key(k)}
+        archived |= self.adopted_archives
         for action in archive_actions(
-            self.s, self.live, archive, self.staff_keys, create_group=CREATE, archive_group=ARCHIVE
+            archived,
+            self.live,
+            archive,
+            self.staff_keys,
+            create_group=CREATE,
+            archive_group=ARCHIVE,
         ):
             self.creates += isinstance(action, CreateChannel)
             self.add(action)
@@ -1586,6 +1646,7 @@ def plan_server(snapshot: Snapshot, live: Live, mode: Mode) -> tuple[Plan, _Plan
     planner.plan_fixed_channels()
     planner.plan_general_channels()
     planner.plan_verify()
+    planner.plan_archived_categories()
     planner.plan_archive()
     planner.plan_missing_overwrites()
     planner.plan_staff_access()

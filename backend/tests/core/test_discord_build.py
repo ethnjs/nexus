@@ -11,16 +11,19 @@ from app.core.discord.build import (
     MOVE_ABOVE_LOBOT,
     PLAN_CHANGED,
     VOLUNTEER_GUIDE_URL,
+    Snapshot,
     Target,
     above_bot_message,
     claim_build,
     claim_sync,
+    match_event_channels,
     parse_roles,
     prepare,
     ranked_roles,
     release_sync,
     run_build,
 )
+from app.core.discord.layout import ChannelSpec, Layout
 from app.models.discord import (
     DiscordGuildLink,
     DiscordManagedChannel,
@@ -252,6 +255,24 @@ class TestPlaceGenerals:
         await _build(db, link, scope)
         assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["general"]
 
+    async def test_adding_lobot_back_keeps_archived_last(self, db, link, guild, scope, events):
+        await _build(db, link, scope)
+        db.delete(events["Anatomy C"])
+        db.commit()
+        await _build(db, link, scope, reset=True)
+        archived = guild.channel("Archived", GUILD_CATEGORY)
+        db.delete(link)
+        db.commit()
+        relinked = DiscordGuildLink(
+            tournament_id=link.tournament_id, track_id=link.track_id, guild_id=GUILD_ID
+        )
+        db.add(relinked)
+        db.commit()
+
+        await _build(db, relinked, scope)
+        assert relinked.archived_category_id == int(archived["id"])
+        assert guild.category_names()[-1] == "Archived"
+
     async def test_adding_lobot_back_adopts_each_general_in_its_category(
         self, db, link, guild, scope
     ):
@@ -314,6 +335,38 @@ class TestAdoption:
         [row] = mock_discord_rest.posted[verify_id][old]["components"]
         verified = int(guild.role("Verified")["id"])
         assert row["components"][0]["custom_id"] == f"nexus:verify:{verified}"
+
+
+def _snapshot(channel_ids: dict[str, int], specs: list[ChannelSpec]) -> Snapshot:
+    layout = Layout(roles=(), categories=(), channels=tuple(specs))
+    return Snapshot(
+        link_id=1,
+        guild_id=GUILD_ID,
+        tournament_id=1,
+        built=True,
+        layout=layout,
+        role_ids={},
+        tiers={},
+        channel_ids=channel_ids,
+        verify_message_id=None,
+        relayout=lambda _occupancy: layout,
+    )
+
+
+def test_merging_then_splitting_gives_each_event_its_channel_back():
+    """Events 9 and 10: the lowest event id keeps the channel, compared as numbers, whichever
+    channel the layout lists first."""
+    merged = ChannelSpec("event:9,10", "circuit-lab-bc", "other", (9, 10))
+    _, rekeys = match_event_channels(_snapshot({"event:9": 100, "event:10": 200}, [merged]))
+    assert rekeys == [("event:9", "event:9,10")]
+
+    split = [
+        ChannelSpec("event:10", "circuit-lab-b", "other", (10,)),
+        ChannelSpec("event:9", "circuit-lab-c", "other", (9,)),
+    ]
+    snapshot, rekeys = match_event_channels(_snapshot({"event:9,10": 100}, split))
+    assert rekeys == [("event:9,10", "event:9")]
+    assert snapshot.channel_ids == {"event:9": 100}
 
 
 def test_the_above_lobot_warning_names_at_most_three_roles():

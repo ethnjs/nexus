@@ -733,20 +733,42 @@ class TestLayout:
         await self._structure(db, built, scope)
         assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
 
+    async def _merge(self, db, built, scope, events, merge=True):
+        if events["Circuit Lab B"].event_id is None:
+            category = EventCategory(name="Lab")
+            db.add(category)
+            db.flush()
+            catalog = Event(name="Circuit Lab", category_id=category.id)
+            db.add(catalog)
+            db.flush()
+            for name in ("Circuit Lab B", "Circuit Lab C"):
+                events[name].event_id = catalog.id
+        built.merge_divisions = merge
+        await self._structure(db, built, scope)
+
     async def test_turning_merge_on_merges_at_the_next_sync(self, db, built, guild, scope, events):
         circuit_b = guild.channel("circuit-lab-b")
-        category = EventCategory(name="Lab")
-        db.add(category)
-        db.flush()
-        catalog = Event(name="Circuit Lab", category_id=category.id)
-        db.add(catalog)
-        db.flush()
-        for name in ("Circuit Lab B", "Circuit Lab C"):
-            events[name].event_id = catalog.id
-        built.merge_divisions = True
-        await self._structure(db, built, scope)
+        await self._merge(db, built, scope, events)
         assert circuit_b["name"] == "circuit-lab-bc"
         assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["circuit-lab-c"]
+
+    async def test_an_archived_channel_is_left_to_staff(self, db, built, guild, scope, events):
+        circuit_c = guild.channel("circuit-lab-c")
+        await self._merge(db, built, scope, events)
+        assert guild.overwrite(circuit_c, int(guild.role("Circuit Lab C")["id"])) is None
+        assert guild.overwrite(circuit_c, GUILD_ID) == (0, VIEW_CHANNEL)
+        staff = int(guild.role("Volunteer Coordinator")["id"])
+        assert guild.overwrite(circuit_c, staff) == (STAFF_OVERWRITE, 0)
+
+    async def test_splitting_gives_each_division_its_channel_back(
+        self, db, built, guild, scope, events
+    ):
+        circuit_b = guild.channel("circuit-lab-b")
+        await self._merge(db, built, scope, events)
+        await self._merge(db, built, scope, events, merge=False)
+        assert circuit_b["name"] == "circuit-lab-b"
+        rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
 
     async def test_a_deleted_buildings_category_is_deleted(self, db, built, guild, scope, events):
         db.delete(events["Circuit Lab B"].track_details[0].building)
