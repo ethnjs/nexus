@@ -53,7 +53,7 @@ from app.core.tournament.form_prerequisites import (
     member_meets_form_prerequisites,
     role_ids_by_membership,
 )
-from app.core.tournament.memberships import get_membership_by_user, resolve_person_refs
+from app.core.tournament.memberships import get_own_membership, resolve_person_refs
 from app.core.tournament.onboarding import (
     exempt_from_onboarding,
     next_required_onboarding_form_id,
@@ -225,7 +225,7 @@ def list_my_tournament_forms(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    membership = get_membership_by_user(db, tournament_id, current_user.id)
+    membership = get_own_membership(db, tournament_id, current_user)
     if membership is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Tournament membership not found"
@@ -1084,7 +1084,7 @@ def _respondent_key(db: Session, form: Form, user: User) -> dict[str, int] | Non
     if form.owner_type == "chapter":
         return {"user_id": user.id}
     assert form.tournament_id is not None
-    membership = get_membership_by_user(db, form.tournament_id, user.id)
+    membership = get_own_membership(db, form.tournament_id, user)
     return {"membership_id": membership.id} if membership else None
 
 

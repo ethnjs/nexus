@@ -781,8 +781,8 @@ class TournamentMembership(Base):
     # only catch up at the next progress call.
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # Null only while an import has attached an account that existed before it, until its owner
-    # accepts. Until then staff see only what the import itself wrote (PENDING_HIDDEN).
+    # Null while a member an import added hasn't accepted (staff see their `person` until then),
+    # and always for a guest.
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     # Consent covers both is_over_18 and is_over_21. Null is unanswered: declining deletes the

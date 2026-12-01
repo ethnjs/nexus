@@ -28,7 +28,6 @@ from app.core.tournament.field_groups import (
     dump_exclude,
     field_selection,
     loader_options,
-    member_exclude,
     resolve_fields,
     wants,
 )
@@ -45,7 +44,7 @@ from app.core.tournament.memberships import (
     enrich_built_groups,
     gate_age_flags,
     get_custom_form_answers,
-    get_membership_by_user,
+    get_own_membership,
     onboarding_reads,
     resolve_person_refs,
 )
@@ -114,7 +113,8 @@ def _build_me_response(
         id=membership.id,
         created_at=membership.created_at,
         updated_at=membership.updated_at,
-        user=validate_requested(UserFullResponse, membership.user, (exclude or {}).get("user")),
+        # The caller, rather than membership.user: a membership awaiting them isn't linked yet.
+        user=validate_requested(UserFullResponse, current_user, (exclude or {}).get("user")),
         is_owner=is_owner,
         permissions=permissions,
         needs_age_consent=needs_age_consent,
@@ -228,11 +228,8 @@ def list_memberships(
         max_rank=max_rank,
     )
     memberships = query.order_by(TournamentMembership.id).all()
-    excludes = [member_exclude(requested, m) for m in memberships]
-    responses = [
-        validate_requested(MembershipFullResponse, m, exclude)
-        for m, exclude in zip(memberships, excludes, strict=True)
-    ]
+    exclude = dump_exclude(requested)
+    responses = [validate_requested(MembershipFullResponse, m, exclude) for m in memberships]
     if wants(requested, MEMBERSHIP):
         _resolve_join_code_creators(db, tournament_id, memberships, responses)
     enrich_built_groups(db, tournament, requested, memberships, responses, onboarding_paths=paths)
@@ -244,7 +241,7 @@ def list_memberships(
             surface,
             gate_age_flags(membership, resp.model_dump(mode="json", exclude=exclude)),
         )
-        for membership, resp, exclude in zip(memberships, responses, excludes, strict=True)
+        for membership, resp in zip(memberships, responses, strict=True)
     ]
     return JSONResponse(data)
 
@@ -296,10 +293,10 @@ def get_my_membership(
     # row, gets back id=None rather than a 404.
     tournament = get_tournament(tournament_id, db)
 
-    membership = get_membership_by_user(
+    membership = get_own_membership(
         db,
         tournament_id,
-        current_user.id,
+        current_user,
         # The role rides along on each assignment via its own lazy="joined".
         selectinload(TournamentMembership.track_assignments),
     )
@@ -325,10 +322,10 @@ def set_my_age_disclosure(
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
-    membership = get_membership_by_user(
+    membership = get_own_membership(
         db,
         tournament_id,
-        current_user.id,
+        current_user,
         # The role rides along on each assignment via its own lazy="joined".
         selectinload(TournamentMembership.track_assignments),
     )
@@ -363,16 +360,17 @@ def accept_my_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Accept a membership an import added you to, which lets the tournament's staff see your
-    contact info and profile, and your age group when the tournament collects it. Accepting a
-    membership that isn't pending changes nothing."""
+    """Accept a membership an import added you to. It's linked to your account, and the details
+    the import entered for you are replaced by your own profile, which the tournament's staff
+    then see, with your age group when the tournament collects it. Accepting a membership that
+    isn't pending changes nothing."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
-    membership = get_membership_by_user(
+    membership = get_own_membership(
         db,
         tournament_id,
-        current_user.id,
+        current_user,
         selectinload(TournamentMembership.track_assignments),
     )
     if not membership:
@@ -380,9 +378,12 @@ def accept_my_membership(
 
     if membership.is_pending:
         now = datetime.now(UTC)
+        membership.user_id = current_user.id
         membership.accepted_at = now
         if tournament.collect_is_over_18 or tournament.collect_is_over_21:
             membership.age_consented_at = now
+        if membership.person is not None:
+            db.delete(membership.person)
         log_action(
             db,
             tournament_id,
@@ -441,7 +442,7 @@ def membership_detail(
         joinedload(TournamentMembership.user),
         *loader_options(requested),
     )
-    exclude = member_exclude(requested, m)
+    exclude = dump_exclude(requested)
     resp = validate_requested(MembershipFullResponse, m, exclude)
     # The built groups, which the ORM rows can't supply.
     if wants(requested, CUSTOM):
@@ -486,13 +487,12 @@ def update_membership(
 
     db.commit()
     db.refresh(m)
-    exclude = member_exclude(None, m)
-    resp = validate_requested(MembershipFullResponse, m, exclude)
+    resp = MembershipFullResponse.model_validate(m)
     resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
     resp.event_preferences = build_event_preferences(db, m)
     resp.lunch = build_lunch(db, m)
     resp.track_statuses = build_track_statuses(db, m)
-    return JSONResponse(gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude)))
+    return JSONResponse(gate_age_flags(m, resp.model_dump(mode="json")))
 
 
 # ---------------------------------------------------------------------------
@@ -516,7 +516,7 @@ def leave_tournament(
             detail="Transfer ownership before leaving this tournament.",
         )
 
-    m = get_membership_by_user(db, tournament_id, current_user.id)
+    m = get_own_membership(db, tournament_id, current_user)
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 

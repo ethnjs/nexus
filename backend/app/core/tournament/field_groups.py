@@ -207,11 +207,6 @@ GROUPS: dict[str, FieldGroup] = {
 
 ALL_GROUPS = frozenset(GROUPS)
 
-# What staff can't see of a pending member (TournamentMembership.accepted_at): everything the
-# account brought with it rather than what the import wrote.
-PENDING_HIDDEN = frozenset({CONTACT, PROFILE, AGE, NOTES})
-PENDING_HIDDEN_USER_KEYS = frozenset({"pronouns"})
-
 
 def parse_fields(raw: str | None) -> frozenset[str] | None:
     """Parse the `fields` query param.
@@ -265,18 +260,6 @@ def dump_exclude(requested: frozenset[str] | None) -> dict | None:
     if user:
         exclude["user"] = user
     return exclude or None
-
-
-def member_exclude(requested: frozenset[str] | None, membership) -> dict | None:
-    """dump_exclude for one member as staff see them, which leaves out PENDING_HIDDEN while the
-    member is pending on their own account. Serves validate_requested too, so hidden data is
-    never read. What staff or an import entered (`person`) is never hidden."""
-    if not membership.is_pending or membership.person is not None:
-        return dump_exclude(requested)
-    exclude = dump_exclude((ALL_GROUPS if requested is None else requested) - PENDING_HIDDEN)
-    assert exclude is not None
-    exclude["user"] = set(exclude.get("user", ())) | PENDING_HIDDEN_USER_KEYS
-    return exclude
 
 
 def loader_options(requested: frozenset[str] | None) -> list:
