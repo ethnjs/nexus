@@ -500,8 +500,8 @@ def update_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
-    """Edit a member's notes. For a guest or pending member, also replace the details entered
-    for them (`person`), or switch them between guest and pending (`is_guest`). Becoming pending
+    """Edit a member's notes. For a guest, also replace the details entered for them (`person`).
+    A guest or pending member can be switched between the two (`is_guest`). Becoming pending
     needs an email: an account with it is linked when its owner accepts, and with none an
     invited account is made. `send_email` then emails them to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
@@ -513,11 +513,11 @@ def update_membership(
     if payload.notes is not None:
         m.notes = payload.notes
     if payload.person is not None:
-        if m.person is None:
+        if not m.is_guest:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="Only a guest's or pending member's details are entered here. Members "
-                "edit their own profile.",
+                detail="Only a guest's details can be edited. An invited member's come from "
+                "their invitation, and members edit their own profile.",
             )
         changes = set_person(db, m, payload.person.model_dump())
         _flush_person(db)

@@ -18,6 +18,7 @@ import { MemberSections } from "@/components/tournament/members/sections/MemberS
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Checkbox } from "@/components/ui/Checkbox";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconEdit, IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -201,8 +202,10 @@ export function MemberPanel({
       .filter((id) => Number.isInteger(id)),
   );
 
-  const editable =
-    !!full && (full.is_guest || full.is_pending) && !isArchived && canEditMember(full);
+  const manageable = !!full && !isArchived && canEditMember(full);
+  // Only a guest's details are staff's to edit; an invited member's came with their invitation.
+  const editable = manageable && !!full?.is_guest;
+  const [confirmingGuest, setConfirmingGuest] = useState(false);
 
   function startEditing() {
     if (!full) return;
@@ -217,7 +220,7 @@ export function MemberPanel({
     if (!full || !draft) return;
     setSaveError(undefined);
     const problems = personDraftErrors(draft);
-    if (switching && full.is_guest && !draft.email?.trim())
+    if (switching && !draft.email?.trim())
       problems.email = "Add an email to ask them to make an account.";
     setFieldErrors(problems);
     if (Object.keys(problems).length > 0) return;
@@ -225,7 +228,7 @@ export function MemberPanel({
     try {
       const updated = await membersApi.update(tournamentId, membershipId, {
         person: personWrite(draft),
-        ...(switching && { is_guest: !full.is_guest, send_email: full.is_guest && sendEmail }),
+        ...(switching && { is_guest: false, send_email: sendEmail }),
       });
       onUpdated?.(updated);
       setDraft(null);
@@ -265,6 +268,16 @@ export function MemberPanel({
       }
       headerActions={
         <>
+          {manageable && full?.is_pending && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmingGuest(true)}
+            >
+              Make guest
+            </Button>
+          )}
           {editable && !draft && (
             <Button
               type="button"
@@ -360,22 +373,18 @@ export function MemberPanel({
             <MemberDetailsForm
               draft={draft}
               onChange={setDraft}
-              guest={full.is_guest !== switching}
+              guest={!switching}
               errors={fieldErrors}
               onErrorsChange={setFieldErrors}
             />
             <Card radius="lg" style={{ padding: "16px 20px" }}>
               <SwitchRow
-                label={full.is_guest ? "Ask them to make an account" : "Make them a guest"}
-                helper={
-                  full.is_guest
-                    ? "They become pending: they sign in with their email and accept, and their own profile replaces these details."
-                    : "They won't be asked to make an account. An account an import made for them is let go."
-                }
+                label="Ask them to make an account"
+                helper="They become invited: they sign in with their email and accept, and their own profile replaces these details."
                 checked={switching}
                 onChange={setSwitching}
               />
-              {switching && full.is_guest && (
+              {switching && (
                 <div
                   style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}
                 >
@@ -418,6 +427,22 @@ export function MemberPanel({
           </>
         )}
       </div>
+      {confirmingGuest && full && (
+        <ConfirmModal
+          title="Make them a guest?"
+          description="They won't be asked to make an account, and an account an import made for them is let go. You can edit their details as a guest."
+          confirmLabel="Make guest"
+          variant="primary"
+          onConfirm={async () => {
+            const updated = await membersApi.update(tournamentId, membershipId, {
+              is_guest: true,
+            });
+            onUpdated?.(updated);
+            setMemberVersion((v) => v + 1);
+          }}
+          onClose={() => setConfirmingGuest(false)}
+        />
+      )}
       {showSectionsModal && (
         <MemberPanelConfigModal
           tournamentId={tournamentId}
