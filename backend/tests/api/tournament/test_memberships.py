@@ -20,7 +20,7 @@ from app.models.models import (
     TournamentRole,
     TournamentTrackAssignment,
 )
-from tests.conftest import grant_role, login, primary_track_id, set_display_config
+from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
 
 
 def _cond(field, *values, group=None, op="any_of") -> dict:
@@ -155,7 +155,7 @@ def _make_field(
 
 
 def _make_answer(db, user_id, form, field, value):
-    response = FormResponse(form_id=form.id, user_id=user_id)
+    response = form_response(db, form, user_id)
     db.add(response)
     db.flush()
     answer = FormAnswer(response_id=response.id, field_id=field.id, value=value)
@@ -219,7 +219,7 @@ def test_fields_narrows_to_the_named_groups(client, td_user, td_tournament, db):
 
 def test_onboarding_group_lists_the_members_path(client, td_user, td_tournament, db):
     """An archived step stays on the path only if answered; drafts never show."""
-    from app.models.models import Form, FormResponse, TournamentForm
+    from app.models.models import Form, TournamentForm
 
     u = _make_user(db, "alice@example.com")
     _make_membership(db, td_tournament.id, u["id"])
@@ -244,8 +244,8 @@ def test_onboarding_group_lists_the_members_path(client, td_user, td_tournament,
         steps.append(form)
     db.add_all(
         [
-            FormResponse(form_id=steps[0].id, user_id=u["id"]),
-            FormResponse(form_id=steps[2].id, user_id=u["id"]),
+            form_response(db, steps[0], u["id"]),
+            form_response(db, steps[2], u["id"]),
         ]
     )
     db.commit()
@@ -1399,7 +1399,6 @@ class TestRosterFilters:
         ]
 
     def test_onboarding_filter(self, client, db, td_user, td_tournament):
-        from app.models.models import FormResponse
 
         steps = []
         for order in (1, 2):
@@ -1414,7 +1413,7 @@ class TestRosterFilters:
         for email, count in answered.items():
             user = _db_user_for_filter(db, email)
             _make_membership(db, td_tournament.id, user.id)
-            db.add_all(FormResponse(form_id=form.id, user_id=user.id) for form in steps[:count])
+            db.add_all(form_response(db, form, user.id) for form in steps[:count])
         db.commit()
 
         login(client, "td@test.com", "tdpass")
@@ -2433,7 +2432,7 @@ def test_get_my_membership_needs_onboarding_until_steps_are_answered(
     url = f"/tournaments/{td_tournament.id}/members/me/?fields=roles"
 
     assert client.get(url).json()["needs_onboarding"] is True
-    db.add(FormResponse(form_id=step.id, user_id=other_user.id))
+    db.add(form_response(db, step, other_user.id))
     db.commit()
     assert client.get(url).json()["needs_onboarding"] is False
 
@@ -2711,7 +2710,7 @@ def test_age_disclosure_decline_removes_membership(client, td_user, td_tournamen
     db.expire_all()
     assert db.get(TournamentMembership, membership_id) is None
     assert db.query(TournamentMembershipLunch).filter_by(membership_id=membership_id).count() == 0
-    assert db.query(FormResponse).filter_by(user_id=other_user.id).count() == 0
+    assert db.query(FormResponse).filter_by(membership_id=membership_id).count() == 0
     assert td_tournament.id not in {t["id"] for t in client.get("/tournaments/me/").json()}
 
 
@@ -2811,8 +2810,7 @@ def test_delete_membership(client, td_user, td_tournament, db):
 
 
 def test_delete_membership_deletes_form_responses(client, td_user, td_tournament, db):
-    """A removed member's answers to this tournament's forms go with them —
-    FormResponse is keyed by user, not membership, so nothing cascades."""
+    """A removed member's answers to this tournament's forms go with them."""
     u = _make_user(db)
     m = _make_membership(db, td_tournament.id, u["id"])
     form = _make_form(db, td_user, td_tournament.id)
@@ -2822,30 +2820,8 @@ def test_delete_membership_deletes_form_responses(client, td_user, td_tournament
     login(client, "td@test.com", "tdpass")
     assert client.delete(f"/tournaments/{td_tournament.id}/members/{m.id}/").status_code == 204
 
-    assert db.query(FormResponse).filter_by(user_id=u["id"]).count() == 0
-    # Answers ride the response's FK cascade, which a bulk delete relies on.
+    assert db.query(FormResponse).filter_by(form_id=form.id).count() == 0
     assert db.query(FormAnswer).filter_by(field_id=field.id).count() == 0
-
-
-def test_delete_membership_keeps_other_tournaments_responses(
-    client,
-    td_user,
-    td_tournament,
-    other_tournament,
-    db,
-):
-    """Scoped to the tournament being left — the same user's answers to a
-    different tournament's form are none of this removal's business."""
-    u = _make_user(db)
-    m = _make_membership(db, td_tournament.id, u["id"])
-    other_form = _make_form(db, td_user, other_tournament.id)
-    other_field = _make_field(db, other_form)
-    _make_answer(db, u["id"], other_form, other_field, "green")
-
-    login(client, "td@test.com", "tdpass")
-    assert client.delete(f"/tournaments/{td_tournament.id}/members/{m.id}/").status_code == 204
-
-    assert db.query(FormResponse).filter_by(form_id=other_form.id, user_id=u["id"]).count() == 1
 
 
 def test_delete_membership_not_found(client, td_user, td_tournament):

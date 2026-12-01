@@ -32,6 +32,7 @@ def upgrade() -> None:
             nullable=True,
         ),
     )
+    op.alter_column("form_responses", "user_id", existing_type=sa.Integer(), nullable=True)
     op.execute(
         "UPDATE form_responses AS r "
         "SET membership_id = m.id, user_id = NULL "
@@ -39,7 +40,6 @@ def upgrade() -> None:
         "WHERE f.id = r.form_id AND f.owner_type = 'tournament' "
         "AND m.tournament_id = f.tournament_id AND m.user_id = r.user_id"
     )
-    op.alter_column("form_responses", "user_id", existing_type=sa.Integer(), nullable=True)
     op.create_unique_constraint(
         "uq_form_response_per_membership", "form_responses", ["form_id", "membership_id"]
     )

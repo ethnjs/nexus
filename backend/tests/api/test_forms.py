@@ -28,7 +28,7 @@ from app.models.models import (
     utcnow,
 )
 from tests.api.chapter._helpers import make_chapter, make_university, make_user
-from tests.conftest import grant_role, login, primary_track_id
+from tests.conftest import form_response, grant_role, login, primary_track_id
 
 # ---------------------------------------------------------------------------
 # Builders
@@ -518,7 +518,7 @@ class TestMemberFormFlow:
         open_form = self._form(db, td_user, td_tournament, "A Lunch")
         blocked_form = self._form(db, td_user, td_tournament, "B Judges", prerequisites=supervisors)
         membership = grant_role(db, td_tournament, other_user, "Runner")
-        db.add(FormResponse(form_id=answered.id, user_id=other_user.id))
+        db.add(form_response(db, answered, other_user.id))
         db.commit()
         login(client, "td@test.com", "tdpass")
 
@@ -600,8 +600,8 @@ class TestMyTournamentForms:
         next_onboarding = self._form(db, td_user, td_tournament, is_onboarding=True, order=2)
         db.add_all(
             [
-                FormResponse(form_id=completed_archived.id, user_id=other_user.id),
-                FormResponse(form_id=completed_onboarding.id, user_id=other_user.id),
+                form_response(db, completed_archived, other_user.id),
+                form_response(db, completed_onboarding, other_user.id),
             ]
         )
         db.commit()
@@ -652,8 +652,8 @@ class TestMyTournamentForms:
         locked = self._form(db, td_user, td_tournament)
         db.add_all(
             [
-                FormResponse(form_id=editable.id, user_id=other_user.id),
-                FormResponse(form_id=locked.id, user_id=other_user.id),
+                form_response(db, editable, other_user.id),
+                form_response(db, locked, other_user.id),
             ]
         )
         db.commit()
@@ -786,7 +786,7 @@ class TestOnboardingGate:
         assert submit.status_code == 403
 
         assert client.get(f"/forms/{step.id}/").status_code == 200
-        db.add(FormResponse(form_id=step.id, user_id=other_user.id))
+        db.add(form_response(db, step, other_user.id))
         db.commit()
         assert client.get(f"/forms/{form.id}/").status_code == 200
 
@@ -850,7 +850,7 @@ class TestRespondentNotFound:
                 prerequisites=_requires_role(_role(db, td_tournament, "Volunteer")),
             )
         )
-        db.add(FormResponse(form_id=form.id, user_id=other_user.id))
+        db.add(form_response(db, form, other_user.id))
         db.commit()
         login(client, "other@test.com", "otherpass")
 
@@ -983,7 +983,7 @@ class TestUpdateArchiveDeleteForm:
 
     def test_delete_blocked_when_responses_exist(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=td_user.id))
+        db.add(form_response(db, form, td_user.id))
         db.commit()
         login(client, "td@test.com", "tdpass")
         res = client.delete(f"/forms/{form.id}/")
@@ -2595,6 +2595,13 @@ class TestSubmitResponse:
         assert res.status_code == 200
         data = res.json()
         assert data["form_id"] == form.id
+        membership = (
+            db.query(TournamentMembership)
+            .filter_by(tournament_id=td_tournament.id, user_id=td_user.id)
+            .one()
+        )
+        assert data["membership_id"] == membership.id
+        assert data["user_id"] is None
         assert len(data["answers"]) == 1
         assert data["answers"][0]["value"] == ["opt_1"]
 
@@ -2615,12 +2622,7 @@ class TestSubmitResponse:
         )
 
         assert res.status_code == 409
-        assert (
-            db.query(FormResponse)
-            .filter(FormResponse.form_id == form.id, FormResponse.user_id == td_user.id)
-            .count()
-            == 1
-        )
+        assert db.query(FormResponse).filter(FormResponse.form_id == form.id).count() == 1
         answer = (
             db.query(FormAnswer).join(FormResponse).filter(FormResponse.form_id == form.id).one()
         )
@@ -2643,6 +2645,24 @@ class TestSubmitResponse:
         login(client, "other@test.com", "otherpass")
         res = client.post(f"/forms/{form.id}/responses/", json={"answers": []})
         assert res.status_code == 404
+
+    def test_site_admin_without_membership_cannot_respond(
+        self, client, db, td_user, td_tournament, admin_user
+    ):
+        """An admin can open any form, but a tournament response belongs to a
+        membership, so there's nothing to attach theirs to."""
+        form = _make_form(db, td_user, td_tournament, status="published")
+        form.allow_response_edits = True
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+
+        submit = client.post(f"/forms/{form.id}/responses/", json={"answers": []})
+        patch = client.patch(f"/forms/{form.id}/responses/me/", json={"answers": []})
+
+        assert submit.status_code == 403
+        assert patch.status_code == 403
+        assert client.get(f"/forms/{form.id}/responses/me/").status_code == 404
+        assert db.query(FormResponse).filter_by(form_id=form.id).count() == 0
 
     def test_draft_form_rejects_submission(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)  # draft by default
@@ -4132,7 +4152,7 @@ class TestListAndMyResponses:
     def test_manager_can_list_responses(self, client, db, td_user, td_tournament, other_user):
         grant_role(db, td_tournament, other_user, "Runner")
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=other_user.id))
+        db.add(form_response(db, form, other_user.id))
         db.commit()
         login(client, "td@test.com", "tdpass")
         res = client.get(f"/forms/{form.id}/responses/")
@@ -4151,12 +4171,14 @@ class TestListAndMyResponses:
 
     def test_me_returns_own_response(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=td_user.id))
+        response = form_response(db, form, td_user.id)
+        db.add(response)
         db.commit()
         login(client, "td@test.com", "tdpass")
         res = client.get(f"/forms/{form.id}/responses/me/")
         assert res.status_code == 200
-        assert res.json()["user_id"] == td_user.id
+        assert res.json()["membership_id"] == response.membership_id
+        assert res.json()["user_id"] is None
 
     def test_me_404_when_no_response(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
@@ -4170,7 +4192,7 @@ class TestListResponsesRespondent:
     def test_includes_respondent_identity(self, client, db, td_user, td_tournament, other_user):
         membership = grant_role(db, td_tournament, other_user, "Runner")
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=other_user.id))
+        db.add(form_response(db, form, other_user.id))
         db.commit()
         login(client, "td@test.com", "tdpass")
 
@@ -4181,7 +4203,7 @@ class TestListResponsesRespondent:
 
     def test_me_has_no_respondent(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=td_user.id))
+        db.add(form_response(db, form, td_user.id))
         db.commit()
         login(client, "td@test.com", "tdpass")
         assert "respondent" not in client.get(f"/forms/{form.id}/responses/me/").json()
@@ -4199,7 +4221,7 @@ class TestDeleteResponse:
         field = _make_field(
             db, form, field_key="color", question_type="short_text", config={"required": False}
         )
-        response = FormResponse(form_id=form.id, user_id=other_user.id)
+        response = form_response(db, form, other_user.id)
         db.add(response)
         db.flush()
         db.add(FormAnswer(response_id=response.id, field_id=field.id, value="blue"))

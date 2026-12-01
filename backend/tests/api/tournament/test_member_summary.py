@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from app.models.models import (
     Form,
     FormField,
-    FormResponse,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipAvailability,
@@ -14,7 +13,7 @@ from app.models.models import (
     TournamentShift,
     User,
 )
-from tests.conftest import grant_role, login, primary_track_id
+from tests.conftest import form_response, grant_role, login, primary_track_id
 
 
 def _url(tournament):
@@ -235,8 +234,8 @@ def test_onboarding_counts_each_members_own_path(
     grant_role(db, td_tournament, admin_user, "Lead Event Supervisor")
     db.add_all(
         [
-            FormResponse(form_id=steps[0].id, user_id=other_user.id),
-            FormResponse(form_id=steps[0].id, user_id=admin_user.id),
+            form_response(db, steps[0], other_user.id),
+            form_response(db, steps[0], admin_user.id),
         ]
     )
     db.commit()

@@ -3,12 +3,11 @@
 from app.models.models import (
     Form,
     FormField,
-    FormResponse,
     TournamentForm,
     TournamentMembership,
     TournamentRole,
 )
-from tests.conftest import grant_role, login
+from tests.conftest import form_response, grant_role, login
 
 
 def _make_form(db, user, tournament, *, name="Onboarding form", status="published"):
@@ -49,7 +48,7 @@ def _as_steps(*forms):
 
 
 def _answer(db, user, *forms):
-    db.add_all([FormResponse(form_id=form.id, user_id=user.id) for form in forms])
+    db.add_all([form_response(db, form, user.id) for form in forms])
 
 
 def _membership(db, tournament_id, user_id):
@@ -319,10 +318,10 @@ def test_progress_returns_next_form_then_snapshots_completion(
     login(client, "other@test.com", "otherpass")
 
     initial = client.post(f"/tournaments/{td_tournament.id}/onboarding/progress/")
-    db.add(FormResponse(form_id=first.id, user_id=other_user.id))
+    db.add(form_response(db, first, other_user.id))
     db.commit()
     after_first = client.post(f"/tournaments/{td_tournament.id}/onboarding/progress/")
-    db.add(FormResponse(form_id=second.id, user_id=other_user.id))
+    db.add(form_response(db, second, other_user.id))
     db.commit()
     complete = client.post(f"/tournaments/{td_tournament.id}/onboarding/progress/")
 
