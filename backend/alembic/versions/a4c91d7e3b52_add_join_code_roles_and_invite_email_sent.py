@@ -6,7 +6,7 @@ audit entry ({emails, join_code, failed}) as invite_email_sent
 the join code as it is now, since the old entries didn't record it.
 
 Revision ID: a4c91d7e3b52
-Revises: f7a3d8e2c614
+Revises: 46a684f0c92d
 Create Date: 2026-11-26
 
 """
@@ -19,7 +19,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "a4c91d7e3b52"
-down_revision: str | Sequence[str] | None = "f7a3d8e2c614"
+down_revision: str | Sequence[str] | None = "46a684f0c92d"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
