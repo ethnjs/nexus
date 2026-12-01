@@ -4,9 +4,9 @@ import { startTransition, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
-import { InvitedBadge } from "@/components/tournament/members/InvitedBadge";
 import { MEMBER_PANEL_WIDTH } from "@/components/tournament/members/MemberPanel";
 import { MemberPanelConfigModal } from "@/components/tournament/members/MemberPanelConfigModal";
+import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -189,10 +189,7 @@ export function ImportPreviewPanel({
               <LoadingState />
             ) : (
               <>
-                <ProfileHeader
-                  user={preview.user}
-                  badges={preview.is_invited ? <InvitedBadge /> : undefined}
-                />
+                <ProfileHeader user={preview.user} badges={memberStatusBadges(preview)} />
                 <MemberSections
                   tournamentId={tournamentId}
                   membership={preview}

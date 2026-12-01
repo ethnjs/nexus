@@ -178,8 +178,7 @@ def _redeem_tournament_code(
         join_code_id=join_code.id,
     )
     if collects_age_flag:
-        membership.age_disclosure = "consented"
-        membership.age_disclosure_at = datetime.now(UTC)
+        membership.age_consented_at = datetime.now(UTC)
     membership.track_assignments = [
         TournamentTrackAssignment(role_id=role.id, is_tournament_wide=True)
         for role in _grantable_roles(join_code)

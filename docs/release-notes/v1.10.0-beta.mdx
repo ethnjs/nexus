@@ -18,15 +18,16 @@ Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS.
 - A checklist beside the builder shows which columns are used, and clicking one opens its question.
 - Choose **Run import** to check the rows first. The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything. It also lists everyone in the file: click someone to see their member panel as it will look after the import, so you can check that availability, event preferences and other answers land where you expect. Then import.
 - Imported people join the tournament, and their answers show on the Members page like any other form's. Members can open their imported response from their overview, but they can't edit it.
+- People who already had a NEXUS account are asked to accept before you see anything they didn't give you. Until then, the Members page shows them with a **Pending** badge, and you see only what you imported: no contact info, profile, pronouns or age group. They accept or leave the next time they open the tournament or their imported response. If they leave, their imported response is deleted.
 - Running an import again replaces the responses of the people in the file and keeps everyone else's.
-- The audit log records each account an import creates, each person it adds to the tournament, and each email it sends, including whether the email went out.
+- The audit log records each account an import creates, each person it adds to the tournament, each email it sends, including whether the email went out, and whether each person with an existing account accepted or left.
 
 ### Emails for imported people
 
 Turn on **Email people** when you import to let the people you added know.
 
 - Someone new to NEXUS gets an email to create their account.
-- Someone who already has an account gets an email to sign in.
+- Someone who already has an account gets an email to sign in, and is asked to accept joining the tournament.
 - Both emails take them to their imported response afterward.
 - Only people the import adds to the tournament are emailed, so importing again never emails anyone twice.
 - Members who haven't created their account yet show an **Invited** badge on the Members page.

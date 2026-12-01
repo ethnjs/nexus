@@ -564,7 +564,7 @@ class Tournament(Base):
     # TD opt-in to collecting each age threshold. Off by default — a member
     # never has to disclose either flag unless the TD turns this on, and even
     # then only after the member explicitly consents (see
-    # TournamentMembership.age_disclosure). Independent of each other: a TD
+    # TournamentMembership.age_consented_at). Independent of each other: a TD
     # can collect just one.
     collect_is_over_18: Mapped[bool] = mapped_column(Boolean, default=False)
     collect_is_over_21: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -759,10 +759,14 @@ class TournamentMembership(Base):
     # only catch up at the next progress call.
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # null = unanswered, "consented" covers both is_over_18 and is_over_21.
-    # Declining deletes the membership, so there's no declined value.
-    age_disclosure: Mapped[str | None] = mapped_column(String(32))
-    age_disclosure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Null only while an import has attached an account that existed before it, until its owner
+    # accepts. Until then staff see only what the import itself wrote (PENDING_HIDDEN).
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    # Consent covers both is_over_18 and is_over_21. Null is unanswered: declining deletes the
+    # membership. Separate from accepted_at because a TD can start collecting age after members
+    # have accepted, and they're asked then.
+    age_consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     notes: Mapped[str | None] = mapped_column(Text)
 
@@ -797,6 +801,15 @@ class TournamentMembership(Base):
     def is_invited(self) -> bool:
         """The member's account waits for its owner to sign up and claim it."""
         return self.user.status == "invited"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.accepted_at is None
+
+    @property
+    def age_disclosure(self) -> str | None:
+        """The API's name for age_consented_at: "consented", or null when unanswered."""
+        return "consented" if self.age_consented_at is not None else None
 
     @property
     def held_roles(self) -> list["TournamentRole"]:

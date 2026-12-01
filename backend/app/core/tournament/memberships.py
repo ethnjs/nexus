@@ -110,12 +110,16 @@ def has_any_membership(user: User, tournament_id: int, db: Session) -> bool:
 def gate_age_flags(membership: TournamentMembership | None, data: dict) -> dict:
     """Drops `is_over_18`/`is_over_21` from a serialized membership response
     dict unless the tournament collects that specific flag AND this
-    membership has consented (`age_disclosure == "consented"`). Omitted
+    membership has consented (`age_consented_at`). Omitted
     entirely rather than sent as `null` — a careless frontend reading
     `null` as "under 18" would be exactly backwards. Applies identically
     regardless of viewer permission: manage_members does not override a
-    member's withheld consent (see TASK.md 2.5)."""
-    consented = membership is not None and membership.age_disclosure == "consented"
+    member's withheld consent, and a pending member's flags stay hidden even after consent."""
+    consented = (
+        membership is not None
+        and membership.age_consented_at is not None
+        and not membership.is_pending
+    )
     tournament = membership.tournament if membership is not None else None
     if not (consented and tournament is not None and tournament.collect_is_over_18):
         data.pop("is_over_18", None)

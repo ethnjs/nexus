@@ -366,6 +366,17 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
 }
 
 
+# Read off the account rather than the membership, so they never match a pending member (whose
+# profile staff can't see), whichever way the condition is negated.
+_PROFILE_FIELDS = frozenset({"competition_event", "volunteer_event", "affiliation", "year_level"})
+
+
+def _accepted_only(field: str, clause):
+    if clause is None or field not in _PROFILE_FIELDS:
+        return clause
+    return clause & TournamentMembership.accepted_at.is_not(None)
+
+
 def roster_condition_problem(condition: FilterCondition) -> str | None:
     """Why the roster can't apply `condition`, or None if it can."""
     ops = ROSTER_FIELD_OPS.get(condition.field)
@@ -485,7 +496,9 @@ def _condition_clause(ctx: _Context, condition: FilterCondition):
     if roster_condition_problem(condition) is not None:
         return None
     if condition.op in ("empty", "not_empty"):
-        present = _present_clause(ctx, condition.field, condition.group)
+        present = _accepted_only(
+            condition.field, _present_clause(ctx, condition.field, condition.group)
+        )
         if present is None:
             return None
         return ~present if condition.op == "empty" else present
@@ -496,8 +509,10 @@ def _condition_clause(ctx: _Context, condition: FilterCondition):
             if (clause := _values_clause(ctx, condition.field, condition.group, [value]))
             is not None
         ]
-        return and_(*each) if each else None
-    clause = _values_clause(ctx, condition.field, condition.group, condition.values)
+        return _accepted_only(condition.field, and_(*each)) if each else None
+    clause = _accepted_only(
+        condition.field, _values_clause(ctx, condition.field, condition.group, condition.values)
+    )
     if clause is None:
         return None
     return ~clause if condition.op == "none_of" else clause
@@ -553,7 +568,7 @@ def filter_age_flags(memberships: list, age_flags: list[str] | None) -> list:
         return memberships
 
     def matches(membership) -> bool:
-        if membership.age_disclosure != "consented":
+        if membership.age_consented_at is None or membership.is_pending:
             return False
         tournament = membership.tournament
         flags = (
@@ -752,7 +767,10 @@ def build_filter_options(db, tournament) -> dict:
 
     member_user_ids = (
         db.query(TournamentMembership.user_id)
-        .filter(TournamentMembership.tournament_id == tournament.id)
+        .filter(
+            TournamentMembership.tournament_id == tournament.id,
+            TournamentMembership.accepted_at.is_not(None),
+        )
         .subquery()
     )
 

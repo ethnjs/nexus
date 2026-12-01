@@ -731,8 +731,7 @@ def main(argv: list[str] | None = None) -> int:
             # Same rule as redeeming a join code: consent is only recorded
             # when the tournament collects an age flag.
             if args.age_consent and collects_age_flag:
-                membership.age_disclosure = "consented"
-                membership.age_disclosure_at = datetime.now(UTC)
+                membership.age_consented_at = datetime.now(UTC)
 
             submitted = []
             if forms:

@@ -223,7 +223,7 @@ class TournamentRead(BaseModel):
     owner_id: int | None = None
     roles: list[RoleRead] = []
     # TD opt-in to collecting each age threshold — see TournamentMembership's
-    # age_disclosure for the per-member consent this gates.
+    # age_consented_at for the per-member consent this gates.
     collect_is_over_18: bool = False
     collect_is_over_21: bool = False
     created_at: datetime

@@ -297,6 +297,8 @@ class MembershipFullResponse(MembershipBaseResponse):
     tournament_id: int
     source: str
     is_invited: bool = False
+    # Imported onto an existing account and not yet accepted: the profile groups are absent.
+    is_pending: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
     # isn't "join_code". Supersedes the bare join_code_id FK.
     join_code: MembershipJoinCodeInfo | None = None
@@ -350,3 +352,6 @@ class MembershipMeResponse(MembershipBaseResponse):
     # True while the member owes an onboarding step and holds no tournament
     # permission. The dashboard sends them into the sequence until it's False.
     needs_onboarding: bool = False
+    # An import added this existing account and the member hasn't accepted yet; drives the
+    # blocking accept-or-leave modal, which comes before the age prompt.
+    needs_acceptance: bool = False

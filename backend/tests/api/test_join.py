@@ -235,8 +235,7 @@ def test_join_tournament_succeeds_with_consent_and_sets_timestamp(
         )
         .first()
     )
-    assert membership.age_disclosure == "consented"
-    assert membership.age_disclosure_at is not None
+    assert membership.age_consented_at is not None
 
 
 def test_join_tournament_ignores_consent_field_when_not_collecting(
@@ -259,7 +258,7 @@ def test_join_tournament_ignores_consent_field_when_not_collecting(
         )
         .first()
     )
-    assert membership.age_disclosure is None
+    assert membership.age_consented_at is None
 
 
 # ---------------------------------------------------------------------------

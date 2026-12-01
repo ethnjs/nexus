@@ -12,7 +12,7 @@ interface AgeDisclosureModalProps {
   onResolved: (updated: MembershipMe) => void;
 }
 
-function thresholdCopy(tournament: Tournament | null): string {
+export function thresholdCopy(tournament: Tournament | null): string {
   if (tournament?.collect_is_over_18 && tournament?.collect_is_over_21) {
     return "which age group you're in: under 18, 18–20, or 21+";
   }

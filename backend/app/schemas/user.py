@@ -164,6 +164,13 @@ class UserFullResponse(UserSlimResponse):
     shirt_size: str | None = None
     dietary_restriction: str | None = None
 
+    @field_validator("tournament_memberships", mode="before")
+    @classmethod
+    def _accepted_only(cls, v: Any) -> Any:
+        """A tournament that imported this person and is waiting on them isn't one they joined,
+        and naming it would tell another tournament's staff about the import."""
+        return [m for m in v if getattr(m, "accepted_at", True) is not None]
+
 
 class OwnedTournamentRef(BaseModel):
     id: int

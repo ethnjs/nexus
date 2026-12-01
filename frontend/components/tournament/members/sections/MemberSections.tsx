@@ -12,6 +12,7 @@ import { CustomResponsesSection } from "@/components/tournament/members/sections
 import { EventPreferencesSection } from "@/components/tournament/members/sections/EventPreferencesSection";
 import { LunchSection } from "@/components/tournament/members/sections/LunchSection";
 import { MembershipSection } from "@/components/tournament/members/sections/MembershipSection";
+import { Banner } from "@/components/ui/Banner";
 import type {
   DisplayConfigSection,
   MembershipFull,
@@ -84,8 +85,15 @@ export function MemberSections(props: MemberSectionsProps) {
 
   return (
     <>
+      {membership.is_pending && (
+        <Banner
+          variant="info"
+          message="Imported onto their existing account. Their contact info and profile show once they accept."
+        />
+      )}
       {sections.map((section) => {
         if (hiddenSections.has(section.id)) return null;
+        if (membership.is_pending && PROFILE_SECTIONS.has(section.id)) return null;
         const body = isCustomSection(section.id) ? (
           // biome-ignore lint/correctness/useJsxKeyInIterable: rendered inside the keyed div below
           <CustomResponsesSection
@@ -100,6 +108,14 @@ export function MemberSections(props: MemberSectionsProps) {
     </>
   );
 }
+
+// Read off the account, so absent for a pending member rather than empty.
+const PROFILE_SECTIONS = new Set([
+  "education",
+  "competition_experience",
+  "volunteer_experience",
+  "logistics",
+]);
 
 // One entry per built-in section id. A table rather than a switch because
 // every arm is the same shape — id in, one component out — and the ids are

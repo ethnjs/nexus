@@ -39,11 +39,13 @@ ALWAYS_KEYS = frozenset(
         "tournament_id",
         # Beside the name on every roster row, and read off `user`, which is always loaded.
         "is_invited",
+        "is_pending",
         # MembershipMeResponse — who the caller is here and what they may do.
         "is_owner",
         "permissions",
         "needs_age_consent",
         "needs_onboarding",
+        "needs_acceptance",
         # Set by apply_display_config, not by fields — see the note on
         # MembershipFullResponse.hidden_sections.
         "hidden_sections",
@@ -204,6 +206,11 @@ GROUPS: dict[str, FieldGroup] = {
 
 ALL_GROUPS = frozenset(GROUPS)
 
+# What staff can't see of a pending member (TournamentMembership.accepted_at): everything the
+# account brought with it rather than what the import wrote.
+PENDING_HIDDEN = frozenset({CONTACT, PROFILE, AGE, NOTES})
+PENDING_HIDDEN_USER_KEYS = frozenset({"pronouns"})
+
 
 def parse_fields(raw: str | None) -> frozenset[str] | None:
     """Parse the `fields` query param.
@@ -257,6 +264,17 @@ def dump_exclude(requested: frozenset[str] | None) -> dict | None:
     if user:
         exclude["user"] = user
     return exclude or None
+
+
+def member_exclude(requested: frozenset[str] | None, membership) -> dict | None:
+    """dump_exclude for one member as staff see them, which leaves out PENDING_HIDDEN while
+    the member is pending. Serves validate_requested too, so hidden data is never read."""
+    if not membership.is_pending:
+        return dump_exclude(requested)
+    exclude = dump_exclude((ALL_GROUPS if requested is None else requested) - PENDING_HIDDEN)
+    assert exclude is not None
+    exclude["user"] = set(exclude.get("user", ())) | PENDING_HIDDEN_USER_KEYS
+    return exclude
 
 
 def loader_options(requested: frozenset[str] | None) -> list:

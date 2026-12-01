@@ -9,6 +9,7 @@ from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.models.models import (
+    AuditLogEntry,
     Form,
     FormAnswer,
     FormField,
@@ -19,6 +20,7 @@ from app.models.models import (
     TournamentMembershipLunch,
     TournamentRole,
     TournamentTrackAssignment,
+    User,
 )
 from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
 
@@ -647,7 +649,7 @@ def test_list_memberships_age_column_still_respects_consent(client, td_user, td_
     m = _make_membership(db, td_tournament.id, u["id"])
     # is_over_18 is derived from date_of_birth, not stored — so give them one.
     db.query(User).filter(User.id == u["id"]).one().date_of_birth = date(1990, 1, 1)
-    m.age_disclosure = None
+    m.age_consented_at = None
     td_tournament.collect_is_over_18 = True
     db.commit()
     set_display_config(db, td_tournament, td_user, {"members_table": {"columns": ["age"]}})
@@ -897,8 +899,8 @@ class TestRosterFilters:
             )
         yes = _make_membership(db, td_tournament.id, consented.id)
         no = _make_membership(db, td_tournament.id, withheld.id)
-        yes.age_disclosure = "consented"
-        no.age_disclosure = None
+        yes.age_consented_at = datetime.now(UTC)
+        no.age_consented_at = None
         td_tournament.collect_is_over_21 = True
         db.commit()
 
@@ -915,7 +917,7 @@ class TestRosterFilters:
         user = _db_user_for_filter(db, "adult@example.com")
         db.query(UserModel).filter(UserModel.id == user.id).one().date_of_birth = date(1980, 1, 1)
         m = _make_membership(db, td_tournament.id, user.id)
-        m.age_disclosure = "consented"
+        m.age_consented_at = datetime.now(UTC)
         td_tournament.collect_is_over_18 = False
         db.commit()
 
@@ -1374,6 +1376,29 @@ class TestRosterFilters:
             "alum@example.com",
         }
 
+    def test_profile_filters_never_match_a_pending_member(self, client, db, td_user, td_tournament):
+        """Matching would tell staff what a profile they can't see says."""
+        self._profiled_members(db, td_tournament.id)
+        frosh = db.query(User).filter_by(email="frosh@example.com").one()
+        db.query(TournamentMembership).filter_by(user_id=frosh.id).one().accepted_at = None
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        assert "frosh@example.com" not in self._roster(
+            client, td_tournament.id, _cond("affiliation", "ucla")
+        )
+        assert self._roster(client, td_tournament.id, _cond("year_level", 1)) == set()
+        # Negated, a pending member always matches, which says nothing either.
+        negated = client.get(
+            f"/tournaments/{td_tournament.id}/members/",
+            params={
+                "filter": json.dumps(
+                    {"op": "and", "conditions": [_cond("affiliation", "ucla", op="none_of")]}
+                )
+            },
+        ).json()
+        assert frosh.id in {r["user"]["id"] for r in negated}
+
     def test_affiliation_filter_combines_with_name_search(self, client, db, td_user, td_tournament):
         """The search joins User into the outer query; the filter's EXISTS must
         still check each member's own profile."""
@@ -1614,7 +1639,7 @@ class TestRosterFilterConditions:
 
         adult = _db_user_for_filter(db, "alice@example.com")
         db.query(UserModel).filter(UserModel.id == adult.id).one().date_of_birth = date(1980, 1, 1)
-        _make_membership(db, td_tournament.id, adult.id).age_disclosure = "consented"
+        _make_membership(db, td_tournament.id, adult.id).age_consented_at = datetime.now(UTC)
         volunteer = grant_role(
             db, td_tournament, _db_user_for_filter(db, "bob@example.com"), "Volunteer"
         )
@@ -1665,7 +1690,7 @@ class TestRosterFilterConditions:
 
         teen = _db_user_for_filter(db, "teen@example.com")
         db.query(UserModel).filter(UserModel.id == teen.id).one().date_of_birth = date.today()
-        _make_membership(db, td_tournament.id, teen.id).age_disclosure = "consented"
+        _make_membership(db, td_tournament.id, teen.id).age_consented_at = datetime.now(UTC)
         _make_membership(db, td_tournament.id, _db_user_for_filter(db, "anon@example.com").id)
         td_tournament.collect_is_over_18 = True
         db.commit()
@@ -2404,7 +2429,7 @@ def test_get_membership_surface_hiding_never_affects_age_flags(client, td_user, 
     db.commit()
 
     u = _make_user(db)
-    m = _make_membership(db, td_tournament.id, u["id"], age_disclosure=None)
+    m = _make_membership(db, td_tournament.id, u["id"], age_consented_at=None)
     track_id = primary_track_id(db, td_tournament.id)
     _set_display_config(
         db,
@@ -2646,7 +2671,7 @@ def test_get_my_membership_needs_age_consent_false_once_answered(
     td_tournament.collect_is_over_18 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "other@test.com", "otherpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
@@ -2729,8 +2754,7 @@ def test_age_disclosure_consent_sets_status_and_timestamp(client, td_tournament,
     assert response.json()["needs_age_consent"] is False
 
     db.refresh(membership)
-    assert membership.age_disclosure == "consented"
-    assert membership.age_disclosure_at is not None
+    assert membership.age_consented_at is not None
 
 
 def test_age_disclosure_decline_removes_membership(client, td_user, td_tournament, other_user, db):
@@ -2786,6 +2810,95 @@ def test_age_disclosure_not_found_without_membership(client, td_tournament, td_u
         json={"consent": True},
     )
     assert response.status_code == 404
+
+
+def _pending_member(db, tournament, user):
+    """`user` as an import leaves an account that existed before it, with a profile and an
+    age staff mustn't see yet."""
+    tournament.collect_is_over_18 = True
+    user.phone = "5551234567"
+    user.pronouns = "they/them"
+    user.shirt_size = "M"
+    user.date_of_birth = date(1990, 1, 1)
+    membership = _make_membership(db, tournament.id, user.id, source="import")
+    membership.accepted_at = None
+    membership.notes = "Staff note"
+    db.commit()
+    return membership
+
+
+def test_pending_import_member_is_hidden_until_accepted(
+    client, db, td_user, td_tournament, other_user, other_tournament
+):
+    membership = _pending_member(db, td_tournament, other_user)
+    detail_url = f"/tournaments/{td_tournament.id}/members/{membership.id}/"
+
+    login(client, "td@test.com", "tdpass")
+    detail = client.get(detail_url).json()
+    roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
+    row = next(m for m in roster if m["id"] == membership.id)
+    for read in (detail, row):
+        assert read["is_pending"] is True
+        assert read["user"]["first_name"] == "Other"
+        assert {"email", "phone", "pronouns", "shirt_size"}.isdisjoint(read["user"])
+        assert {"notes", "is_over_18"}.isdisjoint(read)
+        # What the import wrote still shows.
+        assert read["source"] == "import"
+    assert client.patch(detail_url, json={"notes": "New"}).json().get("notes") is None
+
+    login(client, "other@test.com", "otherpass")
+
+    # The staff of another tournament (other_user owns one) see the tournaments on a profile,
+    # which mustn't name this one until it's accepted.
+    def tournaments_on_profile():
+        roster = client.get(
+            f"/tournaments/{other_tournament.id}/members/", params={"fields": "profile"}
+        ).json()
+        row = next(m for m in roster if m["user"]["id"] == other_user.id)
+        return {t["tournament_id"] for t in row["user"]["tournament_memberships"]}
+
+    assert tournaments_on_profile() == {other_tournament.id}
+    # The member accepts before anything else; that answers the age prompt too.
+    me = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
+    assert (me["needs_acceptance"], me["needs_age_consent"]) == (True, False)
+    accepted = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    assert accepted.status_code == 200
+    assert (accepted.json()["needs_acceptance"], accepted.json()["needs_age_consent"]) == (
+        False,
+        False,
+    )
+    # Accepting again changes nothing and logs nothing.
+    client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    entries = db.query(AuditLogEntry).filter_by(action="membership_accepted").all()
+    assert [(e.actor_id, e.target_id) for e in entries] == [(other_user.id, membership.id)]
+    assert tournaments_on_profile() == {other_tournament.id, td_tournament.id}
+
+    login(client, "td@test.com", "tdpass")
+    detail = client.get(detail_url).json()
+    assert detail["is_pending"] is False
+    assert (detail["user"]["email"], detail["user"]["pronouns"]) == ("other@test.com", "they/them")
+    assert (detail["notes"], detail["is_over_18"]) == ("New", True)
+
+
+def test_pending_import_member_declines_by_leaving(client, db, td_tournament, other_user):
+    membership = _pending_member(db, td_tournament, other_user)
+    membership_id = membership.id
+
+    login(client, "other@test.com", "otherpass")
+    assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
+    entry = db.query(AuditLogEntry).filter_by(action="membership_declined").one()
+    assert (entry.actor_id, entry.target_id) == (other_user.id, membership_id)
+    assert (
+        client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={}).status_code
+        == 404
+    )
+
+
+def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, other_user):
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    login(client, "other@test.com", "otherpass")
+    assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
+    assert db.query(AuditLogEntry).filter_by(action="membership_declined").count() == 0
 
 
 def test_age_disclosure_unauthenticated_forbidden(client, td_tournament):
@@ -3047,7 +3160,7 @@ def _age_flags(client, db, tournament, user, dob):
     tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, tournament, user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     response = client.get(f"/tournaments/{tournament.id}/members/{membership.id}/")
@@ -3129,7 +3242,7 @@ def test_age_flags_omitted_when_tournament_does_not_collect(
     other_user.date_of_birth = date(2000, 1, 1)
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
@@ -3143,7 +3256,7 @@ def test_age_flags_omitted_when_not_consented(client, td_user, td_tournament, ot
     td_tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    # age_disclosure left null — never answered.
+    # age_consented_at left null — never answered.
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
     assert "is_over_18" not in data
@@ -3158,7 +3271,7 @@ def test_age_flags_gated_independently_per_flag(client, td_user, td_tournament, 
     td_tournament.collect_is_over_21 = False
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
@@ -3174,7 +3287,7 @@ def test_age_flags_shown_when_collected_and_consented(
     td_tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()

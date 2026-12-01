@@ -342,6 +342,11 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     # Previews are read before the rollback, so they show what the import writes.
     ann_preview = preview["member_previews"]["ann@example.com"]
     assert (ann_preview["user"]["first_name"], ann_preview["is_invited"]) == ("Ann", True)
+    # An account that existed before the import is previewed as pending, like the real run
+    # leaves it: the sheet supplied Ann's profile, but not other_user's.
+    assert (ann_preview["is_pending"], ann_preview["user"]["email"]) == (False, "ann@example.com")
+    other_preview = preview["member_previews"]["other@test.com"]
+    assert other_preview["is_pending"] is True and "email" not in other_preview["user"]
     assert set(preview["member_previews"]) == {"ann@example.com", "other@test.com"}
     one = _run(client, form, rows, dry_run=True, preview_email="Other@test.com").json()
     assert set(one["member_previews"]) == {"other@test.com"}
@@ -374,6 +379,7 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
     invited = {m["user"]["email"] for m in roster if m["is_invited"]}
     assert invited == {"ann@example.com"}
+    assert {m["user"]["id"] for m in roster if m["is_pending"]} == {other_user.id}
 
 
 def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):

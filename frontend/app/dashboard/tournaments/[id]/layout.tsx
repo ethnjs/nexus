@@ -6,6 +6,7 @@ import { LayoutPanelSlot } from "@/components/layout/LayoutPanelSlot";
 import styles from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import { BoardDndProvider } from "@/components/tournament/assignments/BoardDnd";
+import { AcceptImportModal } from "@/components/tournament/members/AcceptImportModal";
 import { AgeDisclosureModal } from "@/components/tournament/members/AgeDisclosureModal";
 import { TournamentSidebar } from "@/components/tournament/TournamentSidebar";
 import { Button } from "@/components/ui/Button";
@@ -178,6 +179,13 @@ function TournamentShell({
       </div>
       <LayoutPanelSlot />
 
+      {membership?.needs_acceptance && (
+        <AcceptImportModal
+          tournamentId={Number(tournamentId)}
+          tournament={selectedTournament}
+          onResolved={setMembership}
+        />
+      )}
       {membership?.needs_age_consent && (
         <AgeDisclosureModal
           tournamentId={Number(tournamentId)}
