@@ -18,6 +18,7 @@ When to run and write tests is under "Tests" in `backend/CLAUDE.md`.
   - `event_factory`, `event_category_factory`.
 - Helpers in `tests/conftest.py`:
   - `grant_role(db, tournament, user, "Role Label", track_id=None)` creates a `TournamentTrackAssignment`, tournament-wide unless `track_id` is given.
+  - `form_response(db, form, user_id)` returns an unsaved `FormResponse` to a tournament form from that user's membership in its tournament.
   - `primary_track_id(db, tournament_id)` returns a track to attach events and shifts to.
   - `future_date(month, day)` / `FUTURE_YEAR`. Never hardcode dates; tournament creation rejects past dates.
   - `TOURNAMENT_REQUIRED_FIELDS` is the minimal create payload.

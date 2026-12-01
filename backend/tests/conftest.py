@@ -28,6 +28,8 @@ from app.models import models  # noqa: F401
 from app.models.models import (
     Event,
     EventCategory,
+    Form,
+    FormResponse,
     Tournament,
     TournamentMembership,
     TournamentRole,
@@ -264,6 +266,16 @@ def set_display_config(db, tournament, user, config: dict) -> None:
     )
     membership.display_config = config
     db.commit()
+
+
+def form_response(db: Session, form: Form, user_id: int) -> FormResponse:
+    """An unsaved response to a tournament form from `user_id`'s membership in its tournament."""
+    membership = (
+        db.query(TournamentMembership)
+        .filter_by(tournament_id=form.tournament_id, user_id=user_id)
+        .one()
+    )
+    return FormResponse(form_id=form.id, membership_id=membership.id)
 
 
 def grant_role(

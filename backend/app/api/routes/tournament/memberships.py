@@ -40,7 +40,6 @@ from app.core.tournament.memberships import (
     build_event_preferences,
     build_lunch,
     build_track_statuses,
-    delete_tournament_form_responses,
     enrich_built_groups,
     gate_age_flags,
     get_custom_form_answers,
@@ -134,7 +133,7 @@ def _build_me_response(
         else [],
         lunch=build_lunch(db, membership) if wants(requested, LUNCH) else [],
         custom_responses=(
-            get_custom_form_answers(db, tournament.id, current_user.id)
+            get_custom_form_answers(db, tournament.id, membership.id)
             if wants(requested, CUSTOM)
             else []
         ),
@@ -334,7 +333,6 @@ def set_my_age_disclosure(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The tournament owner can't decline age disclosure.",
             )
-        delete_tournament_form_responses(db, tournament_id, current_user.id)
         mark_users(db, tournament_id, [current_user.id], [None])
         db.delete(membership)
         db.commit()
@@ -383,7 +381,7 @@ def get_membership(
     resp = validate_requested(MembershipFullResponse, m, exclude)
     # The built groups, which the ORM rows can't supply.
     if wants(requested, CUSTOM):
-        resp.custom_responses = get_custom_form_answers(db, tournament_id, m.user_id)
+        resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
     if wants(requested, EVENT_PREFS):
         resp.event_preferences = build_event_preferences(db, m)
     if wants(requested, LUNCH):
@@ -426,7 +424,7 @@ def update_membership(
     db.commit()
     db.refresh(m)
     resp = MembershipFullResponse.model_validate(m)
-    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.user_id)
+    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
     resp.event_preferences = build_event_preferences(db, m)
     resp.lunch = build_lunch(db, m)
     resp.track_statuses = build_track_statuses(db, m)
@@ -458,7 +456,6 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
-    delete_tournament_form_responses(db, tournament_id, m.user_id)
     mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)
     db.commit()
@@ -484,9 +481,6 @@ def delete_membership(
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
-    # Their answers to this tournament's forms go with them — see
-    # delete_tournament_form_responses for why the cascade can't do it.
-    delete_tournament_form_responses(db, tournament_id, m.user_id)
     # Sent back to the gate in every server of the tournament, never kicked.
     mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)

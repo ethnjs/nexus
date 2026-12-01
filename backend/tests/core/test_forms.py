@@ -19,13 +19,12 @@ from app.models.models import (
     Form,
     FormAnswer,
     FormField,
-    FormResponse,
     TournamentEvent,
     TournamentForm,
     TournamentShift,
 )
 from tests.api.chapter._helpers import make_chapter, make_university, make_user
-from tests.conftest import grant_role, primary_track_id
+from tests.conftest import form_response, grant_role, primary_track_id
 
 # ---------------------------------------------------------------------------
 # Builders
@@ -207,7 +206,7 @@ class TestModelCRUD:
         form = _make_form(db, td_user, td_tournament)
         field = _make_field(db, form)
 
-        response = FormResponse(form_id=form.id, user_id=td_user.id)
+        response = form_response(db, form, td_user.id)
         db.add(response)
         db.flush()
 
@@ -218,12 +217,24 @@ class TestModelCRUD:
         stored = db.query(FormAnswer).filter(FormAnswer.response_id == response.id).one()
         assert stored.value == ["opt_1"]
 
-    def test_response_unique_per_form_and_user(self, db, td_user, td_tournament):
+    def test_response_unique_per_form_and_membership(self, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
-        db.add(FormResponse(form_id=form.id, user_id=td_user.id))
+        db.add(form_response(db, form, td_user.id))
         db.commit()
 
-        db.add(FormResponse(form_id=form.id, user_id=td_user.id))
+        db.add(form_response(db, form, td_user.id))
+        with pytest.raises(IntegrityError):
+            db.flush()
+        db.rollback()
+
+    @pytest.mark.parametrize("owner", ["both", "neither"])
+    def test_response_needs_exactly_one_owner(self, db, td_user, td_tournament, owner):
+        form = _make_form(db, td_user, td_tournament)
+        response = form_response(db, form, td_user.id)
+        response.user_id = td_user.id if owner == "both" else None
+        if owner == "neither":
+            response.membership_id = None
+        db.add(response)
         with pytest.raises(IntegrityError):
             db.flush()
         db.rollback()

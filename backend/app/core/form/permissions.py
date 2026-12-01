@@ -128,7 +128,7 @@ def require_form_view_access(
             raise _form_not_found()
         responded = (
             db.query(FormResponse.id)
-            .filter(FormResponse.form_id == form.id, FormResponse.user_id == current_user.id)
+            .filter(FormResponse.form_id == form.id, FormResponse.membership_id == membership.id)
             .first()
             is not None
         )
@@ -149,7 +149,7 @@ def require_form_view_access(
             # off their path is a plain no; sending them into the sequence
             # would find nothing for them there.
             if not responded:
-                path = onboarding_paths(db, form.tournament_id, [current_user.id])[current_user.id]
+                path = onboarding_paths(db, form.tournament_id, [membership.id])[membership.id]
                 # The form is published here, so it's on the path exactly when
                 # the member passes its prerequisites.
                 if all(step.form_id != form.id for step in path):

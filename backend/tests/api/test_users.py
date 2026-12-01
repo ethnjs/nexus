@@ -12,7 +12,7 @@ from app.models.models import (
     UserCompetitionExperience,
     UserVolunteerExperience,
 )
-from tests.conftest import grant_role, login
+from tests.conftest import form_response, grant_role, login
 
 VALID_PHONE = "9495551234"
 
@@ -348,8 +348,8 @@ class TestAdminDeleteUser:
         assert client.delete("/admin/users/1/").status_code == 401
 
     def test_deletes_form_responses(self, client, admin_user, td_tournament, db):
-        """Used to 500: the ORM nulled FormResponse.user_id (NOT NULL) instead
-        of letting the DB cascade it."""
+        """Used to 500: the ORM nulled the response's owner instead of letting
+        the DB cascade it."""
         from app.models.models import Form, FormResponse
 
         alice = _db_user(db)
@@ -363,13 +363,13 @@ class TestAdminDeleteUser:
         )
         db.add(form)
         db.flush()
-        db.add(FormResponse(form_id=form.id, user_id=alice.id))
+        db.add(form_response(db, form, alice.id))
         db.commit()
 
         login(client, "admin@test.com", "adminpass")
         assert client.delete(f"/admin/users/{alice.id}/").status_code == 204
         db.expire_all()
-        assert db.query(FormResponse).filter(FormResponse.user_id == alice.id).count() == 0
+        assert db.query(FormResponse).filter(FormResponse.form_id == form.id).count() == 0
         assert db.query(Form).filter(Form.id == form.id).first() is not None
 
     def test_owned_tournament_survives_ownerless(

@@ -385,9 +385,7 @@ class _Context:
         if field == "age":
             return {m.id for m in filter_age_flags(members, values)}
         if self.paths is None:
-            self.paths = onboarding_paths(
-                self.session, self.tournament.id, [m.user_id for m in members]
-            )
+            self.paths = onboarding_paths(self.session, self.tournament.id, [m.id for m in members])
         return {m.id for m in filter_onboarding(members, values, self.paths)}
 
 
@@ -569,7 +567,7 @@ def filter_onboarding(memberships: list, states: list[str], paths: dict) -> list
             return ONBOARDING_COMPLETE
         return ONBOARDING_IN_PROGRESS if done else ONBOARDING_NOT_STARTED
 
-    return [m for m in memberships if state(paths[m.user_id]) in wanted]
+    return [m for m in memberships if state(paths[m.id]) in wanted]
 
 
 def build_filter_options(db, tournament) -> dict:

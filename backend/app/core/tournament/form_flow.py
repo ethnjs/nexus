@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.core.tournament.form_prerequisites import meets_prerequisites, role_ids_by_user
+from app.core.tournament.form_prerequisites import meets_prerequisites, role_ids_by_membership
 from app.core.tournament.onboarding import exempt_from_onboarding, onboarding_paths
 from app.core.tournament.permissions import get_user_permissions
 from app.models.models import (
@@ -49,16 +49,14 @@ def member_form_flow(db: Session, membership: TournamentMembership) -> MemberFor
     completed = {
         form_id
         for (form_id,) in db.query(FormResponse.form_id).filter(
-            FormResponse.user_id == membership.user_id,
+            FormResponse.membership_id == membership.id,
             FormResponse.form_id.in_([row.form_id for row in rows]),
         )
     }
-    role_ids = role_ids_by_user(db, membership.tournament_id, [membership.user_id])[
-        membership.user_id
+    role_ids = role_ids_by_membership(db, membership.tournament_id, [membership.id])[membership.id]
+    path = onboarding_paths(db, membership.tournament_id, [membership.id], include_drafts=True)[
+        membership.id
     ]
-    path = onboarding_paths(
-        db, membership.tournament_id, [membership.user_id], include_drafts=True
-    )[membership.user_id]
     on_path = {step.form_id for step in path}
 
     exempt = exempt_from_onboarding(

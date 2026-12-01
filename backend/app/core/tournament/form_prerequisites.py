@@ -16,25 +16,25 @@ def member_meets_form_prerequisites(
     membership: TournamentMembership,
     tournament_form: TournamentForm,
 ) -> bool:
-    roles = role_ids_by_user(db, membership.tournament_id, [membership.user_id])
-    return meets_prerequisites(tournament_form.prerequisites, roles[membership.user_id])
+    roles = role_ids_by_membership(db, membership.tournament_id, [membership.id])
+    return meets_prerequisites(tournament_form.prerequisites, roles[membership.id])
 
 
-def role_ids_by_user(
-    db: Session, tournament_id: int, user_ids: list[int] | None = None
+def role_ids_by_membership(
+    db: Session, tournament_id: int, membership_ids: list[int] | None = None
 ) -> dict[int, set[int]]:
-    """The role ids each member holds, for `user_ids` or the whole tournament.
-    Every member is a key, with an empty set if they hold no roles."""
+    """The role ids each member holds, for `membership_ids` or the whole
+    tournament. Every membership is a key, with an empty set if it holds no roles."""
     query = (
-        db.query(TournamentMembership.user_id, TournamentTrackAssignment.role_id)
+        db.query(TournamentMembership.id, TournamentTrackAssignment.role_id)
         .outerjoin(TournamentTrackAssignment)
         .filter(TournamentMembership.tournament_id == tournament_id)
     )
-    if user_ids is not None:
-        query = query.filter(TournamentMembership.user_id.in_(user_ids))
+    if membership_ids is not None:
+        query = query.filter(TournamentMembership.id.in_(membership_ids))
     roles: dict[int, set[int]] = {}
-    for user_id, role_id in query:
-        held = roles.setdefault(user_id, set())
+    for membership_id, role_id in query:
+        held = roles.setdefault(membership_id, set())
         if role_id is not None:
             held.add(role_id)
     return roles
