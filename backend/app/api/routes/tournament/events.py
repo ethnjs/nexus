@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.core.discord.marks import mark_event_staff, mark_memberships, mark_servers, row_scope
 from app.core.field_selection import validate_requested
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.assignments import detach_shifts_from_assignments
@@ -28,6 +29,7 @@ from app.models.models import (
     TournamentRoom,
     TournamentShift,
     TournamentTrack,
+    TournamentTrackAssignment,
     User,
 )
 from app.schemas.tournament.event import (
@@ -422,8 +424,11 @@ def create_event(
     data.pop("track_details")
     event = TournamentEvent(**data)
     db.add(event)
-    _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
     try:
+        # A duplicate catalog event fails at the first flush, which may come before the commit.
+        _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+        if event.track_details:
+            mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -450,6 +455,14 @@ def update_event(
     require_not_archived(tournament)
 
     event = get_scoped_or_404(db, TournamentEvent, event_id, tournament_id, "Event")
+    # Read before any change: dropping a track cascades its assignments on flush.
+    tracks_before = {detail.track_id for detail in event.track_details}
+    staff_before = [
+        row_scope(row)
+        for row in db.query(TournamentTrackAssignment).filter(
+            TournamentTrackAssignment.tournament_event_id == event.id
+        )
+    ]
 
     update_data = payload.model_dump(exclude_unset=True)
     if "division" in update_data:
@@ -459,18 +472,27 @@ def update_event(
     update_data.pop("track_details", None)
     for field, value in update_data.items():
         setattr(event, field, value)
-    # payload.track_details rather than the dumped copy — see create. None
-    # still means "not sent", which model_dump(exclude_unset) can't express
-    # once the value has become a list of dicts.
-    _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
-
-    if event.name is None and event.event_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Cannot clear both name and event_id — at least one must be set",
-        )
-
     try:
+        # A duplicate catalog event fails at the first flush, which may come before the commit.
+        # payload.track_details rather than the dumped copy — see create. None
+        # still means "not sent", which model_dump(exclude_unset) can't express
+        # once the value has become a list of dicts.
+        _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+
+        if event.name is None and event.event_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Cannot clear both name and event_id — at least one must be set",
+            )
+
+        tracks_after = {detail.track_id for detail in event.track_details}
+        relaid = any(field in update_data for field in ("name", "division", "event_id", "format"))
+        dropped = tracks_before - tracks_after
+        # Member marks before structure marks, as every writer takes them, so two can't deadlock.
+        mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
+        # Shifts can add tracks too, so compare the sets rather than check for track_details.
+        if relaid or payload.track_details is not None or tracks_after != tracks_before:
+            mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -496,6 +518,9 @@ def delete_event(
     require_not_archived(tournament)
 
     event = get_scoped_or_404(db, TournamentEvent, event_id, tournament_id, "Event")
+    # Before the cascade removes the rows that say who staffed it.
+    mark_event_staff(db, tournament_id, event.id)
+    mark_servers(db, tournament_id, "structure")
     db.delete(event)
     db.commit()
 

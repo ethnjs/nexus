@@ -306,7 +306,7 @@ export default function GeneralSettingsPage() {
             <SettingsRow
               label="Tracks"
               helper="Split the tournament into separate days or workstreams — a second competition day, or test writing."
-              contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+              alignEnd
               last
             >
               <Button
@@ -332,7 +332,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow
             label="Invite staff"
             helper={isArchived ? "Unarchive first to invite staff." : "Send a join link by email."}
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
             last
           >
             <Button
@@ -353,6 +353,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow
             label="Visibility"
             helper="Public tournaments are discoverable and joinable without an invite."
+            alignEnd
           >
             <ButtonGroup
               options={[
@@ -364,12 +365,7 @@ export default function GeneralSettingsPage() {
               locked={isArchived}
             />
           </SettingsRow>
-          <SettingsRow
-            label="Verification"
-            helper="Get verified by NEXUS admin."
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
-            last
-          >
+          <SettingsRow label="Verification" helper="Get verified by NEXUS admin." alignEnd last>
             {selectedTournament.is_verified ? (
               <Badge variant="confirmed">Verified</Badge>
             ) : (
@@ -386,6 +382,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow
             label="Collect 18+ status"
             helper="Members consent before this is shared — their date of birth is never sent."
+            alignEnd
           >
             <Switch
               checked={selectedTournament.collect_is_over_18}
@@ -396,6 +393,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow
             label="Collect 21+ status"
             helper="Members consent before this is shared — their date of birth is never sent."
+            alignEnd
             last
           >
             <Switch
@@ -430,7 +428,7 @@ export default function GeneralSettingsPage() {
                   : "Restore full editing access."
                 : "Lock this tournament as read-only history."
             }
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
           >
             <Button
               type="button"
@@ -448,7 +446,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow
             label="Transfer ownership"
             helper="Give another member full ownership of this tournament."
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
           >
             <Button
               type="button"
@@ -470,7 +468,7 @@ export default function GeneralSettingsPage() {
                 ? "Unarchive first to delete this tournament."
                 : "Permanently delete this tournament and everything in it."
             }
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+            alignEnd
             last={!membership || membership.is_owner}
           >
             <Button
@@ -486,11 +484,7 @@ export default function GeneralSettingsPage() {
         )}
 
         {membership && !membership.is_owner && (
-          <SettingsRow
-            label="Leave tournament"
-            contentStyle={{ display: "flex", justifyContent: "flex-end" }}
-            last
-          >
+          <SettingsRow label="Leave tournament" alignEnd last>
             <Button
               type="button"
               variant="danger"

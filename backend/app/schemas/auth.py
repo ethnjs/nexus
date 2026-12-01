@@ -88,6 +88,10 @@ class MessageResponse(BaseModel):
     detail: str
 
 
+class AuthorizeUrlResponse(BaseModel):
+    url: str
+
+
 # ---------------------------------------------------------------------------
 # Emailed codes — sign-in, sign-up, and step-up
 # ---------------------------------------------------------------------------
@@ -246,6 +250,15 @@ class AccountDeactivateRequest(BaseModel):
     """
 
     password: str
+
+
+class OAuthIdentityResponse(BaseModel):
+    provider: str
+    email_at_provider: str | None = None
+    username_at_provider: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
 
 
 class AccountDeleteRequest(BaseModel):

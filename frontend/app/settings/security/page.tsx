@@ -1,22 +1,27 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
 import { SessionList } from "@/components/settings/SessionList";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
+import { IconDiscord } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ApiError, authApi } from "@/lib/api";
+import { ApiError, authApi, type OAuthIdentity, usersApi } from "@/lib/api";
 import {
   checkPassword,
+  discordLinkErrorMessage,
   EMPTY_PASSWORD_CHECKS,
   type PasswordChecks,
   validatePassword,
 } from "@/lib/auth";
+import { DISCORD_VOLUNTEER_GUIDE_URL } from "@/lib/docs";
 import { useAuth } from "@/lib/useAuth";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
+import { useStepUp } from "@/lib/useStepUp";
 
 export default function SecuritySettingsPage() {
   const { user: currentUser, loading: authLoading } = useAuth();
@@ -78,6 +83,12 @@ export default function SecuritySettingsPage() {
   return (
     <div>
       <PageHeader heading="Security" />
+
+      <SettingsSection title="Connected accounts">
+        <Suspense>
+          <ConnectedAccounts />
+        </Suspense>
+      </SettingsSection>
 
       <SettingsSection title="Password">
         <form onSubmit={handleSubmit}>
@@ -158,5 +169,106 @@ export default function SecuritySettingsPage() {
         <SessionList />
       </SettingsSection>
     </div>
+  );
+}
+
+function ConnectedAccounts() {
+  const query = useOneTimeParams("linked", "error");
+  const [discord, setDiscord] = useState<OAuthIdentity | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [unlinking, setUnlinking] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const { withStepUp, stepUpModal } = useStepUp();
+  const [notice, setNotice] = useState<string | null>(
+    query.linked === "discord" ? "Discord is connected." : null,
+  );
+  const [error, setError] = useState<string | null>(discordLinkErrorMessage(query.error));
+
+  useEffect(() => {
+    usersApi
+      .identities()
+      .then((rows) => setDiscord(rows.find((row) => row.provider === "discord") ?? null))
+      .catch(() => setError("Couldn't load connected accounts."))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleUnlink() {
+    setUnlinking(true);
+    setNotice(null);
+    setError(null);
+    try {
+      await withStepUp(() => usersApi.unlinkDiscord());
+      setDiscord(null);
+      setNotice("Discord was disconnected.");
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+    } finally {
+      setUnlinking(false);
+    }
+  }
+
+  async function handleConnect() {
+    setConnecting(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const { url } = await withStepUp(() => authApi.startDiscordLink("/settings/security"));
+      window.location.assign(url);
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+      setConnecting(false);
+    }
+  }
+
+  return (
+    <>
+      <SettingsRow
+        label={
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <IconDiscord />
+            Discord
+          </span>
+        }
+        helper={
+          discord ? (
+            `@${discord.username_at_provider ?? "unknown"}`
+          ) : (
+            <>
+              Link Discord to get your roles and channels on tournament servers.{" "}
+              <a
+                href={DISCORD_VOLUNTEER_GUIDE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  color: "inherit",
+                  textDecoration: "underline",
+                  textUnderlineOffset: "2px",
+                }}
+              >
+                Read the Discord guide
+              </a>
+            </>
+          )
+        }
+        alignEnd
+        last
+      >
+        {loading ? null : discord ? (
+          <Button variant="secondary" loading={unlinking} onClick={handleUnlink}>
+            Disconnect
+          </Button>
+        ) : (
+          <Button variant="secondary" loading={connecting} onClick={handleConnect}>
+            Connect
+          </Button>
+        )}
+      </SettingsRow>
+      {(notice || error) && (
+        <div style={{ marginBottom: "16px" }}>
+          <Banner variant={error ? "error" : "success"} message={error ?? notice ?? ""} />
+        </div>
+      )}
+      {stepUpModal}
+    </>
   );
 }

@@ -974,7 +974,7 @@ export function EventPanel({
               label="Delete event"
               helper="This also detaches every shift from it."
               last
-              contentStyle={{ display: "flex", justifyContent: "flex-end" }}
+              alignEnd
             >
               <Button
                 type="button"

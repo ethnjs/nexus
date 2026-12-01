@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.discord.marks import mark_memberships, mark_servers, row_scope
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.assignments import reassign_track_role
 from app.core.tournament.audit import (
@@ -28,7 +29,13 @@ from app.core.tournament.tracks import (
     track_venue_usage,
 )
 from app.db.session import get_db
-from app.models.models import Tournament, TournamentRole, TournamentTrack, User
+from app.models.models import (
+    Tournament,
+    TournamentRole,
+    TournamentTrack,
+    TournamentTrackAssignment,
+    User,
+)
 from app.schemas.tournament.track import (
     TournamentTrackCreate,
     TournamentTrackDeleteResult,
@@ -65,9 +72,9 @@ def _reassign_default_role(
     track: TournamentTrack,
     updates: dict,
     actor: User,
-) -> None:
+) -> list[TournamentTrackAssignment]:
     """Move the track's bars whose only role is its current default to the new
-    one. Runs before the new default is set on the row."""
+    one, returning the rows moved. Runs before the new default is set on the row."""
     if not has_permission(actor, tournament.id, MANAGE_MEMBERS, db):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
@@ -80,9 +87,9 @@ def _reassign_default_role(
         )
     old_role_id = track.default_role_id
     if old_role_id is None or old_role_id == new_role_id:
-        return
+        return []
     new_role = get_scoped_or_404(db, TournamentRole, new_role_id, tournament.id, "Role")
-    reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
+    return reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
 
 
 def _validate_state(track: TournamentTrack) -> None:
@@ -214,12 +221,24 @@ def update_track(
             detail="A tournament needs at least one primary track; make another track primary first",
         )
 
+    # Marked in one call, so its locks are taken in the same order as every other writer's.
+    scopes = []
     if payload.reassign_assignments:
-        _reassign_default_role(db, tournament, track, updates, current_user)
+        moved = _reassign_default_role(db, tournament, track, updates, current_user)
+        scopes += [row_scope(row) for row in moved]
 
     # Buildings and zones exist only on competition days.
     if demoting:
+        # Its zones go, and the zone assignments cascade without marks of their own.
+        zoned = db.query(TournamentTrackAssignment).filter(
+            TournamentTrackAssignment.tournament_track_id == track.id,
+            TournamentTrackAssignment.zone_id.isnot(None),
+        )
+        scopes += [row_scope(row) for row in zoned]
         clear_track_venue(db, track.id)
+    mark_memberships(db, tournament_id, scopes)
+    if demoting:
+        mark_servers(db, tournament_id, "structure", track_id=track.id)
     for field, value in updates.items():
         setattr(track, field, value)
     _validate_state(track)
@@ -358,6 +377,8 @@ def restore_track(
         target_id=track.id,
         extra_data={"name": track.name},
     )
+    # Its server stopped syncing while the track was pending deletion.
+    mark_servers(db, tournament_id, "full", track_id=track.id)
     db.commit()
     db.refresh(track)
     return track

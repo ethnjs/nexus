@@ -128,7 +128,7 @@
 /* Shrinks only when a control holds a min-width the row can't otherwise fit. */
 .rowLabel {
   min-width: 0;
-  max-width: 220px;
+  max-width: max(220px, 55%);
 }
 
 .rowLabelText {
@@ -156,6 +156,11 @@
   flex: 1;
   max-width: 60%;
   min-width: 0;
+}
+
+.rowControlEnd {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* ─── Mobile ───────────────────────────────────────────────────────────── */
@@ -213,6 +218,10 @@
 
   .rowControl {
     max-width: none;
+  }
+
+  .rowControlEnd {
+    justify-content: flex-start;
   }
 
   .section {

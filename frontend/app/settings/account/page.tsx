@@ -205,6 +205,7 @@ export default function AccountSettingsPage() {
         <SettingsRow
           label="Email"
           helper="Changing your email requires confirming the new address."
+          contentStyle={{ flex: "0 0 60%" }}
         >
           <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
             <div
@@ -312,7 +313,8 @@ export default function AccountSettingsPage() {
         <SettingsRow
           label="Deactivate account"
           helper="Temporarily disable your account. Contact support to reactivate."
-          contentStyle={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}
+          alignEnd
+          contentStyle={{ marginTop: "10px" }}
         >
           <Button
             type="button"
@@ -326,7 +328,8 @@ export default function AccountSettingsPage() {
         <SettingsRow
           label="Delete account"
           helper="Permanently delete your account and all associated data. This cannot be undone."
-          contentStyle={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}
+          alignEnd
+          contentStyle={{ marginTop: "10px" }}
           last
         >
           <Button type="button" variant="danger" size="md" onClick={() => setShowDeleteModal(true)}>

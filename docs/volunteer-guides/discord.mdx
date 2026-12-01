@@ -1,0 +1,68 @@
+---
+title: Join a tournament's Discord server
+description: Link your Discord account to NEXUS so lobot can give you your roles and channels.
+---
+
+Many tournaments run a Discord server for their staff and volunteers. lobot, NEXUS's Discord bot, looks after those servers: it gives you a role for each of your NEXUS roles and events, and opens the channels you need. You link your Discord account to NEXUS once, and it works in every tournament's server.
+
+## Link your Discord account
+
+Use whichever is handiest. They all do the same thing.
+
+- **From anywhere:** go to [nexus.socalscioly.org/connect/discord](https://nexus.socalscioly.org/connect/discord). If you aren't signed in to NEXUS, you sign in first.
+- **From NEXUS:** go to **Settings → Security**, and under **Connected accounts**, next to **Discord**, click **Connect**.
+- **From the server:** in `#verify`, click **Link your NEXUS account**, or type `/link` and click the button in lobot's reply.
+
+If you haven't entered a code from NEXUS in the last 10 minutes, NEXUS emails you one and asks for it first. Then Discord asks whether NEXUS may see your Discord username. Click **Authorize**, and you're done.
+
+Linking only tells NEXUS which Discord account is yours. You can't sign in to NEXUS with Discord, and NEXUS can't post or read messages as you.
+
+Each NEXUS account can link one Discord account, and each Discord account can link to one NEXUS account. If linking fails because one is already linked, go to **Settings → Security** in the NEXUS account that has it and click **Disconnect**, then link again. If linking isn't available, try again later or contact the tournament director.
+
+## Get verified
+
+When you first join a tournament's server, you see only `#verify`. The rest of the server opens once lobot verifies you.
+
+If you've linked your account and you have a role or assignment in the tournament, you don't need to do anything: lobot verifies you within a few seconds. The same goes if you join first and link afterward.
+
+Otherwise, in `#verify`, click **Verify**. lobot replies with a message only you can see:
+
+| Reply | What it means |
+|---|---|
+| You're verified. | You're all set. Your channels appear in a few seconds. |
+| Link your Discord account to NEXUS first. | Click the button in the reply. Once it's linked, you're verified automatically. |
+| Your NEXUS account (*name*) doesn't have a role or assignment in *tournament* (*track*). | You're linked, but that account has no role or assignment on this server's track. If that's wrong, contact the tournament director. If it names an account you didn't expect, see [Can't see a channel?](#cant-see-a-channel). |
+
+## What you'll see
+
+Once you're verified, you get:
+
+- A role for each of your NEXUS roles, like **Event Supervisor**.
+- A role for each event you're assigned to, like **Circuit Lab C**, and that event's channel, like `#circuit-lab-c`. Channels are grouped into categories, and each category has a `#general` for everyone with an event there.
+- **Information**, with `#announcements` and `#useful-links`, where staff post news and links.
+- **Volunteers**, with `#general` and `#random`, for talking with the rest of the team.
+
+Your roles follow NEXUS. When you're assigned to an event, change roles, or lose an assignment, your Discord roles update on their own, usually within seconds. If someone changes them by hand in Discord, lobot puts them back.
+
+Your nickname in the server is your NEXUS name as first name and last initial, like **Pat S.** To change it, edit your name in **Settings → Account** in NEXUS.
+
+## Check what lobot knows about you
+
+Type `/whoami` in a channel you can see. lobot replies, visible only to you, with the NEXUS account you're linked to, your roles in this tournament (roles that cover the whole tournament are marked **tournament-wide**), and your events with shift times in your own time zone.
+
+## Can't see a channel?
+
+- **You haven't been verified yet.** Until you are, you see only `#verify`.
+- **The channel is for an event you aren't assigned to.** Each event's channel is visible only to its volunteers and to staff. Zone assignments don't open event channels.
+- **The channel was archived.** When an event is removed or divisions merge, the old channel moves to **Archived**, which only staff can see.
+- **A change was just made in NEXUS.** Most changes reach Discord within seconds; every member is checked every 15 minutes.
+- **You linked a different Discord account.** Run `/whoami`. If it says your account isn't linked, or names a NEXUS account that isn't yours, check **Settings → Security** in NEXUS, which shows the Discord username you linked.
+- **The server is for a different track.** Each track can have its own server, and you see channels only in the server for the track you're on.
+
+If none of these explain it, contact the tournament director.
+
+## Unlink your account, or leave a tournament
+
+To unlink, go to **Settings → Security** in NEXUS, and next to **Discord**, click **Disconnect**.
+
+When you unlink, are removed from a tournament, or your last role or assignment there ends, lobot takes away the roles it gave you and you see only `#verify`. lobot never kicks you from a server and never sends you DMs. To leave a server completely, leave it in Discord.

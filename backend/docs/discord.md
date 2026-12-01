@@ -1,0 +1,215 @@
+# Discord integration
+
+NEXUS links tournament Discord servers to tracks and keeps their roles and channels in step with NEXUS. The bot is called **lobot**, always lowercase, in everything users see. This note records how it works and why; the user guides are `docs/staff-guides/discord.mdx` and `docs/volunteer-guides/discord.mdx`, and they hold the full table of which hand edits in Discord are kept or reverted.
+
+## Principles
+
+- **NEXUS is the source of truth.** The Discord code writes only its own `discord_*` tables, plus `oauth_identities` when someone links an account. No slash command or button changes NEXUS data.
+- **The bot is part of the backend.** One deploy, no separate service.
+- **The bot never sends DMs, and never kicks or bans.** Ineligible members are stripped back to the gate, never removed.
+- **Sync keeps people and layout right; `/reset` keeps configuration right.** The automatic sync never changes permissions or overwrites, so it can run constantly without fighting admins. See "Sync versus reset".
+
+## Moving parts
+
+- **Interactions endpoint**, `POST /discord/interactions/`: Discord calls the backend's public URL directly, not through the Vercel proxy. It has no `api_key_dependency`; an async dependency verifies the Ed25519 signature over the raw body before parsing (Discord probes with bad signatures and removes the endpoint if one is accepted), then refuses a signed timestamp more than 5 minutes from the server clock. The route itself is a sync `def`.
+- **Gateway connection:** one discord.py client keeps lobot online and receives server events, on the leader only. discord.py reconnects a dropped connection but not a failed login, so after any other failure `Gateway` starts a new client, backing off up to 5 minutes. Only a rejected token or a missing intent keeps lobot offline.
+- **REST:** every bot call goes through `DiscordRest` (`services/discord/rest.py`), built on discord.py's `HTTPClient`, which waits out rate limits.
+  - It sets no `max_ratelimit_timeout`: discord.py checks it against a bucket's reset time even when requests remain, and role creates report a 691-second reset on every call, so it refused every second role. A request that takes over 15 minutes, waits included, raises `DiscordWaitTooLong` instead, so a build fails resumably and a sync backs off.
+  - Channel renames are the exception: Discord allows two per channel per 10 minutes, so they use a second client with the 30-second minimum timeout (`RENAME_WAIT`), which raises `RateLimited`. A refused rename is skipped, the rest of the plan runs, and `execute` writes a structure mark due when Discord allows it (`mark_structure_later`).
+  - The settings page's preview and Confirm read the server with a 10-second limit (`READ_TIMEOUT_SECONDS`, a 504), since someone is waiting.
+  - A request cut off mid-flight may still have created its object; the next build or sync adopts it.
+  - Discord rate-limits each server separately, so the sync runs servers side by side.
+  - Each change is logged at INFO (method, path, names; never nicknames, message text or permission bits), each refused call other than a 404 at WARNING.
+- **The leader** (`core/discord/leader.py`): every process tries `pg_try_advisory_lock` on its own connection, outside the request pool. The holder runs the gateway, the sync drain, the sweep, and APScheduler (so `archive_ended_tournaments` runs once). It checks its connection every 30 seconds and competes again if it drops. That connection sets `idle_session_timeout` to 2 minutes so a silently dead connection frees the lock. This breaks under PgBouncer in transaction-pooling mode, which isn't in use. Two leaders for a moment is harmless because every handler is idempotent.
+
+| Path | Contents |
+|---|---|
+| `app/api/routes/discord/` | `interactions.py` (the endpoint), `guilds.py` (install flow, per-track settings, build) |
+| `app/api/routes/oauth.py` | Account-link start and callback, next to Google's |
+| `app/services/discord/` | Discord protocol only: gateway client, REST, OAuth, signatures, command definitions, permission bits. Never imports `app.models`. |
+| `app/core/discord/` | NEXUS logic: `layout.py` (pure), `build.py`, `reconcile.py`, `drain.py`, `marks.py`, `eligibility.py`, `interactions.py`, `events.py`, `sweep.py`, `leader.py`, `links.py`, `previews.py` |
+| `app/models/discord.py` | The Discord tables, imported from `app/models/__init__.py` so Alembic, `init_db`, and tests always register them. Relationships point only from Discord models to NEXUS models. |
+
+## Configuration and Discord applications
+
+- **Feature switch:** Discord is on only when `DISCORD_BOT_TOKEN` is set and pytest isn't running (`discord_enabled()`). Off, the Discord routes return 404 and nothing connects, except the account-link start, which answers 503 with a message the Connect buttons show. Preview deploys leave it off.
+- **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses the default).
+- **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server and update instantly; blank, they're global. Production startup refuses it (`main.py`).
+- **Applications:** production's is named `lobot`; each developer makes their own, `lobot-dev`, with a test server. Applications belong to a Discord **Team** whose members all have 2FA, because Discord blocks a bot's moderation actions in servers requiring 2FA unless the owner has it.
+- **Portal settings:** Server Members intent on (the client asks for it and `GET /guilds/{id}/members` needs it), Requires OAuth2 Code Grant on (so the bot can only be added through "Add to Discord"), Public Bot on.
+- **URLs:** both OAuth redirect URIs are frontend proxy URLs built from `FRONTEND_URL` (`core/oauth.py`), so the session cookie stays first-party, registered without a trailing slash (the proxy adds it back). The interactions URL points at the backend and keeps its trailing slash. CONTRIBUTING's "Discord dev setup" has the tunnel steps.
+
+## Account linking
+
+- Discord OAuth with scope `identify` links accounts; it never signs anyone in. The access token is used once in the callback and never stored. The link is an `oauth_identities` row with `provider='discord'` and the Discord user id in `provider_account_id`.
+- One Discord account per NEXUS account and the reverse, both unique. Relinking the account you already have refreshes the stored username.
+- A new link emails the owner (`send_discord_linked_notice`), as linking Google does: a stolen session could otherwise attach an attacker's Discord, which keeps the victim's roles and staff channels after they sign out everywhere. Unlinking emails too; relinking sends nothing.
+- Linking and unlinking need a code entered in the last 10 minutes (`require_recent_code`), since a link hands out the account's Discord roles, Administrator included for a TD. So `POST /auth/oauth/discord/start/` returns the Discord URL as JSON, and the frontend runs it through `useStepUp` first. Unlinking needs no password, since Discord can't sign in.
+- `/connect/discord` is where lobot's link buttons point: it signs you in if needed, asks for a code if needed, then goes to Discord.
+
+## Servers and tracks
+
+- **One server per track and one track per server** (`track_id` and `guild_id` are unique on `discord_guild_links`).
+- **The server's owner must be a linked, active NEXUS user with `manage_tournament` in the tournament,** matching what that permission means in Discord (Administrator). Anyone with `manage_discord` can run the install. Ownership is checked only at install.
+- **The install is a full OAuth code grant** with scopes `bot applications.commands identify` and `permissions=8`. `identify` is there only because Discord includes the `guild` object in the token response only in a full code grant. The callback trusts that `guild` (with its `owner_id`), never the redirect's `guild_id`, which Discord documents as a hint. Administrator is needed because a bot can only set overwrite bits and role permissions it holds.
+- **A refused install makes lobot leave at once,** inside the callback, before redirecting, so a quick retry finds lobot gone (otherwise Discord's next token response can lack `guild`). A failed leave falls back to a `leave:<guild_id>` notification to the leader. lobot never leaves a server another track's live link holds.
+- **Installing builds nothing;** nothing syncs until the first build.
+- **Unlinking** deletes the link (and its managed-id maps and marks) and sends the leave notification in the same transaction. Roles and channels stay; re-adding adopts them by name.
+- **Servers with no live link:** the 15-minute sweep makes lobot leave any it joined over an hour ago (the hour covers installs in progress).
+
+| State | Behavior |
+|---|---|
+| Tournament archived | No sync; builds refused; commands reply "This tournament is archived." Unlinking still works. Unarchiving writes a full mark. |
+| Track pending deletion | Same, "This track is being deleted." Cancelling the deletion writes a full mark. |
+| Track purged | The link cascades away; the sweep makes lobot leave. |
+| lobot removed from the server | `bot_removed_at` set, no sync; builds refused. "Add to Discord" again clears it and writes a full mark; its authorize URL passes `guild_id` and `disable_guild_select=true`. A sync, build, or preview that gets Unknown Guild (10004) sets it too (`mark_removed`), catching a removal the gateway missed. |
+
+## Permissions and tiers
+
+- `manage_discord` gates Add to Discord, the Discord settings, building, and every staff command. In Discord, the linked NEXUS account must also be active; `has_permission` doesn't check that, so the commands and Verify do.
+- **Admin tier:** roles with `manage_tournament`, and the Tournament Owner role, get Administrator.
+- **Staff tier:** roles with `manage_discord` but not `manage_tournament` get `STAFF_PERMISSIONS` (`services/discord/permissions.py`) and see every channel. Left out on purpose: Administrator, Manage Server, Manage Roles (staff can't hand-edit managed roles or channel permissions, so can't fight the sync), Manage Nicknames (the sync would revert any rename), Manage Webhooks (they can impersonate anyone), Ban Members, and Manage Expressions.
+- **A role's tier is stored** (`discord_managed_roles.tier`) as set at creation or the last `/reset`, and the sync reads that, not NEXUS's current permissions. Otherwise a role whose permissions changed would gain access to new channels but not old ones. Permission changes reach Discord only through `/reset`.
+
+## Eligibility (the gate)
+
+A Discord member is eligible in a server linked to track T when their account is linked to an **active** NEXUS user who owns the tournament, or holds any assignment on T or any tournament-wide one. The tournament mustn't be archived and T mustn't be pending deletion. Bots are never touched, and site admins get no special treatment. `desired_members` in `eligibility.py` computes this, with each member's nickname, for a whole server in a few batched queries.
+
+## Roles
+
+| Role | Permissions | Holders |
+|---|---|---|
+| Tournament Owner | Administrator | The tournament's owner; follows ownership transfers |
+| One per NEXUS role | By tier | Holders on T or tournament-wide |
+| One per event on T, `Circuit Lab C` | None | Event and event-plus-shift assignments on T; zone rows never give event roles |
+| Verified | View Channels | Every eligible member |
+
+- Built order, directly below lobot's role: Tournament Owner, NEXUS roles by rank, event roles alphabetically, Verified. Later roles go where Discord puts them; only `/reset` reorders.
+- New roles get no color. Admin-tier roles are created hoisted. Color, hoist, icon, and mentionable are never reset.
+- Member roles change one role per call (`PUT`/`DELETE …/members/{u}/roles/{r}`), never a full role-list `PATCH`, which would race admins' own role changes.
+- **Hierarchy:** Discord allows equal role positions and ranks ties by id (lower id higher), so every check ranks by (position, id). A managed role at or above lobot's is skipped: builds warn, scoped resets refuse, and the sync records `last_sync_warning` (yellow, not a failure) naming every managed role above lobot while syncing everything else. Only a structure or full sync replaces that warning; a member sync sets one only when none is stored.
+- **New servers can report every role at one position** ([discord-api-docs#1778](https://github.com/discord/discord-api-docs/issues/1778)). `OrderRoles` therefore asserts every role's position in one request, as the client does on a drag. Discord accepts any numbers as long as nothing from the top down to the bot's role changes rank, and refuses anything else with 50013.
+
+## Nicknames
+
+- An eligible member's nickname is their NEXUS name as "First L." (`nickname()` in `layout.py`), cut to 32 characters. No first name means no managed nickname; the email is never used.
+- The member reconcile sets it alongside roles, so verifying, joining, and linking set it within seconds, and the sweep reverts a hand edit within 15 minutes.
+- Ineligible and unlinked members are left alone. The server owner, whom no bot can rename, and anyone holding a role at or above lobot's are skipped without a warning.
+- A nickname Discord refuses (a 4xx, which AutoMod can cause by blocking a word) is logged and skipped, not a sync failure, and retried at each sync.
+- Nothing listens for nickname changes: with the member cache off, discord.py drops `GUILD_MEMBER_UPDATE`, which also fires on every role change. Ordinary members can't change their nickname, so the only edits to revert are admins' and holders of unmanaged roles that grant Change Nickname.
+
+## Channels
+
+- **Gate:** at the first build `@everyone` loses View Channels and Change Nickname at the server level, and Verified grants View Channels back. `#verify` sits at the top: `@everyone` can read but not post, Verified is denied View, and staff are allowed. lobot posts one message there with a Verify button and link buttons to `/connect/discord` and the volunteer guide. With no saved message, it first looks through the channel's latest 50 messages and reuses its own newest Verify message instead of posting another.
+- **Event channels:** one per event on T, named by slugging name and division, up to 100 characters. With division merge on, events sharing a catalog event and a place (unplaced counts as one) share a channel, `#circuit-lab-bc`. Custom events never merge. Overwrites: `@everyone` denied, each covered event's role allowed, staff allowed.
+- **Categories** come from the link's grouping setting, which picks each event's place: its building, its zone, its catalog category, or its format (`TournamentEvent.format`). Every place gets a category even with no events: each building tagged to T, each zone on T, every catalog category, or all three formats. Events without a place go in "Other Events", or "Events" if nothing on T is placed. Discord refuses a category's 51st channel, counting unmanaged ones, so a place overflows into "Name (2)" and on (keys like `building:5:2`). A managed category that leaves the layout is deleted once empty; one still holding an admin's channel stops being managed instead.
+- **Placement reads the server.** `load_snapshot` computes the layout from NEXUS alone; every plan then refits it with `fit_to_server`, which tells `compute_layout` where channels sit now (`Occupancy`). A channel already in one of its place's categories stays there; the rest fill the first category with room. Room is counted conservatively, so regrouping can leave a sparse "(2)" category that isn't merged back.
+- **A #general for each place,** first in the place's first category (key `general:building:5`), with an event channel's overwrites for every event in the place. "Other Events" and "Events" get none. On adoption, a `#general` is taken only from inside its own category, so Discord's default `#general` still goes to Volunteers.
+- **Fixed channels:** every server also gets Information (`#announcements`, `#useful-links`) and Volunteers (`#general`, `#random`) (`FIXED_CATEGORIES` and `FIXED_CHANNELS` in `layout.py`), created, adopted, reset and recreated like any managed channel. Information denies `@everyone` posting (`POSTING`) and a staff overwrite adds it back (`staff_allow()`), so only staff and Administrator post. Volunteers carries only the staff overwrite; members post through `@everyone`'s defaults.
+- **Order:** lobot's categories sit below the server's own, Information and Volunteers first, then event categories, then Archived, so Discord's default categories stay at the top where they're easy to delete.
+- **Identity is the set of event ids a channel covers** (its key, `event:12,13`); categories use `building:5`, `zone:3`, `category:2`, `format:build`, or `other`. Names are display only. When the set changes, each layout channel takes over the managed channel covering the same events or, failing that, the one sharing most of them, then with the fewest others (`match_event_channels`), so it keeps its history; leftovers are archived. Every pairing is weighed at once and ties go to the lowest event id, so merging keeps the lowest event's channel and splitting gives it back.
+- **Staff visibility:** a staff role with no overwrite at all on a channel gets View plus Read History (plus posting in Information), on managed and unmanaged channels alike, the one thing lobot writes on channels it doesn't manage. An explicit deny is left alone (on a managed channel, only `/reset` undoes it). Allow beats deny across roles, so this works over `@everyone`'s deny.
+- **Archived:** a channel whose events are all gone moves to an "Archived" category (created on first need), takes its overwrites (`@everyone` denied, staff allowed; overwrites for unmanaged roles and members stay), and stops being managed. Newly archived channels go after those already there. It overflows into "Archived (2)" and on (`archive_actions`): the first is `archived_category_id` on the link, the rest are managed category rows keyed `archived:2`. Archived categories are adopted by name when lobot is added back (`plan_archived_categories`).
+
+## Build, `/setup`, and `/reset`
+
+- **One planner.** `build.py` reads both sides (the layout from `layout.py`, the server's live state) and returns a list of actions. `plan_server` is shared by the first build, `/reset`, and the sync's structure step, which differ only in what they may change. The preview describes that list. Confirm plans again and runs only if the new plan's digest (`Plan.digest`, order-blind) matches the one signed into the token; otherwise it changes nothing and reports `PLAN_CHANGED`. The settings route claims the build first, refusing at once if one is running, and on a mismatch puts the previous build status back (`release_build`). Action targets are keys, resolved when they run, so an action can use an object created earlier in the same run.
+- **Resumable:** every Discord id is saved the moment its object exists, so a crashed or redeployed build resumes when run again.
+- **Every plan** creates what's missing, renames managed objects to NEXUS's names, moves and orders channels, archives channels whose events are gone, deletes roles whose NEXUS role or event is gone, adds back a managed role's missing overwrite on a managed channel, and fills staff gaps.
+- **The first build** also sets the gate and orders roles, and adopts an unmanaged object whenever exactly one matches by name, sending only what differs, so re-adding lobot doesn't rewrite its old roles and channels.
+- **Reset** also restores managed roles' permissions, tier and order, managed channels' `@everyone` and managed-role overwrites, and the gate. Topic, slowmode, colors, icons, and hoist are never touched.
+- **Scoped reset** (`/reset role:` or `channel:`): only that object, never creating, archiving, or reordering. Unmanaged targets are refused, and a channel whose key left the layout points to `/sync`.
+- **`/delete-archived`:** deletes the tracked Archived categories and every channel in them, unmanaged ones included, children first (`plan_delete_archived`, a build with `Target("archived", 0)`, so it shares the preview, Confirm, digest and build claim). It clears `archived_category_id`.
+- **Checks before anything changes:** lobot must hold Administrator, and the result must stay within 250 roles and 500 channels (categories count); either failing blocks Confirm.
+- **Confirmation:** both entry points preview first. Confirm carries a signed token (`previews.py`, HMAC with `OAUTH_STATE_SECRET`, compact enough for a button's 100-character `custom_id`) naming the link, build kind, who asked, and the plan digest. It expires after 10 minutes, and Confirm re-checks `manage_discord`. The Discord preview lists blockers and warnings first, then up to 10 items a heading, within Discord's 2,000-character limit.
+- **One build per server, across processes:** `claim_build` sets `last_build_status='running'`; a task (`kept_alive`) refreshes `last_build_at` every 30 seconds, reading the server included, and a build silent for 2 minutes is treated as interrupted. The sync's structure step holds `sync_started_at` the same way (`SyncClaim`). The sync waits while a build runs, and a build is refused while the sync is changing the server, so they never plan from the same snapshot.
+
+## Sync versus reset
+
+| | Sync (automatic; `/sync` runs it now) | `/reset` (preview and Confirm) |
+|---|---|---|
+| Who holds which managed roles, and members' nicknames | Yes | Runs a sync afterwards |
+| Missing managed roles, channels, categories, `#verify` and its message | Recreated | Yes |
+| Managed role names; roles whose NEXUS role or event is gone | Renamed back; deleted | Yes |
+| Channels whose events are all gone | Archived | Yes |
+| Channel and category names, which category each channel is in, order, merge and grouping settings | Put back to NEXUS's layout | Yes |
+| Missing staff overwrites, managed-role overwrites removed entirely, event roles on event channels as events move or merge | Added or removed | Yes |
+| Role permissions, tier, order; managed channels' `@everyone` and managed-role overwrites | No | Yes |
+| Unmanaged-role and member overwrites, topics, slowmode, colors | Never | Never |
+
+**The layout always follows NEXUS,** so a hand edit to where channels sit, what they're called, or their order is put back within seconds of the next sync. Configuration (permissions and overwrites) is the admins' until a reset.
+
+**The sync adopts only what's already configured.** Where it would create a missing managed object, it adopts instead the one unmanaged object with the same name and type if it already looks as the create would make it: a role with the same permissions, below lobot; a channel or category in the same place with the same `@everyone` and managed-role overwrites. Adopting changes nothing in Discord. This catches an object Discord made for a create that timed out, and an admin's exact replacement. The build's broader adoption, which rewrites what it adopts, happens only behind a preview. A missing role is never created while an unmanaged role with its name sits above lobot, as after unlinking and adding lobot back; the build and sync warn instead, and the sync adopts it once lobot's role is above it.
+
+**`/setup` builds a server once.** On a built server it replies `ALREADY_BUILT`, and the settings route offers Reset to defaults instead. An interrupted first build can be run again, since `built_at` is set only on success.
+
+## Marks and the drain
+
+- **Marks** (`discord_sync_marks`): `member` (one server, one Discord user), `structure` (roles, channels, staff overwrites), or `full` (structure plus every member). One row per (link, kind, user); writing again re-arms it and moves `created_at` forward.
+- **Written in the same transaction as the NEXUS change,** with `pg_notify('discord_sync')`, by the helpers in `marks.py`. Cascades write no marks, so routes query affected members before deleting. In routes whose commit maps an `IntegrityError` to 409, the marking goes inside the `try`: its queries autoflush the write, which is where a duplicate fails.
+
+| Write | Marks |
+|---|---|
+| Assignments, placements, zone assignments, role grants | member, in the row's track's server; tournament-wide rows in every server |
+| Membership removed, left, or age disclosure declined | member, every server |
+| Role created or renamed; event created, renamed, or its format or tracks change; building, room or placement edits; catalog category changes | structure, every server (by event category for catalog category changes) |
+| Role deleted; event deleted or removed from a track | structure, plus member for former holders, queried first |
+| Zone created, renamed, rules changed, or deleted; track made non-primary; layout settings changed | structure, that track's server |
+| Zone deleted or track default-role reassign | member for the rows that cascade or move |
+| Discord link and unlink; account deletion, deactivation, admin status change; a name change that changes the nickname (`mark_if_renamed`) | member, in every server where the user counts, never scanning member lists |
+| Ownership transferred | member, old and new owner, every server |
+| Unarchive; track deletion cancelled; lobot added back | full |
+| A role's permissions (and so its tier) | Nothing; tiers change on `/reset` |
+
+- **The drain** (`drain.py`, leader only) wakes on `LISTEN discord_sync`, or every 5 seconds. It claims due marks with `FOR UPDATE SKIP LOCKED` and a 10-minute lease, so a leader that dies mid-reconcile leaves them to be retried. Each server syncs in its own task, at most `MAX_SERVERS` (5) at once, and a server already syncing keeps its new marks until it finishes. `claim_sync` stops two leaders from changing one server at once during a handover. Success deletes only marks created before the claim, so a change made during a reconcile is kept. Failure backs off exponentially up to an hour and records `last_sync_error`. One member's failure doesn't stop the others, except `DiscordWaitTooLong`, which stops the sync at once. A full mark settles the server's other marks except a due one it didn't claim.
+- **Database work in async code always goes through `asyncio.to_thread`,** never on the event loop.
+- **The sweep** writes a full mark for every syncing server every 15 minutes, which reverts hand edits to members' roles and nicknames and catches anything missed. A server that already has a full mark, such as one backing off, keeps it: rewriting a mark resets its backoff, which only real NEXUS changes should do.
+
+## Gateway events
+
+The client asks only for the `guilds` and `members` intents, with no member cache and no chunking. Handlers write marks only:
+
+| Event | Mark |
+|---|---|
+| Member joins (not a bot) | member, so a linked, eligible member is verified before clicking anything |
+| Managed role deleted | full |
+| Managed channel or category deleted; channel created; a staff role's overwrite removed entirely | structure |
+| A role's position changes | structure, so the warning about managed roles above lobot shows or clears quickly |
+| Bot removed; server renamed | sets `bot_removed_at`; updates `guild_name` |
+
+lobot sees its own changes too; repeated marks merge. The gateway is a convenience: the sweep and the Verify button cover anything missed during a deploy.
+
+## Interactions
+
+- Replies are ephemeral and work only in servers. Anything slower than Discord's 3 seconds is deferred and finished by editing the reply through the interaction token, which lasts 15 minutes and is never logged.
+- **Commands** are registered by the leader at startup with a bulk overwrite, only when the definitions changed (Discord allows 200 creates per server per day). `/sync`, `/setup`, `/reset`, and `/delete-archived` set `default_member_permissions` to Manage Channels to hide them from ordinary members; the NEXUS `manage_discord` check is the real gate.
+- **`/whoami`** counts only what eligibility counts, so an inactive account shows none. **`/sync`** writes a full mark and replies with the last failure or warning.
+- **The Verify button** (`custom_id` `nexus:verify:<Verified role id>`): already holding Verified, per the click payload, is answered without a database query; then a 10-second per-worker cooldown; then unlinked (instructions and the link button), inactive account, ineligible (no kick), or eligible (a member mark).
+- `/link` and `/whoami` work for unverified members in `#verify` because slash commands need Use Application Commands, which `@everyone` keeps and which is separate from Send Messages.
+
+## Discord behavior this relies on
+
+Checked on 2026-10-16 against Discord's developer docs and the discord.py 2.7.1 source. ⚠️ marks what Discord doesn't document.
+
+- **Overwrites:** `@everyone`'s applies first, then all of a member's role overwrites combined (deny, then allow, so allow beats deny across roles), then the member's own. Administrator and the server owner skip overwrites.
+- **A bot can only allow or deny overwrite bits, and give role permissions, that it holds itself,** and can only assign, edit, or reorder roles below its own highest role, or rename members whose highest role is below it. Nobody can rename the server owner.
+- **Pin Messages and Bypass Slowmode** were split out of Manage Messages in 2025, so the staff set lists both.
+- **2FA:** Kick, Ban, Administrator, Manage Channels, Manage Messages, Manage Roles, Manage Webhooks, and Manage Threads require the bot's owner to have 2FA in servers with server-wide 2FA.
+- **Limits:** 50 channels per category, whoever made them (a create or move past that is a 400, code 50035); channel names 1 to 100 characters. ⚠️ 250 roles and 500 channels per server come from error codes 30005 and 30013 as listed by discord.js; roles from other integrations count toward the 250.
+- **Bulk reorders:** at most one channel per call may change `parent_id`, so moves between categories are one call each.
+- **Install:** the token response carries `guild` only in a full code grant with a scope beyond `bot` and `applications.commands`. ⚠️ The docs don't say whether the bot joins at Authorize or at the code exchange; leaving in the callback and the sweep's one-hour grace cover both.
+- **Interactions:** with an endpoint URL set, they come only over HTTP, never the gateway. ⚠️ Link buttons in ephemeral replies aren't documented, but work.
+- **Gateway:** 1,000 identifies per 24 hours. Closing with code 1000 or 1001 shows the bot offline at once; other disconnects leave it shown online until the session times out.
+- **discord.py:** `Client.start()` installs no signal handlers or logging, so it runs as a task on uvicorn's loop. With `MemberCacheFlags.none()` and chunking off, `on_member_join` still fires. Its reconnect loop logs every dropped connection at ERROR with a traceback; `QuietReconnects` (`main.py`) turns that into a WARNING. With `max_ratelimit_timeout` set, `Ratelimit.acquire` raises `RateLimited` whenever the bucket's reset is further off than the timeout, without looking at `Remaining`.
+- **Role creates:** ⚠️ `POST /guilds/{id}/roles` answers with `X-RateLimit-Limit: 250` and `X-RateLimit-Reset-After: 691.2` on every call, a fresh server included (checked 2026-10-22).
+- **Channel edits:** `PATCH /channels/{id}` answers `X-RateLimit-Limit: 10` and `Reset-After: 10` (checked 2026-11-30), well under `RENAME_WAIT`. The two-renames-per-10-minutes limit doesn't show in those headers; it arrives only as a 429 whose `retry_after` runs to the end of the window.
+
+## Tests
+
+- `tests/discord_fake.py` is an in-memory Discord server with `DiscordRest`'s interface, installed by the autouse `mock_discord_rest`, which refuses a category's 51st channel as Discord does. `mock_discord_http` stubs Discord's OAuth endpoints, and `tests/conftest.py` makes the real REST client refuse every call, so no test can reach Discord.
+- `discord_on` turns the feature on with dev-shaped settings; `DISCORD_TEST_KEY` signs interaction requests.
+- `layout.py` has pure unit tests; the build and sync tests run against real NEXUS data and the fake server.
+
+## Deferred
+
+Zone roles and zone channels (categorizing by zone is supported), the `guilds.join` scope, and an email when someone is removed from a tournament.

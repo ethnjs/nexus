@@ -1,0 +1,42 @@
+---
+title: v1.9.0-beta
+description: Introducing lobot, the NEXUS Discord bot!
+date: 2026-12-01T12:00:00-08:00
+---
+
+NEXUS now has a Discord bot. Link a Discord server to a track, and lobot builds the server from your tournament and keeps channel visibility up to date as people are assigned, moved and removed.
+
+## What's new
+
+### lobot, the NEXUS Discord bot
+
+Go to **Settings → Discord** in a tournament and click **Add to Discord** to link a server to a track. Nothing in the server changes until you click **Build server**, which first shows a preview of everything it will create.
+
+- Each NEXUS role and each event gets a Discord role, and each event gets its own channel, grouped into categories by building, zone, event category or format. Events in the same category can share a channel when **Division merge** is on.
+- Every server also gets **Information** (`#announcements`, `#useful-links`) and **Volunteers** (`#general`, `#random`) categories, and a `#general` in each event category.
+- Verified members' nicknames are set to their NEXUS name, like **Brandon L.**
+- A `#verify` channel gates the server. To see any other channel, your Discord account must be linked to a NEXUS account that has a role or assignment on the track. Until then, you see only `#verify`.
+- Roles with Manage Tournament get Administrator in Discord. Roles with Manage Discord get moderator permissions and see every channel.
+- Changes about people sync on their own, usually within seconds: assignments, role changes, removals and ownership transfers. lobot also checks every member of every server every 15 minutes.
+- Layout changes sync too: renaming events, editing buildings or zones, or changing categories moves, renames and archives channels to match. Only role permissions wait for **Reset to defaults**, which shows a preview first.
+- Run `/delete-archived` to clear out the **Archived** categories once you no longer need them.
+
+### Link your Discord account
+
+Volunteers and staff link their Discord account once, and it works for every tournament's server.
+
+- Link from **Settings → Security**, or from `#verify`, either with the **Link your NEXUS account** button or by typing `/link`.
+- NEXUS emails you a code to confirm it's you before linking or disconnecting.
+- Linking only tells NEXUS which Discord account is yours. You can't sign in with Discord.
+- `/whoami` shows the account you're linked to, your roles, and your events with shift times in your own time zone.
+
+### Commands for staff
+
+People with the new **Manage Discord** permission can use `/sync`, `/setup`, `/reset` and `/delete-archived` in the server. Tournament Director, Volunteer Coordinator and Test Coordinator have it by default.
+
+## Worth knowing
+
+- NEXUS is the source of truth. lobot reverts role assignments made by hand in Discord, and it never changes anything in NEXUS.
+- lobot never kicks, bans or direct messages anyone, and never reads messages. People who leave the tournament lose their roles but stay in the server; they must be removed from the server manually by staff.
+- Each track links to one server, and each server to one track.
+- Guides: [Discord servers](/docs/nexus/staff-guides/discord) for staff and [Join a tournament's Discord server](/docs/nexus/volunteer-guides/discord) for volunteers.

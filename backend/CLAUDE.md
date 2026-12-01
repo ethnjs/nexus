@@ -14,11 +14,11 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 
 ## Layout
 
-- `app/api/routes/`: routers, with `tournament/` and `chapter/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`.
+- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The one exception is Discord's interactions endpoint, which Discord calls directly and which checks Discord's signature instead.
 - `app/core/`: business logic, roughly mirroring the routes (`core/tournament/`, `core/form/`).
 - `app/schemas/`: Pydantic request and response models, mirroring the routes.
-- `app/models/models.py`: every model, in one file.
-- `app/services/`: Google Sheets and Forms clients, sheet sync, and email (Resend). Every email goes through `email_service._send()`, which the tests' autouse `mock_send_email` patches; keep new senders going through it.
+- `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
+- `app/services/`: Google Sheets and Forms clients, sheet sync, email (Resend), and the Discord protocol code (`services/discord/`; see `docs/discord.md`). Every email goes through `email_service._send()`, which the tests' autouse `mock_send_email` patches; keep new senders going through it.
 - `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `docs/`).
 - `scripts/render_emails.py`: renders every email to `tmp_emails/` for previewing without sending; see `docs/email-previews.md`. Add new senders to it.
 
@@ -31,7 +31,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 - Prefer fewer, query-shaped routes over one route per screen. Before adding a route, check whether a query parameter on an existing one covers it. When callers want different amounts of the same data, add a `fields` query: omitting it returns everything, and an unrequested group is absent from the JSON, while `null` always means "no value".
 - Gate access on the route with permission dependencies. Don't build a full response and redact it afterwards.
 - Look up tournament-scoped rows with `get_scoped_or_404(db, Model, id, tournament_id, "Label")`. It returns 404 for both missing and cross-tournament rows, so ids can't be probed.
-- Every tournament write route calls `get_tournament()` then `require_not_archived()`. Archived tournaments stay readable, so neither dependency enforces it. Form write routes call `require_form_not_archived()`.
+- Every tournament write route calls `get_tournament()` then `require_not_archived()`, except unlinking a Discord server, so lobot can still leave a finished tournament's server. Archived tournaments stay readable, so neither dependency enforces it. Form write routes call `require_form_not_archived()`.
 - Core helpers raise `HTTPException` directly (`require_*`, `get_*_or_404`). The exception is form validation, which raises `FormFieldValidationError` (a `ValueError`) for routes to turn into a 422.
 - Writes to an audited tournament action call `log_action()` before `db.commit()`; see `.claude/rules/audit-log.md`.
 
@@ -65,7 +65,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 ## Config and startup
 
 - Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production` or `test`.
-- Startup (skipped under pytest) always seeds canonical events, categories and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. It schedules `archive_ended_tournaments` daily at 00:05 UTC. Production migrates in the `Procfile` before starting.
+- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` daily at 00:05 UTC) and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests
 

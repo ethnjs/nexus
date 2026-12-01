@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
+from app.core.discord.marks import mark_users
 from app.core.field_selection import validate_requested
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.display_config import (
@@ -332,6 +333,7 @@ def set_my_age_disclosure(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The tournament owner can't decline age disclosure.",
             )
+        mark_users(db, tournament_id, [current_user.id], [None])
         db.delete(membership)
         db.commit()
         return _no_membership_response(db, tournament, current_user)
@@ -454,6 +456,7 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
+    mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)
     db.commit()
 
@@ -478,5 +481,7 @@ def delete_membership(
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
+    # Sent back to the gate in every server of the tournament, never kicked.
+    mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)
     db.commit()
