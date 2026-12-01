@@ -1369,6 +1369,8 @@ export interface MembershipFull extends MembershipBase {
   is_pending: boolean;
   /** Added by staff with no account, and never asked to make one. */
   is_guest: boolean;
+  /** A guest whose entered email is a member's account email here: likely one person twice. */
+  also_member: boolean;
   join_code?: MembershipJoinCodeInfo | null;
   // null = unanswered. Declining deletes the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
@@ -1407,6 +1409,7 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
       | "is_invited"
       | "is_pending"
       | "is_guest"
+      | "also_member"
       | "join_code"
       | "hidden_sections"
       | "assignments"
@@ -1424,8 +1427,32 @@ export function asMembershipView(me: MembershipMe): MembershipView | null {
 }
 
 // PATCH .../members/{id}/ — manage_members override, day-of logistics only
+/** What staff enter for a guest or pending member (MembershipPersonWrite); replaces it whole. */
+export interface MembershipPersonWrite {
+  first_name: string | null;
+  last_name: string | null;
+  /** For a guest, only how staff reach them: it never links them to an account. */
+  email: string | null;
+  phone: string | null;
+  pronouns: string | null;
+  student_status: STUDENT_STATUS | null;
+  university_id: number | null;
+  employer: string | null;
+  year_level: number | null;
+  major: string | null;
+  graduation_year: number | null;
+  shirt_size: string | null;
+  dietary_restriction: string | null;
+  competition_experience: string | null;
+  volunteer_experience: string | null;
+}
+
 export interface MembershipCoordinatorUpdate {
   notes?: string | null;
+  person?: MembershipPersonWrite;
+  is_guest?: boolean;
+  /** With is_guest false on a guest: email them to sign up or sign in and accept. */
+  send_email?: boolean;
 }
 
 // Matches MembershipMeResponse — GET /members/me/, the caller's own row plus
@@ -1571,6 +1598,8 @@ export const membersApi = {
   acceptMe: (tournamentId: number) =>
     api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/accept/`, {}),
   leaveMe: (tournamentId: number) => api.delete<void>(`/tournaments/${tournamentId}/members/me/`),
+  addGuest: (tournamentId: number, person: MembershipPersonWrite) =>
+    api.post<MembershipFull>(`/tournaments/${tournamentId}/members/`, { person }),
   update: (tournamentId: number, id: number, body: Partial<MembershipCoordinatorUpdate>) =>
     api.patch<MembershipFull>(`/tournaments/${tournamentId}/members/${id}/`, body),
   delete: (tournamentId: number, id: number) =>

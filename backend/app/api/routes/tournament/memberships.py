@@ -2,16 +2,30 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from sqlalchemy import null
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
 from app.core.discord.marks import mark_users
 from app.core.field_selection import validate_requested
-from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
-from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, MEMBERSHIP_DECLINED, log_action
+from app.core.tournament import (
+    get_scoped_or_404,
+    get_tournament,
+    require_not_archived,
+    tournament_display_name,
+)
+from app.core.tournament.audit import (
+    MEMBER_ADDED,
+    MEMBER_DETAILS_UPDATED,
+    MEMBER_SWITCHED,
+    MEMBERSHIP_ACCEPTED,
+    MEMBERSHIP_DECLINED,
+    log_action,
+)
 from app.core.tournament.display_config import (
     apply_display_config,
     viewer_display_config,
@@ -31,6 +45,7 @@ from app.core.tournament.field_groups import (
     resolve_fields,
     wants,
 )
+from app.core.tournament.guests import guests_also_members, make_guest, make_pending, set_person
 from app.core.tournament.member_filters import (
     apply_member_filter,
     apply_member_search,
@@ -65,12 +80,18 @@ from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.member_summary import MemberSummaryResponse
 from app.schemas.tournament.membership import (
     AgeDisclosureRequest,
+    GuestCreate,
     MembershipAvailabilityRead,
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
     MembershipMeResponse,
 )
 from app.schemas.user import UserFullResponse
+from app.services.email_service import (
+    send_added_claim_email,
+    send_added_sign_in_email,
+    send_in_background,
+)
 
 
 def _no_membership_response(
@@ -232,6 +253,9 @@ def list_memberships(
     responses = [validate_requested(MembershipFullResponse, m, exclude) for m in memberships]
     if wants(requested, MEMBERSHIP):
         _resolve_join_code_creators(db, tournament_id, memberships, responses)
+    doubled = guests_also_members(db, tournament_id, memberships)
+    for m, resp in zip(memberships, responses, strict=True):
+        resp.also_member = m.id in doubled
     enrich_built_groups(db, tournament, requested, memberships, responses, onboarding_paths=paths)
     # gate_age_flags per row, exactly as the detail route does: asking for the
     # age group must never override a member's withheld consent.
@@ -457,6 +481,7 @@ def membership_detail(
         _resolve_join_code_creators(db, tournament_id, [m], [resp])
     if wants(requested, ONBOARDING):
         resp.onboarding = onboarding_reads(db, tournament_id, [m])[0]
+    resp.also_member = bool(guests_also_members(db, tournament_id, [m]))
     data = gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude))
     return apply_display_config(config, surface, data)
 
@@ -471,28 +496,132 @@ def update_membership(
     tournament_id: int,
     membership_id: int,
     payload: MembershipCoordinatorUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
+    """Edit a member's notes. For a guest or pending member, also replace the details entered
+    for them (`person`), or switch them between guest and pending (`is_guest`). Becoming pending
+    needs an email: an account with it is linked when its owner accepts, and with none an
+    invited account is made. `send_email` then emails them to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
-    update_data = payload.model_dump(exclude_none=True)
-
-    for field, value in update_data.items():
-        setattr(m, field, value)
-
+    if payload.notes is not None:
+        m.notes = payload.notes
+    if payload.person is not None:
+        if m.person is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only a guest's or pending member's details are entered here. Members "
+                "edit their own profile.",
+            )
+        changes = set_person(db, m, payload.person.model_dump())
+        _flush_person(db)
+        if changes:
+            log_action(
+                db,
+                tournament_id,
+                current_user.id,
+                MEMBER_DETAILS_UPDATED,
+                target_type="membership",
+                target_id=m.id,
+                extra_data={"changes": changes},
+            )
+    invite = None
+    if payload.is_guest is not None and payload.is_guest != m.is_guest:
+        if not (m.is_guest or m.is_pending):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A member who has accepted can't become a guest.",
+            )
+        if payload.is_guest:
+            make_guest(m)
+        else:
+            invite = make_pending(db, m)
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            MEMBER_SWITCHED,
+            target_type="membership",
+            target_id=m.id,
+            extra_data={
+                "to": "guest" if payload.is_guest else "pending",
+                "emailed": invite is not None and payload.send_email,
+            },
+        )
+    email = m.person.email if m.person is not None else None
     db.commit()
-    db.refresh(m)
-    resp = MembershipFullResponse.model_validate(m)
-    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
-    resp.event_preferences = build_event_preferences(db, m)
-    resp.lunch = build_lunch(db, m)
-    resp.track_statuses = build_track_statuses(db, m)
-    return JSONResponse(gate_age_flags(m, resp.model_dump(mode="json")))
+
+    if invite is not None and payload.send_email:
+        assert email is not None
+        send_in_background(
+            background_tasks,
+            send_added_claim_email if invite == "sign_up" else send_added_sign_in_email,
+            email,
+            tournament_display_name(tournament),
+            f"/dashboard/tournaments/{tournament_id}",
+        )
+    return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
+
+
+# ---------------------------------------------------------------------------
+# POST /tournaments/{tournament_id}/members/ — manage_members
+# ---------------------------------------------------------------------------
+@router.post("/", response_model=MembershipFullResponse, status_code=status.HTTP_201_CREATED)
+def add_guest(
+    tournament_id: int,
+    payload: GuestCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
+):
+    """Add a guest: someone staff track without a NEXUS account, such as a parent volunteer.
+    Their email, if any, is only for reaching them and never links them to an account."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+
+    # null(), not None, which accepted_at's default would replace.
+    m = TournamentMembership(
+        tournament_id=tournament_id, source="manual", is_guest=True, accepted_at=null()
+    )
+    db.add(m)
+    set_person(db, m, payload.person.model_dump())
+    _flush_person(db)
+    person = payload.person
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        MEMBER_ADDED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={
+            "email": person.email,
+            "name": f"{person.first_name or ''} {person.last_name or ''}".strip(),
+            "source": "manual",
+            "guest": True,
+        },
+    )
+    db.commit()
+    return JSONResponse(
+        membership_detail(db, tournament_id, m.id, current_user.id, None, None),
+        status_code=status.HTTP_201_CREATED,
+    )
+
+
+def _flush_person(db: Session) -> None:
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Someone in this tournament already has this email.",
+        ) from None
 
 
 # ---------------------------------------------------------------------------

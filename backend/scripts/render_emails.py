@@ -45,8 +45,8 @@ async def _render_all() -> list[Sent]:
         await email_service.send_discord_unlinked_notice(TO, "tdhandle")
         await email_service.send_password_changed_notice(TO)
         await email_service.send_invite_email(TO, TOURNAMENT, join_url, ["Event Supervisor"])
-        await email_service.send_import_claim_email(TO, TOURNAMENT, FORM_ID)
-        await email_service.send_import_sign_in_email(TO, TOURNAMENT, FORM_ID)
+        await email_service.send_added_claim_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view")
+        await email_service.send_added_sign_in_email(TO, TOURNAMENT, "/dashboard/tournaments/1")
     return sent
 
 

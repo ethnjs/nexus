@@ -13,12 +13,12 @@ from app.core.form import snapshot_answer_value
 from app.core.form.import_mapping import RowPerson, normalize, parse_answer, parse_person
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
+from app.core.tournament.guests import set_person
 from app.models.models import (
     Form,
     FormAnswer,
     FormField,
     FormResponse,
-    MembershipPerson,
     TournamentMembership,
     University,
     User,
@@ -35,19 +35,6 @@ from app.schemas.form_import import (
 
 # An email whose account is in these states can become a pending member; anything else is skipped.
 ATTACHABLE_STATUSES = ("active", "invited")
-
-# The MembershipPerson columns a row's profile can fill (see `_profile` in import_mapping.py).
-PROFILE_COLUMNS = (
-    "pronouns",
-    "major",
-    "dietary_restriction",
-    "shirt_size",
-    "graduation_year",
-    "student_status",
-    "year_level",
-    "university_id",
-    "employer",
-)
 
 
 @dataclass
@@ -195,24 +182,6 @@ def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem
     return list(kept.values()), problems
 
 
-def _write_person(db: Session, membership: TournamentMembership, person: RowPerson) -> None:
-    """Replaces what's entered for a pending member or guest with this row's details."""
-    record = membership.person
-    if record is None:
-        record = MembershipPerson(membership=membership, tournament_id=membership.tournament_id)
-        db.add(record)
-    values = {
-        "first_name": person.first_name,
-        "last_name": person.last_name,
-        "email": person.email,
-        "phone": person.phone,
-        **dict.fromkeys(PROFILE_COLUMNS),
-        **person.profile,
-    }
-    for column, value in values.items():
-        setattr(record, column, value)
-
-
 def run_import(
     db: Session, form: Form, table: SourceTable, timezone: str, dry_run: bool
 ) -> ImportResult:
@@ -352,7 +321,17 @@ def run_import(
                 ImportProblem(row=row.number, email=person.email, message=m)
                 for m in person.profile_problems
             ]
-            _write_person(db, membership, person)
+            set_person(
+                db,
+                membership,
+                {
+                    "first_name": person.first_name,
+                    "last_name": person.last_name,
+                    "email": person.email,
+                    "phone": person.phone,
+                    **person.profile,
+                },
+            )
 
         existing = (
             db.query(FormResponse)

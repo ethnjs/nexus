@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.phone import normalize_phone
 from app.schemas.person import PersonRefResponse
 from app.schemas.tournament.assignment import AssignmentRead
 from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
-from app.schemas.user import MemberUserRead, UserFullResponse
+from app.schemas.user import STUDENT_STATUS, MemberUserRead, UserFullResponse
 
 
 class AgeDisclosureRequest(BaseModel):
@@ -19,10 +20,67 @@ class AgeDisclosureRequest(BaseModel):
     consent: bool
 
 
+class MembershipPersonWrite(BaseModel):
+    """What staff enter for a guest or pending member, replacing it whole."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    # For a guest, only how staff reach them: it never links them to an account.
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    pronouns: str | None = Field(default=None, max_length=100)
+    student_status: STUDENT_STATUS | None = None
+    university_id: int | None = None
+    employer: str | None = Field(default=None, max_length=255)
+    year_level: int | None = Field(default=None, ge=1, le=10)
+    major: str | None = Field(default=None, max_length=255)
+    graduation_year: int | None = Field(default=None, ge=1900, le=2100)
+    shirt_size: str | None = Field(default=None, max_length=16)
+    dietary_restriction: str | None = Field(default=None, max_length=255)
+    competition_experience: str | None = None
+    volunteer_experience: str | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _blank_is_null(cls, v: Any) -> Any:
+        if isinstance(v, str):
+            return v.strip() or None
+        return v
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _normalize_phone(cls, v: str | None) -> str | None:
+        return normalize_phone(v)
+
+    @field_validator("email")
+    @classmethod
+    def _lower_email(cls, v: str | None) -> str | None:
+        return v.lower() if v is not None else None
+
+    @model_validator(mode="after")
+    def _named(self) -> Self:
+        if not (self.first_name or self.last_name or self.email):
+            raise ValueError("Enter a name or an email.")
+        return self
+
+
+class GuestCreate(BaseModel):
+    person: MembershipPersonWrite
+
+
 class MembershipCoordinatorUpdate(BaseModel):
-    """manage_members override — day-of logistics only, not onboarding data."""
+    """manage_members override: day-of notes, and for a guest or pending member what's entered
+    for them and which of the two they are."""
+
+    model_config = ConfigDict(extra="forbid")
 
     notes: str | None = None
+    person: MembershipPersonWrite | None = None
+    is_guest: bool | None = None
+    # With is_guest false on a guest: email them to sign up or sign in and accept.
+    send_email: bool = False
 
 
 class MembershipJoinCodeInfo(BaseModel):
@@ -300,6 +358,8 @@ class MembershipFullResponse(MembershipBaseResponse):
     # Imported onto an existing account and not yet accepted: the profile groups are absent.
     is_pending: bool = False
     is_guest: bool = False
+    # A guest whose entered email is a member's account email here: likely one person twice.
+    also_member: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
     # isn't "join_code". Supersedes the bare join_code_id FK.
     join_code: MembershipJoinCodeInfo | None = None

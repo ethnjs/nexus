@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { STATUS_VARIANT } from "@/components/admin/AccountBadges";
 import { Badge } from "@/components/ui/Badge";
 
-type MemberStatus = "is_invited" | "is_pending" | "is_guest";
+type MemberStatus = "is_invited" | "is_pending" | "is_guest" | "also_member";
 
 const BADGES: Record<
   MemberStatus,
@@ -23,6 +23,12 @@ const BADGES: Record<
     label: "Guest",
     title: "Added without a NEXUS account, and never asked to make one.",
     variant: "default",
+  },
+  also_member: {
+    label: "Also a member",
+    title:
+      "A member's account has this guest's email, so they may be listed twice. Remove the guest if so.",
+    variant: "warning",
   },
 };
 
