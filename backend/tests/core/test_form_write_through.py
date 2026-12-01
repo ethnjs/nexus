@@ -18,7 +18,6 @@ from app.core.form.write_through import (
 from app.models.models import (
     Form,
     FormField,
-    FormResponse,
     TournamentEvent,
     TournamentMembership,
     TournamentMembershipAvailability,
@@ -28,7 +27,7 @@ from app.models.models import (
     TournamentShift,
     TournamentTrack,
 )
-from tests.conftest import primary_track_id
+from tests.conftest import form_response, primary_track_id
 
 
 def _make_shift(db, tournament, label="Shift"):
@@ -542,7 +541,7 @@ class TestSyncTrackStatuses:
             question_type="single_select_radio",
             config={"required": True, "options": []},
         )
-        response = FormResponse(form_id=form.id, user_id=td_user.id)
+        response = form_response(db, form, td_user.id)
         db.add_all([field, response])
         db.flush()
         return response, field

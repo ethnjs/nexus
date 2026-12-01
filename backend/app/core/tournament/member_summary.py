@@ -90,7 +90,7 @@ def covered_options(options: list[Option], held: set[int]) -> list[str]:
 
 def build_member_summary(db: Session, tournament: Tournament) -> dict:
     members = (
-        db.query(TournamentMembership.id, TournamentMembership.user_id)
+        db.query(TournamentMembership.id)
         .filter(TournamentMembership.tournament_id == tournament.id)
         .all()
     )
@@ -175,7 +175,7 @@ def build_member_summary(db: Session, tournament: Tournament) -> dict:
     )
     onboarding = None
     if steps:
-        paths = onboarding_paths(db, tournament.id, [member.user_id for member in members])
+        paths = onboarding_paths(db, tournament.id, member_ids)
         done = [sum(step.completed for step in path) for path in paths.values()]
         owed = [
             any(step.status == "published" and not step.completed for step in path)

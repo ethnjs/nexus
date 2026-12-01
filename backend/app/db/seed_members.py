@@ -355,7 +355,7 @@ def submit_response(db: Session, form, membership, answers_by_field: dict, activ
             f"on form {form.id}: missing {sorted(missing)}"
         )
 
-    response = FormResponse(form_id=form.id, user_id=membership.user_id)
+    response = FormResponse(form_id=form.id, membership_id=membership.id)
     db.add(response)
     db.flush()
 
@@ -363,20 +363,16 @@ def submit_response(db: Session, form, membership, answers_by_field: dict, activ
         FormAnswerCreate(field_id=fid, value=value) for fid, value in answers_by_field.items()
     ]
     _store_answers(db, response, {f.id: f for f in active_fields}, payload)
-    _write_through_reserved_fields(
-        db, form, active_fields, answers_by_field, membership.user, response
-    )
+    _write_through_reserved_fields(db, form, active_fields, answers_by_field, response)
     return response
 
 
-def reset_onboarding(
-    db: Session, form_ids: list[str], user_ids: list[int], membership_ids: list[int]
-) -> None:
+def reset_onboarding(db: Session, form_ids: list[str], membership_ids: list[int]) -> None:
     """Clear what a resubmission legally can't overwrite.
 
     Track status is upsert-only (`sync_track_statuses` never deletes, and
     confirmed -> interested is refused outright), and a second POST for the
-    same (form, user) is a 409 — so reseeding on top of existing rows would
+    same (form, membership) is a 409 — so reseeding on top of existing rows would
     silently blend two runs together.
     """
     from app.models.models import (
@@ -391,14 +387,14 @@ def reset_onboarding(
 
     response_ids = db.query(FormResponse.id).filter(
         FormResponse.form_id.in_(form_ids),
-        FormResponse.user_id.in_(user_ids),
+        FormResponse.membership_id.in_(membership_ids),
     )
     db.query(FormAnswer).filter(FormAnswer.response_id.in_(response_ids)).delete(
         synchronize_session=False
     )
     db.query(FormResponse).filter(
         FormResponse.form_id.in_(form_ids),
-        FormResponse.user_id.in_(user_ids),
+        FormResponse.membership_id.in_(membership_ids),
     ).delete(synchronize_session=False)
 
     for model in (
@@ -710,17 +706,12 @@ def main(argv: list[str] | None = None) -> int:
         collects_age_flag = tournament.collect_is_over_18 or tournament.collect_is_over_21
 
         if forms:
-            reset_onboarding(
-                db,
-                [f.id for f in forms],
-                [u.id for u, _ in pairs],
-                [m.id for _, m in pairs],
-            )
+            reset_onboarding(db, [f.id for f in forms], [m.id for _, m in pairs])
 
         from app.api.routes.forms import _active_fields
 
         forms_by_id = {f.id: f for f in forms}
-        paths = onboarding_paths(db, tournament.id, [u.id for u, _ in pairs]) if forms else {}
+        paths = onboarding_paths(db, tournament.id, [m.id for _, m in pairs]) if forms else {}
 
         for index, (user, membership) in enumerate(pairs):
             if args.profiles:
@@ -745,7 +736,7 @@ def main(argv: list[str] | None = None) -> int:
                 # access check would allow.
                 path = [
                     forms_by_id[step.form_id]
-                    for step in paths[user.id]
+                    for step in paths[membership.id]
                     if step.form_id in forms_by_id
                 ]
                 to_submit = [] if unstarted else (path[:1] if stops_early else path)
