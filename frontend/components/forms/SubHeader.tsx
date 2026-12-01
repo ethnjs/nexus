@@ -17,6 +17,7 @@ import {
   type FormStatus,
   formsApi,
   type ImportReport,
+  type ImportSettings,
   type ImportSource,
 } from "@/lib/api";
 import { FORM_ARCHIVED_REASON } from "@/lib/forms/formStatusActions";
@@ -47,6 +48,7 @@ export function SubHeader({
   maxWidth = CONTENT_MAX_WIDTH,
   importSource,
   onImportRead,
+  onImportSettingsChange,
 }: {
   form: Form;
   onUpdated: (form: Form) => void;
@@ -54,6 +56,7 @@ export function SubHeader({
   /** An import form's source, which gives a draft its Run import button. */
   importSource?: ImportSource | null;
   onImportRead?: (report: ImportReport | null) => void;
+  onImportSettingsChange?: (settings: ImportSettings) => void;
   /** Archived tournament — name and status are frozen. An archived form
    *  freezes its name too, but keeps its status control so it can be restored. */
   locked?: boolean;
@@ -202,6 +205,7 @@ export function SubHeader({
           source={importSource}
           onClose={() => setRunningImport(false)}
           onSourceRead={(report) => onImportRead?.(report)}
+          onSettingsChange={onImportSettingsChange}
           onViewResponses={() => {
             setRunningImport(false);
             router.push(`/forms/${form.id}/responses`);

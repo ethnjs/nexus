@@ -567,6 +567,9 @@ export default function FormsPage() {
           onSourceRead={(report) => {
             if (report && !report.dry_run) loadForms();
           }}
+          onSettingsChange={(settings) =>
+            setRunTarget((target) => target && { ...target, source: settings.source })
+          }
           onViewResponses={() =>
             window.open(`/forms/${runTarget.form.id}/responses`, "_blank", "noopener,noreferrer")
           }
