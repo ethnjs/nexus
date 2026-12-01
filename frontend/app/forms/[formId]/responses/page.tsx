@@ -7,7 +7,15 @@ import { ResponsesView, respondentName } from "@/components/forms/ResponsesView"
 import { SubHeader } from "@/components/forms/SubHeader";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { type Form, type FormField, type FormResponseManager, formsApi } from "@/lib/api";
+import {
+  type Form,
+  type FormField,
+  type FormResponseManager,
+  formsApi,
+  type ImportReport,
+  type ImportSource,
+  importsApi,
+} from "@/lib/api";
 import { builderLoadFailure } from "@/lib/forms/builderLoad";
 import { useActionToast } from "@/lib/useActionToast";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
@@ -27,6 +35,8 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
   // (formsApi.update), and the answers need hydrated options to render.
   const [fields, setFields] = useState<FormField[]>([]);
   const [responses, setResponses] = useState<FormResponseManager[] | null>(null);
+  // An import form's source, for the header's Run import button.
+  const [importSource, setImportSource] = useState<ImportSource | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [noAccess, setNoAccess] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -40,6 +50,11 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
           setForm(loaded.value);
           setFields(loaded.value.fields);
           setResponses(list.value);
+          if (loaded.value.kind === "import")
+            importsApi
+              .getSettings(formId)
+              .then((settings) => setImportSource(settings.source))
+              .catch(() => {});
           return;
         }
         const reasons = [loaded, list].flatMap((r) => (r.status === "rejected" ? [r.reason] : []));
@@ -57,6 +72,21 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
     } else {
       router.back();
     }
+  }
+
+  // Every read of the source refreshes its stored headers, and an import adds responses.
+  function handleImportRead(report: ImportReport | null) {
+    importsApi
+      .getSettings(formId)
+      .then((settings) => setImportSource(settings.source))
+      .catch(() => {});
+    if (report && !report.dry_run)
+      Promise.all([formsApi.get(formId), formsApi.listResponses(formId)])
+        .then(([fresh, list]) => {
+          setForm(fresh);
+          setResponses(list);
+        })
+        .catch(() => {});
   }
 
   function removeResponse(id: string) {
@@ -101,6 +131,8 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
         locked={tournamentArchived}
         activeTab="responses"
         maxWidth={RESPONSES_MAX_WIDTH}
+        importSource={importSource}
+        onImportRead={handleImportRead}
       />
       <div
         style={{
