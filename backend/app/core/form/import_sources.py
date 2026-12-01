@@ -62,12 +62,18 @@ def build_table(raw_rows: list[list[Cell]]) -> SourceTable:
         raise ImportSourceError(f"The source has {len(rows) - 1} rows; the limit is {MAX_ROWS}.")
 
     padded = [(row + [Cell("")] * width)[:width] for row in rows]
-    seen: dict[str, int] = {}
-    headers = []
-    for i, cell in enumerate(padded[0]):
-        name = cell.text or f"Column {column_letter(i)}"
-        seen[name] = seen.get(name, 0) + 1
-        headers.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+    names = [cell.text or f"Column {column_letter(i)}" for i, cell in enumerate(padded[0])]
+    # A renamed repeat must not take a name another column already has, such as "Name (2)".
+    taken = set(names)
+    headers: list[str] = []
+    for name in names:
+        if name in headers:
+            n = 2
+            while f"{name} ({n})" in taken:
+                n += 1
+            name = f"{name} ({n})"
+            taken.add(name)
+        headers.append(name)
     return SourceTable(headers=headers, rows=padded[1:])
 
 
