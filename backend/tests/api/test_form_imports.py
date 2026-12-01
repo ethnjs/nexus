@@ -306,10 +306,10 @@ def test_standard_forms_take_no_mapping(client, db, td_user, td_tournament):
 HEADER = "Timestamp,Email Address,Name,Shirt,Avail [Sat],Avail [Sun]\n"
 
 
-def _run(client, form, rows, dry_run=False, filename="people.csv"):
+def _run(client, form, rows, dry_run=False, filename="people.csv", **data):
     return client.post(
         f"/forms/{form.id}/import/",
-        data={"dry_run": str(dry_run).lower()},
+        data={"dry_run": str(dry_run).lower(), **data},
         files={"file": (filename, (HEADER + "".join(rows)).encode(), "text/csv")},
     )
 
@@ -330,10 +330,25 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     assert (preview["imported"], preview["invited_users"], preview["existing_users"]) == (2, 1, 1)
     assert preview["new_memberships"] == 2
     assert [(p["row"], p["skipped"]) for p in preview["problems"]] == [(3, False)]
+    people = {p["email"]: p for p in preview["people"]}
+    assert (people["ann@example.com"]["name"], people["ann@example.com"]["new_account"]) == (
+        "Ann Lee",
+        True,
+    )
+    assert (people["other@test.com"]["new_account"], people["other@test.com"]["new_member"]) == (
+        False,
+        True,
+    )
+    # Previews are read before the rollback, so they show what the import writes.
+    ann_preview = preview["member_previews"]["ann@example.com"]
+    assert (ann_preview["user"]["first_name"], ann_preview["is_invited"]) == ("Ann", True)
+    assert set(preview["member_previews"]) == {"ann@example.com", "other@test.com"}
+    one = _run(client, form, rows, dry_run=True, preview_email="Other@test.com").json()
+    assert set(one["member_previews"]) == {"other@test.com"}
     db.expire_all()
     assert db.query(User).filter_by(email="ann@example.com").first() is None
 
-    assert _run(client, form, rows).json() == {**preview, "dry_run": False}
+    assert _run(client, form, rows).json() == {**preview, "dry_run": False, "member_previews": {}}
     db.expire_all()
     ann = db.query(User).filter_by(email="ann@example.com").one()
     assert (ann.status, ann.hashed_password, ann.first_name, ann.last_name) == (

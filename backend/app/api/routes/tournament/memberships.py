@@ -365,7 +365,21 @@ def get_membership(
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
     get_tournament(tournament_id, db)
-    config = viewer_display_config(db, tournament_id, current_user.id)
+    return JSONResponse(
+        membership_detail(db, tournament_id, membership_id, current_user.id, surface, requested)
+    )
+
+
+def membership_detail(
+    db: Session,
+    tournament_id: int,
+    membership_id: int,
+    viewer_id: int,
+    surface: str | None,
+    requested: frozenset[str] | None,
+) -> dict:
+    """One member's record as `viewer_id` sees it on `surface`, as JSON-ready data."""
+    config = viewer_display_config(db, tournament_id, viewer_id)
     requested = resolve_fields(requested, config, surface)
     exclude = dump_exclude(requested)
     m = get_scoped_or_404(
@@ -393,8 +407,7 @@ def get_membership(
     if wants(requested, ONBOARDING):
         resp.onboarding = onboarding_reads(db, tournament_id, [m])[0]
     data = gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude))
-    data = apply_display_config(config, surface, data)
-    return JSONResponse(data)
+    return apply_display_config(config, surface, data)
 
 
 # ---------------------------------------------------------------------------

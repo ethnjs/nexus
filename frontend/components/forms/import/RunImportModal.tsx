@@ -1,19 +1,25 @@
 "use client";
 
 import { useState } from "react";
+import { ImportPreviewPanel, PREVIEW_SLIDE } from "@/components/forms/import/ImportPreviewPanel";
+import { MEMBER_PANEL_WIDTH } from "@/components/tournament/members/MemberPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { FileInput } from "@/components/ui/FileInput";
+import { IconSearch } from "@/components/ui/Icons";
+import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { StatCard } from "@/components/ui/StatCard";
 import { Switch } from "@/components/ui/Switch";
 import {
   ApiError,
+  type ImportPerson,
   type ImportProblem,
   type ImportReport,
   type ImportSource,
   importsApi,
+  type MembershipFull,
 } from "@/lib/api";
 
 const textStyle = {
@@ -131,16 +137,131 @@ function ReportSummary({ report }: { report: ImportReport }) {
   );
 }
 
+/** Everyone the dry run would import, each opening their member-panel preview. */
+function PeopleList({
+  report,
+  people,
+  search,
+  onSearch,
+  selected,
+  onSelect,
+}: {
+  report: ImportReport;
+  /** report.people narrowed by `search`. */
+  people: ImportPerson[];
+  search: string;
+  onSearch: (search: string) => void;
+  selected: string | null;
+  onSelect: (email: string) => void;
+}) {
+  const problemCounts = new Map<number, number>();
+  for (const p of report.problems)
+    if (p.row != null) problemCounts.set(p.row, (problemCounts.get(p.row) ?? 0) + 1);
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <span style={{ ...textStyle, fontWeight: 600, color: "var(--color-text-primary)" }}>
+        People
+      </span>
+      <span style={noteStyle}>Click someone to see their member panel after the import.</span>
+      <Input
+        placeholder="Search name or email"
+        value={search}
+        onChange={(e) => onSearch(e.target.value)}
+        onClear={() => onSearch("")}
+        icon={<IconSearch size={16} />}
+        size="md"
+        font="sans"
+        variant="secondary"
+        fullWidth
+      />
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          maxHeight: "280px",
+          overflowY: "auto",
+          border: "1px solid var(--color-border)",
+          borderRadius: "var(--radius-md)",
+        }}
+      >
+        {people.length === 0 && (
+          <span style={{ ...noteStyle, padding: "8px 12px" }}>No one matches.</span>
+        )}
+        {people.map((person) => (
+          <PersonRow
+            key={person.email}
+            person={person}
+            problems={problemCounts.get(person.row) ?? 0}
+            selected={person.email === selected}
+            onClick={() => onSelect(person.email)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PersonRow({
+  person,
+  problems,
+  selected,
+  onClick,
+}: {
+  person: ImportPerson;
+  problems: number;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      style={{
+        ...textStyle,
+        display: "flex",
+        alignItems: "center",
+        gap: "8px",
+        padding: "8px 12px",
+        textAlign: "left",
+        border: "none",
+        borderBottom: "1px solid var(--color-border)",
+        background: selected ? "var(--color-accent-subtle)" : "transparent",
+        cursor: "pointer",
+      }}
+    >
+      <span style={{ flexShrink: 0, color: "var(--color-text-tertiary)", width: "56px" }}>
+        Row {person.row}
+      </span>
+      <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>
+        {person.name && (
+          <strong style={{ fontWeight: 500, color: "var(--color-text-primary)" }}>
+            {person.name}{" "}
+          </strong>
+        )}
+        {person.email}
+      </span>
+      {problems > 0 && <Badge variant="warning">{plural(problems, "problem")}</Badge>}
+      {person.replaces_response && <Badge variant="default">Replaces response</Badge>}
+      <Badge variant={person.new_account ? "pending" : "default"}>
+        {person.new_account ? "New account" : person.new_member ? "Joins" : "Already a member"}
+      </Badge>
+    </button>
+  );
+}
+
 /** Reads the source (an upload chosen again, or the Google Sheet fetched), shows a dry run's
  *  report, and imports only after one. `onSourceRead` fires after every read, since each
  *  refreshes the stored headers. */
 export function RunImportModal({
+  tournamentId,
   formId,
   source,
   onClose,
   onSourceRead,
   onViewResponses,
 }: {
+  tournamentId: number;
   formId: string;
   source: ImportSource;
   onClose: () => void;
@@ -154,6 +275,43 @@ export function RunImportModal({
   const [result, setResult] = useState<ImportReport | null>(null);
   const [running, setRunning] = useState<"dry" | "import" | null>(null);
   const [error, setError] = useState<string | undefined>();
+  // Who the panel shows. It stays set while the panel slides out, so `previewOpen` says
+  // whether it's open.
+  const [previewEmail, setPreviewEmail] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  // The dry run's sample, plus anyone previewed since.
+  const [previews, setPreviews] = useState<Record<string, MembershipFull>>({});
+  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+
+  function openPreview(email: string) {
+    setPreviewEmail(email);
+    setPreviewOpen(true);
+    if (!previews[email]) loadPreview(email);
+  }
+
+  function closePreview() {
+    setPreviewOpen(false);
+  }
+
+  async function loadPreview(email: string) {
+    setPreviewErrors(({ [email]: _, ...rest }) => rest);
+    try {
+      const report = await importsApi.run(formId, { dryRun: true, file, previewEmail: email });
+      const preview = report.member_previews[email];
+      if (preview) setPreviews((all) => ({ ...all, [email]: preview }));
+      else
+        setPreviewErrors((all) => ({
+          ...all,
+          [email]: "This person isn't in the source anymore. Run the dry run again.",
+        }));
+    } catch (err) {
+      setPreviewErrors((all) => ({
+        ...all,
+        [email]: err instanceof ApiError ? err.message : "Couldn't load the preview.",
+      }));
+    }
+  }
 
   async function run(asDryRun: boolean) {
     if (isUpload && !file) {
@@ -170,6 +328,9 @@ export function RunImportModal({
       });
       if (asDryRun) setDryRun(report);
       else setResult(report);
+      setPreviewOpen(false);
+      setPreviews(report.member_previews);
+      setPreviewErrors({});
       onSourceRead(report);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Couldn't read the source.");
@@ -198,8 +359,26 @@ export function RunImportModal({
     );
   }
 
+  const query = search.trim().toLowerCase();
+  const people = (dryRun?.people ?? []).filter(
+    (p) => !query || p.name.toLowerCase().includes(query) || p.email.includes(query),
+  );
+  const previewIndex = people.findIndex((p) => p.email === previewEmail);
+
   return (
-    <Modal title="Run import" onClose={onClose} closeOnOverlayClick={false} width={650}>
+    <Modal
+      title="Run import"
+      onClose={onClose}
+      closeOnOverlayClick={false}
+      width={650}
+      // Slides the modal left so the preview panel sits beside it rather than over it, as far as
+      // the viewport allows. `left` rather than a transform, which would trap fixed popovers.
+      contentStyle={{
+        position: "relative",
+        left: previewOpen ? `calc(-1 * min(${MEMBER_PANEL_WIDTH / 2}px, (100vw - 682px) / 2))` : 0,
+        transition: `left ${PREVIEW_SLIDE}`,
+      }}
+    >
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <p style={textStyle}>
           {isUpload ? (
@@ -225,6 +404,7 @@ export function RunImportModal({
             onChange={(next) => {
               setFile(next);
               setDryRun(null);
+              setPreviewOpen(false);
               setError(undefined);
             }}
             accept={`.${source.file_type}`}
@@ -234,6 +414,16 @@ export function RunImportModal({
         {dryRun && (
           <>
             <ReportSummary report={dryRun} />
+            {dryRun.people.length > 0 && (
+              <PeopleList
+                report={dryRun}
+                people={people}
+                search={search}
+                onSearch={setSearch}
+                selected={previewOpen ? previewEmail : null}
+                onSelect={openPreview}
+              />
+            )}
             <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
               <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
                 <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
@@ -260,6 +450,25 @@ export function RunImportModal({
         )}
 
         {error && <Banner variant="error" message={error} />}
+
+        {dryRun && previewEmail && (
+          <ImportPreviewPanel
+            tournamentId={tournamentId}
+            open={previewOpen}
+            preview={previews[previewEmail] ?? null}
+            error={previewErrors[previewEmail]}
+            onClose={closePreview}
+            onClosed={() => setPreviewEmail(null)}
+            onConfigSaved={() => {
+              setPreviews({});
+              loadPreview(previewEmail);
+            }}
+            onPrev={() => openPreview(people[previewIndex - 1].email)}
+            onNext={() => openPreview(people[previewIndex + 1].email)}
+            hasPrev={previewIndex > 0}
+            hasNext={previewIndex >= 0 && previewIndex < people.length - 1}
+          />
+        )}
 
         <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end" }}>
           <Button type="button" variant="secondary" size="md" onClick={onClose}>

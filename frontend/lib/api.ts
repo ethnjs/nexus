@@ -2444,6 +2444,18 @@ export interface ImportReport {
   sign_up_emails: number;
   sign_in_emails: number;
   problems: ImportProblem[];
+  people: ImportPerson[];
+  /** A dry run's members-panel reads by email, for a sample of people or the one asked for. */
+  member_previews: Record<string, MembershipFull>;
+}
+
+export interface ImportPerson {
+  row: number;
+  email: string;
+  name: string;
+  new_account: boolean;
+  new_member: boolean;
+  replaces_response: boolean;
 }
 
 /** A file upload or a Google Sheets link: where an import reads its rows. */
@@ -2487,11 +2499,15 @@ export const importsApi = {
   updateSettings: (formId: string, body: { sheet_tab: string }) =>
     api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
-  run: (formId: string, body: { dryRun: boolean; sendEmails?: boolean; file?: File | null }) => {
+  run: (
+    formId: string,
+    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewEmail?: string },
+  ) => {
     const data = new FormData();
     data.append("dry_run", String(body.dryRun));
     data.append("send_emails", String(!!body.sendEmails));
     if (body.file) data.append("file", body.file);
+    if (body.previewEmail) data.append("preview_email", body.previewEmail);
     return api.post<ImportReport>(`/forms/${formId}/import/`, data);
   },
 };

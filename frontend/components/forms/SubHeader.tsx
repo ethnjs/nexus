@@ -195,13 +195,17 @@ export function SubHeader({
           onSaved={(prerequisites) => onUpdated({ ...form, prerequisites })}
         />
       )}
-      {runningImport && importSource && (
+      {runningImport && importSource && form.tournament_id != null && (
         <RunImportModal
+          tournamentId={form.tournament_id}
           formId={form.id}
           source={importSource}
           onClose={() => setRunningImport(false)}
           onSourceRead={(report) => onImportRead?.(report)}
-          onViewResponses={() => router.push(`/forms/${form.id}/responses`)}
+          onViewResponses={() => {
+            setRunningImport(false);
+            router.push(`/forms/${form.id}/responses`);
+          }}
         />
       )}
     </>
