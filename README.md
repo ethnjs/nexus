@@ -29,7 +29,7 @@ NEXUS replaces the forms-and-sheets setup with one system built around the peopl
 | Layer | Technology |
 |---|---|
 | Backend | Python 3.13, FastAPI, SQLAlchemy 2, Alembic, uv |
-| Database | PostgreSQL 16 (Docker locally, Railway in production) |
+| Database | PostgreSQL 17 (Docker locally, Railway in production) |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
 | Auth | Session cookie backed by a database session table, plus an API key between frontend and backend |
 | Hosting | Railway (backend), Vercel (frontend) |

@@ -32,11 +32,11 @@ if [[ ${1:-} == --on-checkout && -f $env_file ]] && grep -qx "DATABASE_URL=${db_
   exit 0
 fi
 
-# Find the running postgres container by image rather than name — the compose
-# project name is derived from the directory, so it differs per worktree.
-container=$(docker ps --filter ancestor=postgres:16 --format '{{.Names}}' | head -n1)
+# Every worktree's compose project is named after its backend/ folder, so this
+# finds the shared container whichever worktree started it.
+container=$(docker compose -f "$repo_root/backend/docker-compose.yaml" ps --format '{{.Name}}' db 2>/dev/null | head -n1)
 if [[ -z $container ]]; then
-  echo "worktree-db: no postgres:16 container running; start it with" >&2
+  echo "worktree-db: no postgres container running; start it with" >&2
   echo "  docker compose -f backend/docker-compose.yaml up -d" >&2
   echo "worktree-db: then re-run: bash scripts/setup-worktree-db.sh" >&2
   exit 0   # don't fail the checkout

@@ -12,7 +12,9 @@ From `backend/`:
 docker-compose up -d
 ```
 
-This starts Postgres 16 on `localhost:5432` with database, user and password all `nexus`. On first boot it also creates the `nexus_test` database the test suite uses. Any Postgres GUI works for inspecting it ([TablePlus](https://tableplus.com/)'s free tier is plenty).
+This starts Postgres 17, the version production runs, on `localhost:5432` with database, user and password all `nexus`. On first boot it also creates the `nexus_test` database the test suite uses. Any Postgres GUI works for inspecting it ([TablePlus](https://tableplus.com/)'s free tier is plenty).
+
+**Upgrading from Postgres 16:** the database now lives in a new `pg17_data` volume, so stop the old container with `docker-compose down` before `docker-compose up -d`. Dev data is reseeded on startup; run `bash scripts/setup-worktree-db.sh` in each worktree to recreate its database. Your old data stays in the `backend_postgres_data` volume; once you no longer need it, remove it with `docker volume rm backend_postgres_data`.
 
 ### 2. Backend
 
