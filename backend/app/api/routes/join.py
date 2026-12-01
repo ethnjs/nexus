@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.join_codes import is_join_code_expired
+from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, log_action
+from app.core.tournament.memberships import get_own_membership
 from app.db.session import get_db
 from app.models.models import (
     ChapterMembership,
@@ -143,17 +145,12 @@ def _redeem_tournament_code(
     db: Session,
     age_disclosure_consent: bool,
 ) -> JoinRedeemResponse:
-    """Creates a TournamentMembership holding the invite's roles tournament-wide.
-    Per-track participation comes from form write-through."""
-    existing = (
-        db.query(TournamentMembership)
-        .filter(
-            TournamentMembership.user_id == current_user.id,
-            TournamentMembership.tournament_id == join_code.tournament_id,
-        )
-        .first()
-    )
-    if existing:
+    """Creates a TournamentMembership holding the invite's roles tournament-wide, or accepts
+    the pending one an import made for the caller and adds the roles to it. Per-track
+    participation comes from form write-through."""
+    assert join_code.tournament_id is not None
+    existing = get_own_membership(db, join_code.tournament_id, current_user)
+    if existing and not existing.is_pending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Already a member of this tournament"
         )
@@ -171,17 +168,36 @@ def _redeem_tournament_code(
             },
         )
 
-    membership = TournamentMembership(
-        user_id=current_user.id,
-        tournament_id=join_code.tournament_id,
-        source="join_code",
-        join_code_id=join_code.id,
-    )
+    now = datetime.now(UTC)
+    if existing is not None:
+        # Joining is accepting: the import's membership keeps its responses and data.
+        membership = existing
+        membership.user_id = current_user.id
+        membership.accepted_at = now
+        if membership.person is not None:
+            db.delete(membership.person)
+        log_action(
+            db,
+            join_code.tournament_id,
+            current_user.id,
+            MEMBERSHIP_ACCEPTED,
+            target_type="membership",
+            target_id=membership.id,
+        )
+    else:
+        membership = TournamentMembership(
+            user_id=current_user.id,
+            tournament_id=join_code.tournament_id,
+            source="join_code",
+            join_code_id=join_code.id,
+        )
     if collects_age_flag:
-        membership.age_consented_at = datetime.now(UTC)
-    membership.track_assignments = [
+        membership.age_consented_at = now
+    held = {a.role_id for a in membership.track_assignments if a.is_tournament_wide}
+    membership.track_assignments += [
         TournamentTrackAssignment(role_id=role.id, is_tournament_wide=True)
         for role in _grantable_roles(join_code)
+        if role.id not in held
     ]
     join_code.use_count += 1
 

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import false, func
+from sqlalchemy.orm import Query, Session, selectinload
 
-from app.models.models import TournamentMembership, User
+from app.models.models import MembershipPerson, TournamentMembership, User
 
 # Safe at module scope where the tournament schemas aren't: person.py sits at
 # the bottom of the import graph on purpose (see its docstring).
@@ -40,6 +41,41 @@ def get_membership_by_user(
     if options:
         query = query.options(*options)
     return query.first()
+
+
+def awaiting_memberships(db: Session, user: User) -> Query[TournamentMembership]:
+    """Pending memberships with no account yet whose entered email is `user`'s verified one:
+    where an import added them before they were linked. Accepting links one."""
+    query = (
+        db.query(TournamentMembership)
+        .join(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
+        .filter(
+            TournamentMembership.user_id.is_(None),
+            TournamentMembership.is_guest == False,  # noqa: E712
+            func.lower(MembershipPerson.email) == user.email.lower(),
+        )
+    )
+    return query if user.email_verified else query.filter(false())
+
+
+def get_awaiting_membership(
+    db: Session, tournament_id: int, user: User, *options
+) -> TournamentMembership | None:
+    return (
+        awaiting_memberships(db, user)
+        .filter(TournamentMembership.tournament_id == tournament_id)
+        .options(*options)
+        .first()
+    )
+
+
+def get_own_membership(
+    db: Session, tournament_id: int, user: User, *options
+) -> TournamentMembership | None:
+    """`user`'s own membership: the one linked to their account, else the one awaiting them."""
+    return get_membership_by_user(db, tournament_id, user.id, *options) or (
+        get_awaiting_membership(db, tournament_id, user, *options)
+    )
 
 
 def resolve_person_refs(
@@ -104,7 +140,7 @@ def has_any_membership(user: User, tournament_id: int, db: Session) -> bool:
     """Whether the user is a member of `tournament_id`; site admins always are."""
     if user.role == "admin":
         return True
-    return get_membership_by_user(db, tournament_id, user.id) is not None
+    return get_own_membership(db, tournament_id, user) is not None
 
 
 def gate_age_flags(membership: TournamentMembership | None, data: dict) -> dict:

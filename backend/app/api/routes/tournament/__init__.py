@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -13,7 +14,7 @@ from app.core.tournament import get_tournament as fetch_tournament
 from app.core.tournament import require_not_archived, tournament_counts
 from app.core.tournament.archive import archive_tournament as apply_archive
 from app.core.tournament.audit import OWNERSHIP_TRANSFERRED, TOURNAMENT_UNARCHIVED, log_action
-from app.core.tournament.memberships import has_any_membership
+from app.core.tournament.memberships import awaiting_memberships, has_any_membership
 from app.core.tournament.permissions import (
     MANAGE_TOURNAMENT,
     require_membership,
@@ -78,11 +79,17 @@ def list_my_tournaments(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return all tournaments the current user is a member of."""
+    """Return all tournaments the current user is a member of, including any that added them
+    and are waiting for them to accept."""
+    linked = db.query(TournamentMembership.tournament_id).filter(
+        TournamentMembership.user_id == current_user.id
+    )
+    awaiting = awaiting_memberships(db, current_user).with_entities(
+        TournamentMembership.tournament_id
+    )
     tournaments = (
         db.query(Tournament)
-        .join(TournamentMembership, TournamentMembership.tournament_id == Tournament.id)
-        .filter(TournamentMembership.user_id == current_user.id)
+        .filter(or_(Tournament.id.in_(linked), Tournament.id.in_(awaiting)))
         .order_by(Tournament.created_at.desc())
         .all()
     )
