@@ -1398,6 +1398,30 @@ class TestRosterFilters:
             {"value": "UCLA", "label": "UCLA"},
         ]
 
+    def test_account_and_join_method_filters(self, client, db, td_user, td_tournament):
+        invited = _db_user_for_filter(db, "invited@example.com")
+        invited.status = "invited"
+        _make_membership(db, td_tournament.id, invited.id, source="import")
+        signed_up = _db_user_for_filter(db, "signed-up@example.com")
+        _make_membership(db, td_tournament.id, signed_up.id, source="import")
+
+        login(client, "td@test.com", "tdpass")
+        assert self._roster(client, td_tournament.id, _cond("account", "invited")) == {
+            "invited@example.com"
+        }
+        assert self._roster(
+            client, td_tournament.id, _cond("account", "invited", op="none_of")
+        ) == {
+            "signed-up@example.com",
+            "td@test.com",
+        }
+        assert self._roster(client, td_tournament.id, _cond("join_method", "import")) == {
+            "invited@example.com",
+            "signed-up@example.com",
+        }
+        body = client.get(f"/tournaments/{td_tournament.id}/members/filter-options/").json()
+        assert body["join_methods"] == ["manual", "import"]
+
     def test_onboarding_filter(self, client, db, td_user, td_tournament):
 
         steps = []

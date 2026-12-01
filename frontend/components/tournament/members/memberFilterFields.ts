@@ -6,6 +6,7 @@ import type {
   MemberFilterOptions,
 } from "@/lib/api";
 import type { FilterField } from "@/lib/filters/model";
+import { SOURCE_LABELS } from "@/lib/membershipDisplay";
 import { YEAR_LEVEL_FILTER_OPTIONS } from "@/lib/personDisplay";
 
 const TRACK_STATUS_OPTIONS: FilterOptionItem[] = [
@@ -18,6 +19,11 @@ const ONBOARDING_OPTIONS: FilterOptionItem[] = [
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
   { value: "complete", label: "Complete" },
+];
+
+const ACCOUNT_OPTIONS: FilterOptionItem[] = [
+  { value: "invited", label: "Invited" },
+  { value: "active", label: "Active" },
 ];
 
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
@@ -114,6 +120,25 @@ export function memberFilterFields(
       ops: PICK,
       control: "buttons",
       options: ONBOARDING_OPTIONS,
+    },
+    {
+      key: "account",
+      label: "Account",
+      section: "Membership",
+      ops: PICK,
+      control: "buttons",
+      options: ACCOUNT_OPTIONS,
+    },
+    {
+      key: "join_method",
+      label: "Join method",
+      section: "Membership",
+      ops: PICK,
+      control: "buttons",
+      options: (options?.join_methods ?? []).map((method) => ({
+        value: method,
+        label: SOURCE_LABELS[method],
+      })),
     },
     age.length > 0 && {
       key: "age",
