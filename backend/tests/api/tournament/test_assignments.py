@@ -943,7 +943,7 @@ class TestListRoute:
             )
             .one()
         )
-        membership.age_disclosure = "consented" if consented else None
+        membership.age_consented_at = datetime.now(UTC) if consented else None
         tournament.collect_is_over_18 = False
         tournament.collect_is_over_21 = True
         db.commit()

@@ -1355,6 +1355,9 @@ export interface MembershipFull extends MembershipBase {
   source?: MembershipSource;
   /** An import created the account and its owner hasn't claimed it. */
   is_invited: boolean;
+  /** An import attached their existing account and they haven't accepted, so their contact
+   *  info, profile, age flags and notes are absent. */
+  is_pending: boolean;
   join_code?: MembershipJoinCodeInfo | null;
   // null = unanswered. Declining deletes the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
@@ -1389,7 +1392,13 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
 } & Partial<
     Pick<
       MembershipFull,
-      "source" | "is_invited" | "join_code" | "hidden_sections" | "assignments" | "onboarding"
+      | "source"
+      | "is_invited"
+      | "is_pending"
+      | "join_code"
+      | "hidden_sections"
+      | "assignments"
+      | "onboarding"
     >
   >;
 
@@ -1418,6 +1427,9 @@ export interface MembershipMe extends MembershipBase {
   needs_age_consent: boolean;
   // True while they owe an onboarding step and hold no tournament permission.
   needs_onboarding: boolean;
+  // An import added their existing account and they haven't accepted; drives the blocking
+  // accept-or-leave modal, which comes before the age prompt.
+  needs_acceptance: boolean;
 }
 
 // Matches MemberSummaryResponse — GET /members/summary/, manage_members.
@@ -1544,6 +1556,8 @@ export const membersApi = {
   // consent=false removes the caller from the tournament; the response has id=null.
   setAgeDisclosure: (tournamentId: number, consent: boolean) =>
     api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/age-disclosure/`, { consent }),
+  acceptMe: (tournamentId: number) =>
+    api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/accept/`, {}),
   leaveMe: (tournamentId: number) => api.delete<void>(`/tournaments/${tournamentId}/members/me/`),
   update: (tournamentId: number, id: number, body: Partial<MembershipCoordinatorUpdate>) =>
     api.patch<MembershipFull>(`/tournaments/${tournamentId}/members/${id}/`, body),

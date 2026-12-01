@@ -25,6 +25,8 @@ export const ALL_AUDIT_ACTIONS = [
   "form_imported",
   "account_created",
   "member_added",
+  "membership_accepted",
+  "membership_declined",
   "import_email_sent",
   "data_exported",
 ] as const;
@@ -50,6 +52,8 @@ export const ACTION_LABELS: Record<string, string> = {
   form_imported: "Form imported",
   account_created: "Account created",
   member_added: "Member added",
+  membership_accepted: "Membership accepted",
+  membership_declined: "Membership declined",
   import_email_sent: "Import email sent",
   data_exported: "Data exported",
 };
@@ -563,6 +567,14 @@ const DESCRIBERS: Record<
 
   member_added: (e) => ({
     summary: `Added ${personOf(e)} to the tournament by importing ${e.form_name as string}`,
+  }),
+
+  membership_accepted: () => ({
+    summary: "Accepted being imported, so staff now see their contact info and profile",
+  }),
+
+  membership_declined: () => ({
+    summary: "Declined being imported and left the tournament",
   }),
 
   import_email_sent: (e) => ({

@@ -8,6 +8,7 @@ import { type ExistingResponse, FormFillFlow } from "@/components/forms/FormFill
 import styles from "@/components/forms/FormFlow.module.css";
 import { NoFormAccess } from "@/components/forms/NoFormAccess";
 import { ResponseAnswers, wasEdited } from "@/components/forms/ResponseAnswers";
+import { AcceptImportModal } from "@/components/tournament/members/AcceptImportModal";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -15,7 +16,15 @@ import { FormattedText } from "@/components/ui/FormattedText";
 import { IconEdit, IconLock } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { ApiError, type Form, type FormResponse, formsApi } from "@/lib/api";
+import {
+  ApiError,
+  type Form,
+  type FormResponse,
+  formsApi,
+  membersApi,
+  type Tournament,
+  tournamentsApi,
+} from "@/lib/api";
 import { responseEditLockedReason } from "@/lib/forms/responseEditLock";
 import { formatDateTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
@@ -93,6 +102,10 @@ export default function FormViewPage() {
   const { user, loading: authLoading } = useAuth();
   const [missing, setMissing] = useState(false);
   const [noAccess, setNoAccess] = useState(false);
+  // The tournament, while an import has added the viewer and they haven't accepted. The import
+  // email links here, so this is where most people first meet the prompt.
+  const [pendingTournament, setPendingTournament] = useState<Tournament | null>(null);
+  const tournamentId = form?.tournament_id ?? null;
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -126,6 +139,16 @@ export default function FormViewPage() {
       .catch(() => setExisting(null))
       .finally(() => setCheckedExisting(true));
   }, [authLoading, user, formId]);
+
+  useEffect(() => {
+    if (tournamentId === null) return;
+    membersApi
+      .getMe(tournamentId, [])
+      .then(async (me) => {
+        if (me.needs_acceptance) setPendingTournament(await tournamentsApi.get(tournamentId));
+      })
+      .catch(() => {});
+  }, [tournamentId]);
 
   // Why Edit is unavailable, or undefined when it's open.
   const editLockedReason = useMemo(() => {
@@ -315,6 +338,13 @@ export default function FormViewPage() {
         </Card>
 
         <ResponseAnswers fields={form.fields} answers={existing.answers} />
+        {pendingTournament && (
+          <AcceptImportModal
+            tournamentId={pendingTournament.id}
+            tournament={pendingTournament}
+            onResolved={() => setPendingTournament(null)}
+          />
+        )}
       </div>
     );
   }

@@ -37,6 +37,8 @@ DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
 FORM_IMPORTED = "form_imported"
 ACCOUNT_CREATED = "account_created"
 MEMBER_ADDED = "member_added"
+MEMBERSHIP_ACCEPTED = "membership_accepted"
+MEMBERSHIP_DECLINED = "membership_declined"
 IMPORT_EMAIL_SENT = "import_email_sent"
 DATA_EXPORTED = "data_exported"
 
@@ -62,6 +64,8 @@ ALL_ACTIONS: list[str] = [
     FORM_IMPORTED,
     ACCOUNT_CREATED,
     MEMBER_ADDED,
+    MEMBERSHIP_ACCEPTED,
+    MEMBERSHIP_DECLINED,
     IMPORT_EMAIL_SENT,
     DATA_EXPORTED,
 ]

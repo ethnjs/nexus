@@ -3,8 +3,8 @@
 import { startTransition, useEffect, useState } from "react";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
-import { InvitedBadge } from "@/components/tournament/members/InvitedBadge";
 import { MemberPanelConfigModal } from "@/components/tournament/members/MemberPanelConfigModal";
+import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
 import { Button } from "@/components/ui/Button";
 import { IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
@@ -268,10 +268,7 @@ export function MemberPanel({
           <LoadingState />
         ) : (
           <>
-            <ProfileHeader
-              user={full.user}
-              badges={full.is_invited ? <InvitedBadge /> : undefined}
-            />
+            <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
 
             <MemberSections
               tournamentId={tournamentId}

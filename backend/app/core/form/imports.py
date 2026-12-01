@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from sqlalchemy import null
 from sqlalchemy.orm import Session
 
 from app.core.form import snapshot_answer_value
@@ -248,8 +249,14 @@ def run_import(
         membership = memberships.get(user.id)
         new_member = membership is None
         if membership is None:
+            # An account that existed before this import holds a profile the TD didn't supply, so
+            # its owner has to accept before staff see it. A new account's came from this sheet.
+            # null(), not None, which the column's default would replace.
             membership = TournamentMembership(
-                user_id=user.id, tournament_id=form.tournament_id, source="import"
+                user_id=user.id,
+                tournament_id=form.tournament_id,
+                source="import",
+                accepted_at=utcnow() if new_account else null(),
             )
             db.add(membership)
             db.flush()
