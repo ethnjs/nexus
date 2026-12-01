@@ -1423,23 +1423,24 @@ class TestRosterFilters:
             {"value": "UCLA", "label": "UCLA"},
         ]
 
-    def test_account_and_join_method_filters(self, client, db, td_user, td_tournament):
+    def test_status_and_join_method_filters(self, client, db, td_user, td_tournament):
         invited = _db_user_for_filter(db, "invited@example.com")
         invited.status = "invited"
-        _make_membership(db, td_tournament.id, invited.id, source="import")
+        _make_membership(db, td_tournament.id, invited.id, source="import").accepted_at = None
         signed_up = _db_user_for_filter(db, "signed-up@example.com")
-        _make_membership(db, td_tournament.id, signed_up.id, source="import")
+        _make_membership(db, td_tournament.id, signed_up.id, source="import").accepted_at = None
+        db.commit()
 
         login(client, "td@test.com", "tdpass")
-        assert self._roster(client, td_tournament.id, _cond("account", "invited")) == {
+        assert self._roster(client, td_tournament.id, _cond("status", "invited")) == {
             "invited@example.com"
         }
-        assert self._roster(
-            client, td_tournament.id, _cond("account", "invited", op="none_of")
-        ) == {
+        # An invited member is pending too; one with an account just hasn't accepted.
+        assert self._roster(client, td_tournament.id, _cond("status", "pending")) == {
+            "invited@example.com",
             "signed-up@example.com",
-            "td@test.com",
         }
+        assert self._roster(client, td_tournament.id, _cond("status", "member")) == {"td@test.com"}
         assert self._roster(client, td_tournament.id, _cond("join_method", "import")) == {
             "invited@example.com",
             "signed-up@example.com",

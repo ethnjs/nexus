@@ -6,7 +6,7 @@ import { LayoutPanelSlot } from "@/components/layout/LayoutPanelSlot";
 import styles from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import { BoardDndProvider } from "@/components/tournament/assignments/BoardDnd";
-import { AcceptImportModal } from "@/components/tournament/members/AcceptImportModal";
+import { AcceptInvitationModal } from "@/components/tournament/members/AcceptInvitationModal";
 import { AgeDisclosureModal } from "@/components/tournament/members/AgeDisclosureModal";
 import { TournamentSidebar } from "@/components/tournament/TournamentSidebar";
 import { Button } from "@/components/ui/Button";
@@ -144,7 +144,7 @@ function TournamentShell({
       <LayoutPanelSlot />
 
       {membership?.needs_acceptance && (
-        <AcceptImportModal
+        <AcceptInvitationModal
           tournamentId={Number(tournamentId)}
           tournament={selectedTournament}
           onResolved={setMembership}

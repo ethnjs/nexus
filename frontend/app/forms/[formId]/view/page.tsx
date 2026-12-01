@@ -8,7 +8,7 @@ import { type ExistingResponse, FormFillFlow } from "@/components/forms/FormFill
 import styles from "@/components/forms/FormFlow.module.css";
 import { NoFormAccess } from "@/components/forms/NoFormAccess";
 import { ResponseAnswers, wasEdited } from "@/components/forms/ResponseAnswers";
-import { AcceptImportModal } from "@/components/tournament/members/AcceptImportModal";
+import { AcceptInvitationModal } from "@/components/tournament/members/AcceptInvitationModal";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -339,7 +339,7 @@ export default function FormViewPage() {
 
         <ResponseAnswers fields={form.fields} answers={existing.answers} />
         {pendingTournament && (
-          <AcceptImportModal
+          <AcceptInvitationModal
             tournamentId={pendingTournament.id}
             tournament={pendingTournament}
             onResolved={() => setPendingTournament(null)}

@@ -439,7 +439,7 @@ export function RunImportModal({
                   <span style={noteStyle}>
                     {dryRun.sign_up_emails + dryRun.sign_in_emails === 0
                       ? "Nobody new joins the tournament, so no one would be emailed."
-                      : `${plural(dryRun.sign_up_emails, "new account")} would get an email to sign up and claim it, and ${plural(dryRun.sign_in_emails, "existing account")} an email to sign in. People already in the tournament aren't emailed.`}
+                      : `${plural(dryRun.sign_up_emails, "new account")} would be invited to sign up and accept, and ${plural(dryRun.sign_in_emails, "existing account")} to sign in and accept. People already in the tournament aren't emailed.`}
                   </span>
                 </div>
                 <Switch checked={sendEmails} onChange={setSendEmails} />

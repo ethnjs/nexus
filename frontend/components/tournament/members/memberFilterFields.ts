@@ -21,9 +21,12 @@ const ONBOARDING_OPTIONS: FilterOptionItem[] = [
   { value: "complete", label: "Complete" },
 ];
 
-const ACCOUNT_OPTIONS: FilterOptionItem[] = [
+// Overlapping on purpose: an invited member is also pending until they accept.
+const STATUS_OPTIONS: FilterOptionItem[] = [
+  { value: "member", label: "Member" },
   { value: "invited", label: "Invited" },
-  { value: "active", label: "Active" },
+  { value: "pending", label: "Pending" },
+  { value: "guest", label: "Guest" },
 ];
 
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
@@ -122,12 +125,12 @@ export function memberFilterFields(
       options: ONBOARDING_OPTIONS,
     },
     {
-      key: "account",
-      label: "Account",
+      key: "status",
+      label: "Status",
       section: "Membership",
       ops: PICK,
       control: "buttons",
-      options: ACCOUNT_OPTIONS,
+      options: STATUS_OPTIONS,
     },
     {
       key: "join_method",
