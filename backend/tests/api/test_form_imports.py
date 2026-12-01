@@ -315,7 +315,12 @@ def _run(client, form, rows, dry_run=False, filename="people.csv", **data):
 
 
 def _response(db, form, user):
-    return db.query(FormResponse).filter_by(form_id=form.id, user_id=user.id).one_or_none()
+    return (
+        db.query(FormResponse)
+        .join(TournamentMembership, FormResponse.membership_id == TournamentMembership.id)
+        .filter(FormResponse.form_id == form.id, TournamentMembership.user_id == user.id)
+        .one_or_none()
+    )
 
 
 def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, other_user):

@@ -4454,7 +4454,7 @@ class TestImportForms:
         membership = grant_role(db, td_tournament, other_user, "Runner")
         bystander = make_user(db, "bystander@test.com", password="MemberPass123!")
         grant_role(db, td_tournament, bystander, "Runner")
-        db.add(FormResponse(form_id=form.id, user_id=other_user.id))
+        db.add(FormResponse(form_id=form.id, membership_id=membership.id))
         db.commit()
 
         login(client, "other@test.com", "otherpass")
