@@ -160,9 +160,9 @@ def delete_tournament_form_responses(db: Session, tournament_id: int, user_id: i
 
 
 def get_custom_form_answers(
-    db: Session, tournament_id: int, user_id: int
+    db: Session, tournament_id: int, membership_id: int
 ) -> list[MembershipCustomAnswerRead]:
-    return get_custom_form_answers_bulk(db, tournament_id, [user_id]).get(user_id, [])
+    return get_custom_form_answers_bulk(db, tournament_id, [membership_id]).get(membership_id, [])
 
 
 def build_event_preferences(
@@ -415,28 +415,27 @@ def build_track_statuses(
 def get_custom_form_answers_bulk(
     db: Session,
     tournament_id: int,
-    user_ids: list[int],
+    membership_ids: list[int],
 ) -> dict[int, list[MembershipCustomAnswerRead]]:
-    """Each user's answers to non-reserved fields on the tournament's published
-    forms, one per field_key: forms may share a key, and the latest answer wins.
-    Reserved keys (availability_, lunch_, ...) are left out; they have their
-    own structural fields. Users with no answers are absent.
+    """Each membership's answers to non-reserved fields on the tournament's
+    published forms, one per field_key: forms may share a key, and the latest
+    answer wins. Reserved keys (availability_, lunch_, ...) are left out; they
+    have their own structural fields. Memberships with no answers are absent.
     """
     from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
     from app.models.models import Form, FormAnswer, FormField, FormResponse
     from app.schemas.tournament.membership import MembershipCustomAnswerRead
 
-    if not user_ids:
+    if not membership_ids:
         return {}
 
     rows = (
-        db.query(FormAnswer, FormField, Form, FormResponse.user_id)
+        db.query(FormAnswer, FormField, Form, FormResponse.membership_id)
         .join(FormField, FormAnswer.field_id == FormField.id)
         .join(Form, FormField.form_id == Form.id)
         .join(FormResponse, FormAnswer.response_id == FormResponse.id)
         .filter(
-            FormResponse.user_id.in_(user_ids),
-            Form.owner_type == "tournament",
+            FormResponse.membership_id.in_(membership_ids),
             Form.tournament_id == tournament_id,
             Form.status == "published",
         )
@@ -444,18 +443,19 @@ def get_custom_form_answers_bulk(
         .all()
     )
 
-    by_user: dict[int, dict[str, MembershipCustomAnswerRead]] = {}
-    for answer, field, form, user_id in rows:
+    by_membership: dict[int, dict[str, MembershipCustomAnswerRead]] = {}
+    for answer, field, form, membership_id in rows:
+        assert membership_id is not None
         if any(pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS):
             continue
-        by_user.setdefault(user_id, {})[field.field_key] = MembershipCustomAnswerRead(
+        by_membership.setdefault(membership_id, {})[field.field_key] = MembershipCustomAnswerRead(
             form_title=form.title or form.name,
             field_label=field.label,
             field_key=field.field_key,
             question_type=field.question_type,
             value=answer.value,
         )
-    return {user_id: list(latest.values()) for user_id, latest in by_user.items()}
+    return {membership_id: list(latest.values()) for membership_id, latest in by_membership.items()}
 
 
 def onboarding_reads(
@@ -471,14 +471,14 @@ def onboarding_reads(
     )
 
     if paths is None:
-        paths = onboarding_paths(db, tournament_id, [m.user_id for m in memberships])
+        paths = onboarding_paths(db, tournament_id, [m.id for m in memberships])
     return [
         MembershipOnboardingRead(
             completed=sum(step.completed for step in path),
             total=len(path),
             steps=[MembershipOnboardingStepRead(**vars(step)) for step in path],
         )
-        if (path := paths[m.user_id])
+        if (path := paths[m.id])
         else None
         for m in memberships
     ]
@@ -528,13 +528,13 @@ def enrich_built_groups(
             response.lunch = build_lunch_rows(membership.lunch_selections, types)
 
     if wants(requested, CUSTOM):
-        by_user = get_custom_form_answers_bulk(
+        by_membership = get_custom_form_answers_bulk(
             db,
             tournament.id,
-            [m.user_id for m in memberships],
+            [m.id for m in memberships],
         )
         for membership, response in zip(memberships, responses, strict=True):
-            response.custom_responses = by_user.get(membership.user_id, [])
+            response.custom_responses = by_membership.get(membership.id, [])
 
     if wants(requested, EVENT_PREFS):
         # Still per membership: build_event_preferences reverses each answer

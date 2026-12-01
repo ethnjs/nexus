@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, contains_eager
 
-from app.core.tournament.form_prerequisites import meets_prerequisites, role_ids_by_user
+from app.core.tournament.form_prerequisites import meets_prerequisites, role_ids_by_membership
 from app.models.models import (
     Form,
     FormResponse,
@@ -41,11 +41,11 @@ class OnboardingProgress:
 def onboarding_paths(
     db: Session,
     tournament_id: int,
-    user_ids: list[int],
+    membership_ids: list[int],
     *,
     include_drafts: bool = False,
 ) -> dict[int, list[OnboardingStep]]:
-    """Each user's ordered path, in three queries whatever the roster size."""
+    """Each membership's ordered path, in three queries whatever the roster size."""
     steps = (
         db.query(TournamentForm)
         .join(Form, TournamentForm.form_id == Form.id)
@@ -60,22 +60,23 @@ def onboarding_paths(
         .order_by(TournamentForm.order)
         .all()
     )
-    paths: dict[int, list[OnboardingStep]] = {user_id: [] for user_id in user_ids}
-    if not steps or not user_ids:
+    paths: dict[int, list[OnboardingStep]] = {membership_id: [] for membership_id in membership_ids}
+    if not steps or not membership_ids:
         return paths
 
     answered: dict[int, set[str]] = {}
-    for user_id, form_id in db.query(FormResponse.user_id, FormResponse.form_id).filter(
+    for membership_id, form_id in db.query(FormResponse.membership_id, FormResponse.form_id).filter(
         FormResponse.form_id.in_([step.form_id for step in steps]),
-        FormResponse.user_id.in_(user_ids),
+        FormResponse.membership_id.in_(membership_ids),
     ):
-        answered.setdefault(user_id, set()).add(form_id)
+        assert membership_id is not None
+        answered.setdefault(membership_id, set()).add(form_id)
 
-    role_ids = role_ids_by_user(db, tournament_id, user_ids)
+    role_ids = role_ids_by_membership(db, tournament_id, membership_ids)
 
-    for user_id, path in paths.items():
-        done = answered.get(user_id, set())
-        roles = role_ids.get(user_id, set())
+    for membership_id, path in paths.items():
+        done = answered.get(membership_id, set())
+        roles = role_ids.get(membership_id, set())
         for step in steps:
             completed = step.form_id in done
             if step.form.status == "archived" and not completed:
@@ -103,7 +104,7 @@ def next_required_onboarding_form_id(
 ) -> str | None:
     """The next unanswered published step on the member's path. Reading never
     marks anyone onboarded; ``advance_onboarding_progress`` owns that write."""
-    path = onboarding_paths(db, membership.tournament_id, [membership.user_id])[membership.user_id]
+    path = onboarding_paths(db, membership.tournament_id, [membership.id])[membership.id]
     step = next_step(path)
     return step.form_id if step else None
 
@@ -137,11 +138,11 @@ def recompute_onboarding(db: Session, tournament_id: int) -> None:
         .filter(TournamentMembership.tournament_id == tournament_id)
         .all()
     )
-    paths = onboarding_paths(db, tournament_id, [m.user_id for m in memberships])
+    paths = onboarding_paths(db, tournament_id, [m.id for m in memberships])
 
     now = utcnow()
     for membership in memberships:
-        complete = next_step(paths[membership.user_id]) is None
+        complete = next_step(paths[membership.id]) is None
         if complete and membership.onboarded_at is None:
             membership.onboarded_at = now
         elif not complete and membership.onboarded_at is not None:

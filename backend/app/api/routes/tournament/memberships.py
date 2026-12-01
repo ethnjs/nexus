@@ -133,7 +133,7 @@ def _build_me_response(
         else [],
         lunch=build_lunch(db, membership) if wants(requested, LUNCH) else [],
         custom_responses=(
-            get_custom_form_answers(db, tournament.id, current_user.id)
+            get_custom_form_answers(db, tournament.id, membership.id)
             if wants(requested, CUSTOM)
             else []
         ),
@@ -381,7 +381,7 @@ def get_membership(
     resp = validate_requested(MembershipFullResponse, m, exclude)
     # The built groups, which the ORM rows can't supply.
     if wants(requested, CUSTOM):
-        resp.custom_responses = get_custom_form_answers(db, tournament_id, m.user_id)
+        resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
     if wants(requested, EVENT_PREFS):
         resp.event_preferences = build_event_preferences(db, m)
     if wants(requested, LUNCH):
@@ -424,7 +424,7 @@ def update_membership(
     db.commit()
     db.refresh(m)
     resp = MembershipFullResponse.model_validate(m)
-    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.user_id)
+    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
     resp.event_preferences = build_event_preferences(db, m)
     resp.lunch = build_lunch(db, m)
     resp.track_statuses = build_track_statuses(db, m)

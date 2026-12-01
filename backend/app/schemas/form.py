@@ -438,7 +438,9 @@ class FormResponseCreate(BaseModel):
 class FormResponseRead(BaseModel):
     id: str
     form_id: str
-    user_id: int
+    # The respondent: a membership on a tournament form, a user on a chapter form.
+    membership_id: int | None
+    user_id: int | None
     submitted_at: datetime
     updated_at: datetime
     answers: list[FormAnswerRead] = []

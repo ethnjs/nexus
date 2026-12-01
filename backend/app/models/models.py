@@ -830,6 +830,12 @@ class TournamentMembership(Base):
         back_populates="membership",
         cascade="all, delete-orphan",
     )
+    form_responses: Mapped[list["FormResponse"]] = relationship(
+        "FormResponse",
+        back_populates="membership",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
     # Staffing rows only — a member panel asks "what are they on", not "what
     # roles do they hold", which is held_roles. Read-only: every write goes
     # through track_assignments, which owns the cascade; a second writable path
@@ -2290,8 +2296,9 @@ class FormField(Base):
 
 
 # ---------------------------------------------------------------------------
-# FormResponse — one row per (form, user). Resubmitting overwrites the
-# existing response's answers in place; no submission history is kept.
+# FormResponse — one row per (form, membership) on a tournament form, or per
+# (form, user) on a chapter form. Resubmitting overwrites the existing
+# response's answers in place; no submission history is kept.
 # ---------------------------------------------------------------------------
 class FormResponse(Base):
     __tablename__ = "form_responses"
@@ -2300,7 +2307,12 @@ class FormResponse(Base):
         String(12), primary_key=True, default=generate_public_id, index=True
     )
     form_id: Mapped[str] = mapped_column(String(12), ForeignKey("forms.id", ondelete="CASCADE"))
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    # Set on tournament-form responses, so leaving or being removed deletes them.
+    membership_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("tournament_memberships.id", ondelete="CASCADE")
+    )
+    # Set on chapter-form responses only.
+    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
 
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -2308,12 +2320,22 @@ class FormResponse(Base):
     )
 
     form: Mapped["Form"] = relationship("Form", back_populates="responses")
-    user: Mapped["User"] = relationship("User", back_populates="form_responses")
+    membership: Mapped["TournamentMembership | None"] = relationship(
+        "TournamentMembership", back_populates="form_responses"
+    )
+    user: Mapped["User | None"] = relationship("User", back_populates="form_responses")
     answers: Mapped[list["FormAnswer"]] = relationship(
         "FormAnswer", back_populates="response", cascade="all, delete-orphan"
     )
 
-    __table_args__ = (UniqueConstraint("form_id", "user_id", name="uq_form_response_per_user"),)
+    __table_args__ = (
+        UniqueConstraint("form_id", "membership_id", name="uq_form_response_per_membership"),
+        UniqueConstraint("form_id", "user_id", name="uq_form_response_per_user"),
+        CheckConstraint(
+            "(membership_id IS NULL) <> (user_id IS NULL)",
+            name="ck_form_response_owner_exclusive",
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

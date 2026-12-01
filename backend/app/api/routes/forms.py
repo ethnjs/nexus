@@ -62,7 +62,7 @@ from app.core.tournament.form_flow import member_form_flow
 from app.core.tournament.form_prerequisites import (
     meets_prerequisites,
     member_meets_form_prerequisites,
-    role_ids_by_user,
+    role_ids_by_membership,
 )
 from app.core.tournament.memberships import get_membership_by_user, resolve_person_refs
 from app.core.tournament.onboarding import (
@@ -246,7 +246,7 @@ def list_my_tournament_forms(
     completed_ids = {
         form_id
         for (form_id,) in db.query(FormResponse.form_id)
-        .filter(FormResponse.user_id == current_user.id, FormResponse.form_id.in_(form_ids))
+        .filter(FormResponse.membership_id == membership.id, FormResponse.form_id.in_(form_ids))
         .all()
     }
     next_onboarding_form_id = next_required_onboarding_form_id(db, membership)
@@ -450,10 +450,16 @@ def preview_tournament_form_prerequisites(
     prerequisites = payload.model_dump()
     _validate_prerequisite_role_ids(db, tournament_id, prerequisites)
 
+    matching_memberships = [
+        membership_id
+        for membership_id, role_ids in role_ids_by_membership(db, tournament_id).items()
+        if meets_prerequisites(prerequisites, role_ids)
+    ]
     matching = {
         user_id
-        for user_id, role_ids in role_ids_by_user(db, tournament_id).items()
-        if meets_prerequisites(prerequisites, role_ids)
+        for (user_id,) in db.query(TournamentMembership.user_id).filter(
+            TournamentMembership.id.in_(matching_memberships)
+        )
     }
     refs = resolve_person_refs(db, tournament_id, set(matching))
     return sorted(
@@ -975,6 +981,27 @@ def _require_valid_other_answers(fields: list[FormField], answers: dict) -> None
         )
 
 
+def _respondent_key(db: Session, form: Form, user: User) -> dict[str, int] | None:
+    """The FormResponse columns naming `user`'s response to `form`: their
+    membership on a tournament form, their user on a chapter form. None when
+    they hold no membership in the form's tournament (a site admin)."""
+    if form.owner_type == "chapter":
+        return {"user_id": user.id}
+    assert form.tournament_id is not None
+    membership = get_membership_by_user(db, form.tournament_id, user.id)
+    return {"membership_id": membership.id} if membership else None
+
+
+def _require_respondent_key(db: Session, form: Form, user: User) -> dict[str, int]:
+    key = _respondent_key(db, form, user)
+    if key is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Join the tournament to respond to its forms",
+        )
+    return key
+
+
 def _store_answers(db: Session, response: FormResponse, fields_by_id: dict, answers: list) -> None:
     for answer_in in answers:
         field = fields_by_id[answer_in.field_id]
@@ -1006,12 +1033,9 @@ def submit_form_response(
 ):
     require_form_not_archived(form)
     _require_published(form)
+    respondent = _require_respondent_key(db, form, current_user)
 
-    existing = (
-        db.query(FormResponse)
-        .filter(FormResponse.form_id == form.id, FormResponse.user_id == current_user.id)
-        .first()
-    )
+    existing = db.query(FormResponse).filter_by(form_id=form.id, **respondent).first()
     if existing is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1042,7 +1066,7 @@ def submit_form_response(
         )
     _require_valid_other_answers(active_fields, answers_by_field)
 
-    response = FormResponse(form_id=form.id, user_id=current_user.id)
+    response = FormResponse(form_id=form.id, **respondent)
     db.add(response)
     db.flush()
 
@@ -1051,9 +1075,7 @@ def submit_form_response(
     if form.owner_type == "tournament":
         # No track scope — a first submission answers the whole form, so every
         # field is legitimately writing for the first time.
-        _write_through_reserved_fields(
-            db, form, active_fields, answers_by_field, current_user, response
-        )
+        _write_through_reserved_fields(db, form, active_fields, answers_by_field, response)
 
     db.commit()
     db.refresh(response)
@@ -1082,12 +1104,9 @@ def patch_form_response(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This form doesn't allow editing responses",
         )
+    respondent = _require_respondent_key(db, form, current_user)
 
-    response = (
-        db.query(FormResponse)
-        .filter(FormResponse.form_id == form.id, FormResponse.user_id == current_user.id)
-        .first()
-    )
+    response = db.query(FormResponse).filter_by(form_id=form.id, **respondent).first()
     if response is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1152,7 +1171,6 @@ def patch_form_response(
             form,
             active_fields,
             _stored_answer_option_ids(db, response, active_fields),
-            current_user,
             response,
             track_scope_field_ids=patched_ids,
         )
@@ -1167,7 +1185,6 @@ def _write_through_reserved_fields(
     form: Form,
     active_fields: list[FormField],
     answers_by_field: dict[str, object],
-    current_user: User,
     response: FormResponse,
     track_scope_field_ids: set[str] | None = None,
 ) -> None:
@@ -1197,19 +1214,8 @@ def _write_through_reserved_fields(
     make on this request. Availability deliberately has no such limit: its diff
     is idempotent, and narrowing it would delete the shifts the unpatched
     fields contribute."""
-    membership = (
-        db.query(TournamentMembership)
-        .filter(
-            TournamentMembership.user_id == current_user.id,
-            TournamentMembership.tournament_id == form.tournament_id,
-        )
-        .first()
-    )
-    if membership is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="No membership found for a tournament-owned form response — require_form_view_access should have guaranteed one",
-        )
+    membership = response.membership
+    assert membership is not None
 
     availability_shift_ids: set[int] = set()
     availability_track_ids: set[int] = set()
@@ -1340,6 +1346,7 @@ def list_form_responses(
     responses = (
         db.query(FormResponse)
         .options(
+            selectinload(FormResponse.membership).selectinload(TournamentMembership.user),
             selectinload(FormResponse.user),
             selectinload(FormResponse.answers),
         )
@@ -1348,28 +1355,28 @@ def list_form_responses(
         .all()
     )
 
-    membership_ids: dict[int, int] = {}
-    if form.owner_type == "tournament":
-        membership_ids = dict(
-            db.query(TournamentMembership.user_id, TournamentMembership.id).filter(
-                TournamentMembership.tournament_id == form.tournament_id,
-                TournamentMembership.user_id.in_([r.user_id for r in responses]),
+    result = []
+    for response in responses:
+        user = _respondent_user(response)
+        result.append(
+            FormResponseManagerRead(
+                **FormResponseRead.model_validate(response).model_dump(),
+                respondent=FormRespondentRead(
+                    user_id=user.id,
+                    membership_id=response.membership_id,
+                    first_name=user.first_name,
+                    last_name=user.last_name,
+                    email=user.email,
+                ),
             )
         )
+    return result
 
-    return [
-        FormResponseManagerRead(
-            **FormResponseRead.model_validate(response).model_dump(),
-            respondent=FormRespondentRead(
-                user_id=response.user_id,
-                membership_id=membership_ids.get(response.user_id),
-                first_name=response.user.first_name,
-                last_name=response.user.last_name,
-                email=response.user.email,
-            ),
-        )
-        for response in responses
-    ]
+
+def _respondent_user(response: FormResponse) -> User:
+    user = response.membership.user if response.membership else response.user
+    assert user is not None
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -1406,8 +1413,7 @@ def delete_form_response(
 
     if form.owner_type == "tournament":
         assert form.tournament_id is not None
-        membership = get_membership_by_user(db, form.tournament_id, response.user_id)
-        respondent = response.user
+        respondent = _respondent_user(response)
         # Stored by value, like ownership_transferred: the log has to read
         # right even after the member leaves or is deleted.
         respondent_name = (
@@ -1420,7 +1426,7 @@ def delete_form_response(
             current_user.id,
             FORM_RESPONSE_DELETED,
             target_type="membership",
-            target_id=membership.id if membership else None,
+            target_id=response.membership_id,
             extra_data={
                 "form_id": form.id,
                 "form_name": form.name,
@@ -1446,10 +1452,11 @@ def get_my_form_response(
     form: Form = Depends(require_form_view_access),
     current_user: User = Depends(get_current_user),
 ):
+    respondent = _respondent_key(db, form, current_user)
     response = (
-        db.query(FormResponse)
-        .filter(FormResponse.form_id == form.id, FormResponse.user_id == current_user.id)
-        .first()
+        db.query(FormResponse).filter_by(form_id=form.id, **respondent).first()
+        if respondent
+        else None
     )
     if not response:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No response found")

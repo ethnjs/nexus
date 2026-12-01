@@ -2285,7 +2285,9 @@ export interface FormAnswerInput {
 export interface FormResponse {
   id: string;
   form_id: string;
-  user_id: number;
+  /** The respondent: a membership on a tournament form, a user on a chapter form. */
+  membership_id: number | null;
+  user_id: number | null;
   submitted_at: string;
   updated_at: string;
   answers: FormAnswer[];
