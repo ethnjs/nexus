@@ -1,3 +1,5 @@
+import pytest
+
 from app.core.form.import_inference import field_keys, infer_fields, infer_identity
 from app.core.form.import_sources import Cell, SourceTable
 from app.services.google_import import GoogleForm, GoogleQuestion
@@ -117,7 +119,25 @@ def test_form_questions_come_first_and_trim_titles():
     assert shirt.config["options"][-1]["is_other"] is True
 
 
-def test_field_keys_are_unique():
-    table = _table(["Email", "Event pick", "Event-pick", "!!!"], ["a@x.com", "", "", ""])
-    keys = field_keys(infer_fields(table).fields)
-    assert keys == ["account_email", "event_pick", "event_pick_2", "column_d"]
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        (
+            ["Email", "Event pick", "Event-pick", "!!!"],
+            ["account_email", "event_pick", "event_pick_2", "column_d"],
+        ),
+        # Reserved keys would write through to tracks, even when deduped with a suffix.
+        (
+            ["Email", "Availability 3", "Availability-3", "Lunch 1 Entree"],
+            [
+                "account_email",
+                "column_availability_3",
+                "column_availability_3_2",
+                "column_lunch_1_entree",
+            ],
+        ),
+    ],
+)
+def test_field_keys_are_unique(headers, expected):
+    table = _table(headers, ["a@x.com", "", "", ""])
+    assert field_keys(infer_fields(table).fields) == expected

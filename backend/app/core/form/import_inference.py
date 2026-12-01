@@ -9,6 +9,7 @@ from typing import Any
 from app.core.form import slugify
 from app.core.form.import_mapping import DESTINATION_QUESTION_TYPES, PICK_SEPARATOR, normalize
 from app.core.form.import_sources import SourceTable, column_letter
+from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
 from app.schemas.form_import import ImportColumn, ImportIdentity, ImportMapping
 from app.services.google_import import GoogleForm, GoogleQuestion
 
@@ -307,6 +308,9 @@ def field_keys(fields: list[InferredField]) -> list[str]:
             if lands_in
             else slugify(f.label) or f"column_{column_letter(i).lower()}"
         )
+        # A reserved key would write through to tracks; an imported column never should.
+        if any(p.match(base) for p in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS):
+            base = f"column_{base}"[:64]
         key, n = base, 2
         while key in keys:
             suffix = f"_{n}"
