@@ -55,6 +55,7 @@ class ImportResult:
     response_ids: list[str] = field(default_factory=list)
     overwritten_response_ids: list[str] = field(default_factory=list)
     membership_id_by_email: dict[str, int] = field(default_factory=dict)
+    user_id_by_email: dict[str, int] = field(default_factory=dict)
 
 
 def identity_of(fields: list[FormField]) -> ImportIdentity:
@@ -292,6 +293,7 @@ def run_import(
         write_through_reserved_fields(db, membership, present, row.answers, response)
         result.response_ids.append(response.id)
         result.membership_id_by_email[user.email] = membership.id
+        result.user_id_by_email[user.email] = user.id
         report.people.append(
             ImportPerson(
                 row=row.number,

@@ -35,6 +35,9 @@ DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
 DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
 FORM_IMPORTED = "form_imported"
+ACCOUNT_CREATED = "account_created"
+MEMBER_ADDED = "member_added"
+IMPORT_EMAIL_SENT = "import_email_sent"
 DATA_EXPORTED = "data_exported"
 
 ALL_ACTIONS: list[str] = [
@@ -57,6 +60,9 @@ ALL_ACTIONS: list[str] = [
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
     FORM_IMPORTED,
+    ACCOUNT_CREATED,
+    MEMBER_ADDED,
+    IMPORT_EMAIL_SENT,
     DATA_EXPORTED,
 ]
 
