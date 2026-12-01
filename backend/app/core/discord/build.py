@@ -2172,11 +2172,12 @@ async def run_build(
     previewed: str | None = None,
     claim: BuildClaim | None = None,
     progress: Progress | None = None,
-) -> str | None:
+) -> tuple[str | None, float | None]:
     """Runs a build the caller already claimed, and records how it ended. Returns the error, if
-    it failed. With `previewed`, a preview's Plan.digest, it does nothing if the plan changed,
+    it failed, and execute's seconds until held renames can run. With `previewed`, a preview's Plan.digest, it does nothing if the plan changed,
     and with the `claim` too it leaves the last build's status as it was, since nothing ran."""
     error = None
+    renames_after = None
     gone = False
     store = Store(session_scope)
     try:
@@ -2189,7 +2190,9 @@ async def run_build(
             elif previewed is not None and plan.digest() != previewed:
                 error = PLAN_CHANGED
             else:
-                await execute(plan, snapshot, live, discord_rest.get_rest(), store, progress)
+                renames_after = await execute(
+                    plan, snapshot, live, discord_rest.get_rest(), store, progress
+                )
     except Exception as exc:
         gone = discord_rest.unknown_guild(exc)
         if gone:
@@ -2209,4 +2212,4 @@ async def run_build(
                 mark_removed(db, link)
 
     await asyncio.to_thread(finish)
-    return error
+    return error, renames_after

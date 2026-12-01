@@ -98,7 +98,7 @@ async def built(db, link, guild, scope, td_user):
     db.commit()
     guild.join(TD_DISCORD)
     assert claim_build(db, link.id)
-    assert await run_build(link.id, reset=False, target=None, session_scope=scope) is None
+    assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (None, None)
     db.refresh(link)
     await _sync(scope)
     return link
@@ -926,7 +926,10 @@ class TestMergedChannels:
         link.merge_divisions = True
         db.commit()
         assert claim_build(db, link.id)
-        assert await run_build(link.id, reset=False, target=None, session_scope=scope) is None
+        assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (
+            None,
+            None,
+        )
         await _sync(scope)
         return catalog
 

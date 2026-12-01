@@ -579,6 +579,23 @@ class TestSetupAndReset:
         assert "Volunteer Coordinator: renamed from VC" in preview["content"]
         assert _buttons(preview)[0]["style"] == 4
 
+    def test_reset_says_when_a_rename_is_held(
+        self, client, db, discord_on, link, td_user, guild, mock_discord_rest
+    ):
+        self._built(client, db, td_user, mock_discord_rest)
+        verify = guild.channel("verify")
+        verify["name"] = "gate"
+        mock_discord_rest.rename_waits[int(verify["id"])] = 500.0
+        _post(client, _command("reset"))
+        preview = _last_reply(mock_discord_rest, "command-token")
+        _post(client, _click(_buttons(preview)[0]["custom_id"]))
+        assert verify["name"] == "gate"
+        assert _last_reply(mock_discord_rest, "click-token")["content"] == (
+            "Done. Members' roles will update over the next few seconds.\n"
+            "Discord limits how often a channel can be renamed, so lobot will finish renaming "
+            "channels in about 9 minutes."
+        )
+
     def test_scoped_reset_of_an_unmanaged_role_has_no_confirm(
         self, client, db, discord_on, link, td_user, guild, mock_discord_rest
     ):

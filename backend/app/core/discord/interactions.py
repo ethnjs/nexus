@@ -341,7 +341,7 @@ async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) 
             last = now
             await _edit(token, {"content": f"{_doing(preview)}… {done} of {total} steps done."})
 
-    error = await discord_build.run_build(
+    error, renames_after = await discord_build.run_build(
         claim.link_id,
         reset=preview.reset,
         target=preview.target,
@@ -361,6 +361,8 @@ async def _run_and_report(claim: BuildClaim, preview: PreviewToken, token: str) 
         content = "Done. lobot makes a new Archived category the next time it archives a channel."
     else:
         content = "Done. Members' roles will update over the next few seconds."
+    if not error and (warning := discord_build.sync_warning(set(), renames_after)):
+        content += f"\n{warning}"
     await _edit(token, {"content": content[:2000]})
 
 

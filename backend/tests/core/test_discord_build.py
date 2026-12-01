@@ -62,7 +62,7 @@ async def _preview(link, scope, *, reset=False, target=None):
 
 async def _build(db, link, scope, *, reset=False, target=None):
     assert claim_build(db, link.id)
-    error = await run_build(link.id, reset=reset, target=target, session_scope=scope)
+    error, _ = await run_build(link.id, reset=reset, target=target, session_scope=scope)
     db.refresh(link)
     return error
 
@@ -85,7 +85,7 @@ class TestFirstBuild:
         guild.add_role("Tournament Owner")
         claim = claim_build(db, link.id)
         assert claim is not None
-        error = await run_build(
+        error, _ = await run_build(
             link.id, reset=False, target=None, session_scope=scope, previewed=previewed, claim=claim
         )
         assert error == PLAN_CHANGED
