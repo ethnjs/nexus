@@ -122,6 +122,7 @@ export default function FormEditPage({ params }: { params: Promise<{ formId: str
         activeTab="questions"
         importSource={importSettings?.source}
         onImportRead={handleImportRead}
+        onImportSettingsChange={setImportSettings}
       />
       <div
         style={{ maxWidth: `${CONTENT_MAX_WIDTH}px`, margin: "0 auto", padding: "22px 24px 120px" }}

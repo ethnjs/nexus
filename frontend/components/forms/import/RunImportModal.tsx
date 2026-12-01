@@ -17,6 +17,7 @@ import {
   type ImportPerson,
   type ImportProblem,
   type ImportReport,
+  type ImportSettings,
   type ImportSource,
   importsApi,
   type MembershipFull,
@@ -266,6 +267,7 @@ export function RunImportModal({
   onClose,
   onSourceRead,
   onViewResponses,
+  onSettingsChange,
 }: {
   tournamentId: number;
   formId: string;
@@ -273,8 +275,12 @@ export function RunImportModal({
   onClose: () => void;
   onSourceRead: (report: ImportReport | null) => void;
   onViewResponses: () => void;
+  /** After "Add as guests" is changed here, so the caller's copy of the settings stays current. */
+  onSettingsChange?: (settings: ImportSettings) => void;
 }) {
   const isUpload = source.kind === "upload";
+  const [asGuests, setAsGuests] = useState(source.as_guests);
+  const [savingGuests, setSavingGuests] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [sendEmails, setSendEmails] = useState(false);
   const [dryRun, setDryRun] = useState<ImportReport | null>(null);
@@ -294,6 +300,26 @@ export function RunImportModal({
     setPreviewRow(row);
     setPreviewOpen(true);
     if (!previews[row]) loadPreview(row);
+  }
+
+  // Saved on the import, like the builder's switch. A dry run already shown no longer says what
+  // the import would do, so it's cleared.
+  async function changeAsGuests(next: boolean) {
+    setSavingGuests(true);
+    setError(undefined);
+    try {
+      const settings = await importsApi.updateSettings(formId, { as_guests: next });
+      setAsGuests(next);
+      setDryRun(null);
+      setPreviewOpen(false);
+      setPreviews({});
+      setPreviewErrors({});
+      onSettingsChange?.(settings);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't save the setting.");
+    } finally {
+      setSavingGuests(false);
+    }
   }
 
   function closePreview() {
@@ -403,6 +429,20 @@ export function RunImportModal({
           A dry run shows what the import would do without saving anything. Running it again
           replaces the responses of the people in the source and keeps everyone else&rsquo;s.
         </p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
+            <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>Add as guests</span>
+            <span style={noteStyle}>
+              Everyone in the source joins as a guest, who never makes an account and isn&rsquo;t
+              emailed. Rows need an email or a name.
+            </span>
+          </div>
+          <Switch
+            checked={asGuests}
+            onChange={changeAsGuests}
+            locked={savingGuests || running !== null}
+          />
+        </div>
         {isUpload && (
           <FileInput
             label="File"
@@ -430,7 +470,7 @@ export function RunImportModal({
                 onSelect={openPreview}
               />
             )}
-            {!source.as_guests && (
+            {!asGuests && (
               <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                 <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
                   <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
@@ -446,7 +486,7 @@ export function RunImportModal({
               </div>
             )}
             <p style={noteStyle}>
-              {source.as_guests
+              {asGuests
                 ? "Everyone joins as a guest. Their details follow the newest import, and guests are never emailed."
                 : "People join as pending members. Their details follow the newest import until they accept, when their own profile takes over."}{" "}
               Check the problems above before importing.
