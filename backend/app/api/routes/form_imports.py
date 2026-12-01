@@ -61,8 +61,8 @@ from app.schemas.form_import import (
     ImportSource,
 )
 from app.services.email_service import (
-    send_added_claim_email,
-    send_added_sign_in_email,
+    send_invitation_sign_in_email,
+    send_invitation_sign_up_email,
 )
 from app.services.google_import import (
     GoogleImportClient,
@@ -418,7 +418,7 @@ async def _send_import_emails(
 ) -> None:
     """Sends each person the import added their email, then logs one `import_email_sent` entry
     per person saying whether it went out. Runs after the response, in its own session."""
-    senders = {"sign_up": send_added_claim_email, "sign_in": send_added_sign_in_email}
+    senders = {"sign_up": send_invitation_sign_up_email, "sign_in": send_invitation_sign_in_email}
     results = await asyncio.gather(
         *(senders[e.kind](e.email, tournament_name, f"/forms/{form_id}/view") for e in emails),
         return_exceptions=True,

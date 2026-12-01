@@ -484,14 +484,14 @@ async def send_invite_email(
     )
 
 
-def _added_email(
+def _invitation_email(
     to: str, tournament_name: str, redirect: str, paragraph: str, cta_label: str, path: str
 ) -> _Email:
     # The link fills in their email and lands them on `redirect` afterwards.
     query = urlencode({"email": to, "redirect": redirect})
     return _Email(
-        subject=f"You've been added to {tournament_name}",
-        heading=f"You've been added to {tournament_name}",
+        subject=f"You've been invited to join {tournament_name}",
+        heading=f"You've been invited to join {tournament_name}",
         paragraphs=[paragraph],
         cta_label=cta_label,
         cta_url=f"{_cta_url(path)}?{query}",
@@ -499,33 +499,33 @@ def _added_email(
     )
 
 
-async def send_added_claim_email(to: str, tournament_name: str, redirect: str) -> None:
-    """To someone an import or staff added to a tournament, whose account waits for them to
+async def send_invitation_sign_up_email(to: str, tournament_name: str, redirect: str) -> None:
+    """To someone an import or staff invited to a tournament, whose account waits for them to
     claim it. The link lands them on `redirect` after signing up."""
     await _send_email(
         to,
-        _added_email(
+        _invitation_email(
             to,
             tournament_name,
             redirect,
-            "You have been added as a volunteer on NEXUS, a volunteer management system for "
-            "Science Olympiad.",
+            "Create your NEXUS account with this email, then accept the invitation. NEXUS is a "
+            "volunteer management system for Science Olympiad.",
             "Create account",
             "/sign-up",
         ),
     )
 
 
-async def send_added_sign_in_email(to: str, tournament_name: str, redirect: str) -> None:
-    """To someone with an active account whom an import or staff added to a tournament. The link
-    lands them on `redirect` after signing in."""
+async def send_invitation_sign_in_email(to: str, tournament_name: str, redirect: str) -> None:
+    """To someone with an active account whom an import or staff invited to a tournament. The
+    link lands them on `redirect` after signing in."""
     await _send_email(
         to,
-        _added_email(
+        _invitation_email(
             to,
             tournament_name,
             redirect,
-            "You have been added as a volunteer on NEXUS. Sign in to see your information.",
+            "Sign in to NEXUS to accept the invitation.",
             "Sign in",
             "/sign-in",
         ),

@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ApiError, type MembershipMe, membersApi, type Tournament } from "@/lib/api";
 import { tournamentDisplayName } from "@/lib/tournamentDisplay";
 
-interface AcceptImportModalProps {
+interface AcceptInvitationModalProps {
   tournamentId: number;
   tournament: Tournament | null;
   onResolved: (updated: MembershipMe) => void;
@@ -21,13 +21,13 @@ const bodyStyle = {
   lineHeight: 1.6,
 };
 
-// Blocking, like AgeDisclosureModal: an imported member accepts or leaves before anything else
+// Blocking, like AgeDisclosureModal: an invited member accepts or leaves before anything else
 // in this tournament. Accepting also answers the age prompt, so that one doesn't follow.
-export function AcceptImportModal({
+export function AcceptInvitationModal({
   tournamentId,
   tournament,
   onResolved,
-}: AcceptImportModalProps) {
+}: AcceptInvitationModalProps) {
   const router = useRouter();
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -99,8 +99,8 @@ export function AcceptImportModal({
     <Modal title={`Join ${name}?`} onClose={() => {}} closeOnOverlayClick={false} width={440}>
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <p style={bodyStyle}>
-          {name} added you as a volunteer from its own records. So far its staff see only what they
-          imported.
+          {name} invited you to volunteer. So far its staff see only the details they entered for
+          you.
         </p>
         <p style={bodyStyle}>
           If you accept, they&apos;ll also see your contact info and NEXUS profile

@@ -76,8 +76,9 @@ ONBOARDING_NOT_STARTED = "not_started"
 ONBOARDING_IN_PROGRESS = "in_progress"
 ONBOARDING_COMPLETE = "complete"
 
-# Invited is an account made for someone (by an import) that they haven't signed up to yet.
-ACCOUNT_STATUSES = ("active", "invited")
+# These overlap: an invited member, whose account was made for them and isn't claimed yet, is
+# also pending until they accept.
+MEMBER_STATUSES = ("member", "invited", "pending", "guest")
 JOIN_METHODS = ("join_code", "public", "manual", "import")
 
 
@@ -345,12 +346,18 @@ def _year_levels_clause(values: list[str]):
     return _on_profile(lambda profile: or_(*year_clauses(profile)))
 
 
-def _account_clause(values: list[str]):
-    statuses = [value for value in values if value in ACCOUNT_STATUSES]
-    if not statuses:
-        return None
+def _status_clause(values: list[str]):
     user = aliased(User)
-    return exists().where((user.id == TournamentMembership.user_id) & user.status.in_(statuses))
+    pending = TournamentMembership.accepted_at.is_(None) & ~TournamentMembership.is_guest
+    clauses = {
+        "member": TournamentMembership.accepted_at.is_not(None),
+        "invited": pending
+        & exists().where((user.id == TournamentMembership.user_id) & (user.status == "invited")),
+        "pending": pending,
+        "guest": TournamentMembership.is_guest,
+    }
+    chosen = [clauses[value] for value in values if value in clauses]
+    return or_(*chosen) if chosen else None
 
 
 def _join_method_clause(values: list[str]):
@@ -384,7 +391,7 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     "age": _ANY_NONE,
     "year_level": _ANY_NONE,
     "onboarding": _ANY_NONE,
-    "account": _ANY_NONE,
+    "status": _ANY_NONE,
     "join_method": _ANY_NONE,
 }
 
@@ -507,8 +514,8 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
             return _affiliation_clause(ctx.session, values)
         case "year_level":
             return _year_levels_clause(values)
-        case "account":
-            return _account_clause(values)
+        case "status":
+            return _status_clause(values)
         case "join_method":
             return _join_method_clause(values)
         case "age" | "onboarding":

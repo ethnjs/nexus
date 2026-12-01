@@ -46,6 +46,7 @@ import { SelectionBar } from "@/components/ui/SelectionBar";
 import { SortableHeader } from "@/components/ui/SortableHeader";
 import { SortButton } from "@/components/ui/SortButton";
 import { SortModal } from "@/components/ui/SortModal";
+import { SplitButton } from "@/components/ui/SplitButton";
 import {
   ApiError,
   type DisplayConfig,
@@ -54,6 +55,8 @@ import {
   displayConfigApi,
   type FilterGroup,
   type FilterOptionGroup,
+  type FormListItem,
+  formsApi,
   type MembershipFull,
   membersApi,
   type Role,
@@ -309,6 +312,8 @@ export default function MembersPage() {
   const { selectedTournament, isSimple } = useTournament();
   const { membership: myMembership, hasPermission } = useMyMembership();
   const [importing, setImporting] = useState(false);
+  // The tournament's import forms, which the Import button's menu opens.
+  const [importForms, setImportForms] = useState<FormListItem[]>([]);
   const {
     canManageMembers,
     isArchived,
@@ -322,6 +327,15 @@ export default function MembersPage() {
   const canImport =
     canManageMembers &&
     (currentUser?.role === "admin" || !!myMembership?.is_owner || hasPermission("manage_forms"));
+  const loadImportForms = useCallback(() => {
+    formsApi
+      .listForTournament(tournamentId)
+      .then((forms) => setImportForms(forms.filter((form) => form.kind === "import")))
+      .catch(() => {});
+  }, [tournamentId]);
+  useEffect(() => {
+    if (canImport) loadImportForms();
+  }, [canImport, loadImportForms]);
 
   const [members, setMembers] = useState<MembershipFull[] | null>(null);
   const [allRoles, setAllRoles] = useState<Role[]>([]);
@@ -962,16 +976,31 @@ export default function MembersPage() {
               </Button>
             )}
             {canImport && (
-              <Button
-                type="button"
-                variant="secondary"
+              <SplitButton
+                label="Import"
+                icon={<IconUpload size={14} />}
                 size="md"
                 onClick={() => setImporting(true)}
                 disabled={isArchived}
                 title={isArchived ? ARCHIVED_REASON : undefined}
-              >
-                <IconUpload size={14} /> Import
-              </Button>
+                options={
+                  importForms.length > 0
+                    ? importForms.map((form) => ({
+                        label: form.name,
+                        action: () => {
+                          window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
+                        },
+                      }))
+                    : [
+                        {
+                          label: "No imports yet",
+                          action: () => {},
+                          disabled: true,
+                          disabledReason: "Choose Import to set one up.",
+                        },
+                      ]
+                }
+              />
             )}
             {canManageMembers && (
               <Button
@@ -1163,6 +1192,7 @@ export default function MembersPage() {
             // As on Forms: the new import's builder opens in a new tab.
             window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
             setImporting(false);
+            loadImportForms();
           }}
         />
       )}

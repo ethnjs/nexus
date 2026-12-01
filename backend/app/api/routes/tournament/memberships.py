@@ -88,9 +88,9 @@ from app.schemas.tournament.membership import (
 )
 from app.schemas.user import UserFullResponse
 from app.services.email_service import (
-    send_added_claim_email,
-    send_added_sign_in_email,
     send_in_background,
+    send_invitation_sign_in_email,
+    send_invitation_sign_up_email,
 )
 
 
@@ -561,7 +561,7 @@ def update_membership(
         assert email is not None
         send_in_background(
             background_tasks,
-            send_added_claim_email if invite == "sign_up" else send_added_sign_in_email,
+            send_invitation_sign_up_email if invite == "sign_up" else send_invitation_sign_in_email,
             email,
             tournament_display_name(tournament),
             f"/dashboard/tournaments/{tournament_id}",
