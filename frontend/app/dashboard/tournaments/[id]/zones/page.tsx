@@ -854,7 +854,7 @@ export default function ZonesPage() {
                                 dayName={activeTrack.name}
                               />
                             ),
-                            searchText: `${userName(m.user)} ${m.user.email}`,
+                            searchText: `${userName(m.user)} ${m.user.email ?? ""}`,
                           };
                         })
                         .sort((a, b) => a.label.localeCompare(b.label))

@@ -40,6 +40,7 @@ ALWAYS_KEYS = frozenset(
         # Beside the name on every roster row, and read off `user`, which is always loaded.
         "is_invited",
         "is_pending",
+        "is_guest",
         # MembershipMeResponse — who the caller is here and what they may do.
         "is_owner",
         "permissions",
@@ -267,9 +268,10 @@ def dump_exclude(requested: frozenset[str] | None) -> dict | None:
 
 
 def member_exclude(requested: frozenset[str] | None, membership) -> dict | None:
-    """dump_exclude for one member as staff see them, which leaves out PENDING_HIDDEN while
-    the member is pending. Serves validate_requested too, so hidden data is never read."""
-    if not membership.is_pending:
+    """dump_exclude for one member as staff see them, which leaves out PENDING_HIDDEN while the
+    member is pending on their own account. Serves validate_requested too, so hidden data is
+    never read. What staff or an import entered (`person`) is never hidden."""
+    if not membership.is_pending or membership.person is not None:
         return dump_exclude(requested)
     exclude = dump_exclude((ALL_GROUPS if requested is None else requested) - PENDING_HIDDEN)
     assert exclude is not None
@@ -284,6 +286,7 @@ def loader_options(requested: frozenset[str] | None) -> list:
     from app.core.users import tournament_membership_loads
     from app.models.models import (
         Event,
+        MembershipPerson,
         TournamentEvent,
         TournamentMembership,
         TournamentMembershipAvailability,
@@ -308,6 +311,9 @@ def loader_options(requested: frozenset[str] | None) -> list:
             ),
             joinedload(TournamentTrackAssignment.tournament_shift),
             joinedload(TournamentTrackAssignment.membership).joinedload(TournamentMembership.user),
+            joinedload(TournamentTrackAssignment.membership).selectinload(
+                TournamentMembership.person
+            ),
         ),
     }
     USER_NESTED = {
@@ -345,6 +351,10 @@ def loader_options(requested: frozenset[str] | None) -> list:
             nested = USER_NESTED.get(rel)
             options.append(option.options(*nested) if nested else option)
 
+    # Identity, like the user row: a guest's or pending member's name comes from here.
+    options.append(
+        selectinload(TournamentMembership.person).joinedload(MembershipPerson.university)
+    )
     return options
 
 

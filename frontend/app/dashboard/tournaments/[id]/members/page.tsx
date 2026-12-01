@@ -111,7 +111,7 @@ function memberColumns(selectMode: boolean, columns: MemberColumn[]) {
 const DIRTY_TITLE = "Save or discard your changes first";
 
 function memberName(m: MembershipFull): string {
-  return `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || m.user.email;
+  return `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || (m.user.email ?? "");
 }
 
 // memo'd because the parent re-renders on every keystroke in Search, every
@@ -574,7 +574,11 @@ export default function MembersPage() {
     if (!members) return [];
     const q = search.trim().toLowerCase();
     const filtered = members.filter((m) => {
-      if (q && !memberName(m).toLowerCase().includes(q) && !m.user.email.toLowerCase().includes(q))
+      if (
+        q &&
+        !memberName(m).toLowerCase().includes(q) &&
+        !(m.user.email ?? "").toLowerCase().includes(q)
+      )
         return false;
       // Filtering is the server's job now — every filter matches against
       // data the roster doesn't carry. Only search stays here, since it

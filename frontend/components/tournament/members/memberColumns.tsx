@@ -153,7 +153,7 @@ function fixedColumn(
         width: WIDTHS.email,
         align: "start",
         render: (m) => (
-          <span style={LEFT_TEXT_CELL} title={m.user.email}>
+          <span style={LEFT_TEXT_CELL} title={m.user.email ?? undefined}>
             {m.user.email}
           </span>
         ),

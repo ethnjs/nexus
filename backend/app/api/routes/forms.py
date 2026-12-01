@@ -73,6 +73,7 @@ from app.models.models import (
     FormAnswer,
     FormField,
     FormResponse,
+    PersonAsUser,
     TournamentForm,
     TournamentMembership,
     TournamentRole,
@@ -1349,6 +1350,7 @@ def list_form_responses(
         db.query(FormResponse)
         .options(
             selectinload(FormResponse.membership).selectinload(TournamentMembership.user),
+            selectinload(FormResponse.membership).selectinload(TournamentMembership.person),
             selectinload(FormResponse.user),
             selectinload(FormResponse.answers),
         )
@@ -1364,7 +1366,7 @@ def list_form_responses(
             FormResponseManagerRead(
                 **FormResponseRead.model_validate(response).model_dump(),
                 respondent=FormRespondentRead(
-                    user_id=user.id,
+                    user_id=response.membership.user_id if response.membership else user.id,
                     membership_id=response.membership_id,
                     first_name=user.first_name,
                     last_name=user.last_name,
@@ -1375,8 +1377,8 @@ def list_form_responses(
     return result
 
 
-def _respondent_user(response: FormResponse) -> User:
-    user = response.membership.user if response.membership else response.user
+def _respondent_user(response: FormResponse) -> User | PersonAsUser:
+    user = response.membership.member_user if response.membership else response.user
     assert user is not None
     return user
 

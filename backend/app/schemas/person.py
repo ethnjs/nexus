@@ -51,13 +51,13 @@ class PersonNameRef(BaseModel):
 
     @classmethod
     def from_membership(cls, membership) -> PersonNameRef:
-        """Built from a TournamentMembership, whose name lives one hop away on
-        the joined user."""
+        """Built from a TournamentMembership, named as staff see the member (member_user)."""
+        person = membership.member_user
         return cls(
             user_id=membership.user_id,
             membership_id=membership.id,
-            first_name=membership.user.first_name,
-            last_name=membership.user.last_name,
+            first_name=person.first_name,
+            last_name=person.last_name,
         )
 
 

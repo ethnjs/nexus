@@ -1,18 +1,45 @@
-import type { ReactNode } from "react";
-import { InvitedBadge } from "@/components/tournament/members/InvitedBadge";
-import { PendingBadge } from "@/components/tournament/members/PendingBadge";
+import type { ComponentProps, ReactNode } from "react";
+import { STATUS_VARIANT } from "@/components/admin/AccountBadges";
+import { Badge } from "@/components/ui/Badge";
 
-/** The Invited and Pending badges beside a member's name, or undefined when neither applies,
- *  so ProfileHeader leaves out its badge row. */
-export function memberStatusBadges(membership: {
-  is_invited?: boolean;
-  is_pending?: boolean;
-}): ReactNode | undefined {
-  if (!membership.is_invited && !membership.is_pending) return undefined;
-  return (
-    <>
-      {membership.is_invited && <InvitedBadge />}
-      {membership.is_pending && <PendingBadge />}
-    </>
-  );
+type MemberStatus = "is_invited" | "is_pending" | "is_guest";
+
+const BADGES: Record<
+  MemberStatus,
+  { label: string; title: string; variant: ComponentProps<typeof Badge>["variant"] }
+> = {
+  is_invited: {
+    label: "Invited",
+    title:
+      "Hasn't signed up yet. Their account was created for them, so they can claim it with this email.",
+    variant: STATUS_VARIANT.invited,
+  },
+  is_pending: {
+    label: "Pending",
+    title: "Hasn't accepted joining yet. You see what was entered for them until they do.",
+    variant: "pending",
+  },
+  is_guest: {
+    label: "Guest",
+    title: "Added without a NEXUS account, and never asked to make one.",
+    variant: "default",
+  },
+};
+
+/** The status badges beside a member's name on the roster row, the member panel and the
+ *  member page, or undefined when none applies, so ProfileHeader leaves out its badge row. */
+export function memberStatusBadges(
+  membership: Partial<Record<MemberStatus, boolean>>,
+): ReactNode | undefined {
+  const shown = (Object.keys(BADGES) as MemberStatus[]).filter((status) => membership[status]);
+  if (shown.length === 0) return undefined;
+  return shown.map((status) => (
+    <span
+      key={status}
+      title={BADGES[status].title}
+      style={{ display: "inline-flex", flexShrink: 0 }}
+    >
+      <Badge variant={BADGES[status].variant}>{BADGES[status].label}</Badge>
+    </span>
+  ));
 }

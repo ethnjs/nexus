@@ -132,7 +132,7 @@ export function buildTorus(
   for (const member of members) {
     const held = mappedRoles(member, "torus_role", role, scope.trackId);
     if (held.length === 0) continue;
-    const email = member.user.email;
+    const email = member.user.email ?? "";
 
     if (!eventScoped) {
       rows.push([email]);
@@ -179,7 +179,7 @@ export function buildDuosmium(
     for (const member of members) {
       const held = mappedRoles(member, "duosmium_role", role, scope.trackId);
       if (held.length === 0) continue;
-      const row = [member.user.email, info.code!];
+      const row = [member.user.email ?? "", info.code!];
 
       if (info.eventScoped) {
         // Names without division: a Duosmium tournament is one division.
@@ -215,6 +215,8 @@ export function buildDuosmium(
 // ---------------------------------------------------------------------------
 
 export function buildEmailList(members: MembershipFull[]): BuiltinResult {
-  const emails = [...new Set(members.map((m) => m.user.email))].sort(byText);
+  const emails = [...new Set(members.flatMap((m) => (m.user.email ? [m.user.email] : [])))].sort(
+    byText,
+  );
   return { rows: emails.map((email) => [email]), text: emails.join(", "), warnings: [] };
 }
