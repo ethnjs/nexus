@@ -39,6 +39,8 @@ ACCOUNT_CREATED = "account_created"
 MEMBER_ADDED = "member_added"
 MEMBERSHIP_ACCEPTED = "membership_accepted"
 MEMBERSHIP_DECLINED = "membership_declined"
+MEMBER_DETAILS_UPDATED = "member_details_updated"
+MEMBER_SWITCHED = "member_switched"
 IMPORT_EMAIL_SENT = "import_email_sent"
 DATA_EXPORTED = "data_exported"
 
@@ -66,6 +68,8 @@ ALL_ACTIONS: list[str] = [
     MEMBER_ADDED,
     MEMBERSHIP_ACCEPTED,
     MEMBERSHIP_DECLINED,
+    MEMBER_DETAILS_UPDATED,
+    MEMBER_SWITCHED,
     IMPORT_EMAIL_SENT,
     DATA_EXPORTED,
 ]

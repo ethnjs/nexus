@@ -41,6 +41,7 @@ ALWAYS_KEYS = frozenset(
         "is_invited",
         "is_pending",
         "is_guest",
+        "also_member",
         # MembershipMeResponse — who the caller is here and what they may do.
         "is_owner",
         "permissions",

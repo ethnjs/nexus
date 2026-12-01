@@ -27,6 +27,8 @@ export const ALL_AUDIT_ACTIONS = [
   "member_added",
   "membership_accepted",
   "membership_declined",
+  "member_details_updated",
+  "member_switched",
   "import_email_sent",
   "data_exported",
 ] as const;
@@ -54,6 +56,8 @@ export const ACTION_LABELS: Record<string, string> = {
   member_added: "Member added",
   membership_accepted: "Membership accepted",
   membership_declined: "Membership declined",
+  member_details_updated: "Member details edited",
+  member_switched: "Member switched",
   import_email_sent: "Import email sent",
   data_exported: "Data exported",
 };
@@ -567,11 +571,28 @@ const DESCRIBERS: Record<
   }),
 
   member_added: (e) => ({
-    summary: `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
+    summary:
+      e.source === "manual"
+        ? `Added ${personOf(e)} as a guest`
+        : `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
   }),
 
   membership_accepted: () => ({
     summary: "Accepted being imported, so staff now see their contact info and profile",
+  }),
+
+  member_details_updated: (e) => {
+    const count = (e.changes as unknown[]).length;
+    return {
+      summary: `Edited ${count} ${count === 1 ? "detail" : "details"} entered for a member`,
+    };
+  },
+
+  member_switched: (e) => ({
+    summary:
+      e.to === "guest"
+        ? "Made a member a guest"
+        : `Asked a guest to make an account and accept${e.emailed ? ", by email" : ""}`,
   }),
 
   membership_declined: () => ({

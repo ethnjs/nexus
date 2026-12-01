@@ -484,11 +484,11 @@ async def send_invite_email(
     )
 
 
-def _import_email(
-    to: str, tournament_name: str, form_id: str, paragraph: str, cta_label: str, path: str
+def _added_email(
+    to: str, tournament_name: str, redirect: str, paragraph: str, cta_label: str, path: str
 ) -> _Email:
-    # The link fills in their email and lands them on their imported response afterwards.
-    query = urlencode({"email": to, "redirect": f"/forms/{form_id}/view"})
+    # The link fills in their email and lands them on `redirect` afterwards.
+    query = urlencode({"email": to, "redirect": redirect})
     return _Email(
         subject=f"You've been added to {tournament_name}",
         heading=f"You've been added to {tournament_name}",
@@ -499,14 +499,15 @@ def _import_email(
     )
 
 
-async def send_import_claim_email(to: str, tournament_name: str, form_id: str) -> None:
-    """To someone an import added to a tournament, whose account waits for them to claim it."""
+async def send_added_claim_email(to: str, tournament_name: str, redirect: str) -> None:
+    """To someone an import or staff added to a tournament, whose account waits for them to
+    claim it. The link lands them on `redirect` after signing up."""
     await _send_email(
         to,
-        _import_email(
+        _added_email(
             to,
             tournament_name,
-            form_id,
+            redirect,
             "You have been added as a volunteer on NEXUS, a volunteer management system for "
             "Science Olympiad.",
             "Create account",
@@ -515,14 +516,15 @@ async def send_import_claim_email(to: str, tournament_name: str, form_id: str) -
     )
 
 
-async def send_import_sign_in_email(to: str, tournament_name: str, form_id: str) -> None:
-    """To someone with an active account whom an import added to a tournament."""
+async def send_added_sign_in_email(to: str, tournament_name: str, redirect: str) -> None:
+    """To someone with an active account whom an import or staff added to a tournament. The link
+    lands them on `redirect` after signing in."""
     await _send_email(
         to,
-        _import_email(
+        _added_email(
             to,
             tournament_name,
-            form_id,
+            redirect,
             "You have been added as a volunteer on NEXUS. Sign in to see your information.",
             "Sign in",
             "/sign-in",
