@@ -75,9 +75,8 @@ _FONT_FACES = """\
 
 
 _SUPPORT_EMAIL = "support@nexus.socalscioly.org"
-_SUPPORT_LINE = f"Questions? Email {_SUPPORT_EMAIL}"
 _ORG_LINE = "Southern California Science Olympiad, a California 501(c)(3) non-profit"
-_CONTACT_SUPPORT = "If this wasn't you, please contact support."
+_CONTACT_SUPPORT = f"contact support by emailing {_SUPPORT_EMAIL}"
 
 
 def _segments(paragraph: _Paragraph) -> tuple[str, ...]:
@@ -97,12 +96,6 @@ def _with_support_link(text: str) -> str:
     return escape(text).replace(_SUPPORT_EMAIL, link)
 
 
-def _footer_lines(email: _Email) -> list[str]:
-    # A footnote that already names the support address makes the support line a repeat.
-    support = [] if _SUPPORT_EMAIL in email.footnote else [_SUPPORT_LINE]
-    return [*support, _ORG_LINE]
-
-
 def _render_text(email: _Email) -> str:
     return "\n\n".join(
         [
@@ -111,7 +104,7 @@ def _render_text(email: _Email) -> str:
             *([f"Your code: {email.code}"] if email.code else []),
             *([f"{email.cta_label}: {email.cta_url}"] if email.cta_url else []),
             email.footnote,
-            "\n".join(_footer_lines(email)),
+            _ORG_LINE,
         ]
     )
 
@@ -140,11 +133,6 @@ def _render_html(email: _Email) -> str:
         f'<p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:{_COLOR_TEXT_SECONDARY};font-family:{_FONT_SANS};text-align:center;">{_paragraph_html(paragraph)}</p>'
         for paragraph in email.paragraphs
     )
-    footer = "".join(
-        f'<p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:{_COLOR_TEXT_TERTIARY};font-family:{_FONT_SANS};">{_with_support_link(line)}</p>'
-        for line in _footer_lines(email)
-    )
-
     return f"""\
 <!DOCTYPE html>
 <html>
@@ -171,7 +159,7 @@ def _render_html(email: _Email) -> str:
             <tr>
               <td style="padding:20px 40px 32px 40px;border-top:1px solid {_COLOR_BORDER};text-align:left;">
                 <p style="margin:0;font-size:12px;line-height:1.5;color:{_COLOR_TEXT_TERTIARY};font-family:{_FONT_SANS};">{_with_support_link(email.footnote)}</p>
-                {footer}
+                <p style="margin:8px 0 0 0;font-size:12px;line-height:1.5;color:{_COLOR_TEXT_TERTIARY};font-family:{_FONT_SANS};">{escape(_ORG_LINE)}</p>
               </td>
             </tr>
           </table>
@@ -298,7 +286,7 @@ async def send_sign_in_code_email(to: str, code: str) -> None:
             heading="Your sign-in code",
             paragraphs=["Enter this code to finish signing in to NEXUS."],
             code=code,
-            footnote="This code expires in 10 minutes. If you didn't try to sign in, someone may know your password, so change it.",
+            footnote=f"This code expires in 10 minutes. If you didn't try to sign in, someone may know your password. Secure your account by changing your password, and {_CONTACT_SUPPORT} if you have any questions.",
         ),
     )
 
@@ -313,7 +301,7 @@ async def send_sign_up_code_email(to: str, code: str) -> None:
                 "Thanks for signing up for NEXUS. Enter this code to confirm your email address and create your account.",
             ],
             code=code,
-            footnote="This code expires in 10 minutes. If you didn't sign up for NEXUS, you can ignore this email.",
+            footnote=f"This code expires in 10 minutes. If you didn't sign up for NEXUS, don't share this code, and {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -326,7 +314,7 @@ async def send_step_up_code_email(to: str, code: str) -> None:
             heading="Confirm it's you",
             paragraphs=["Enter this code in NEXUS to continue with the change you're making."],
             code=code,
-            footnote="This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account: change your password and contact support.",
+            footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Change your password and {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -343,7 +331,7 @@ async def send_email_change_email(to_new_email: str, token: str) -> None:
             ],
             cta_label="Confirm new email",
             cta_url=_cta_url("/confirm-email-change", token),
-            footnote="This link expires in 24 hours. If you didn't request this change, please contact support.",
+            footnote=f"This link expires in 24 hours. If you didn't request this change, {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -358,15 +346,12 @@ async def send_email_change_requested_notice(
             heading="Your email address is being changed",
             paragraphs=[
                 f"A request was made to change the email on your NEXUS account to {new_email}.",
-                (
-                    _Bold("If you made this request, no action is needed."),
-                    "You can safely ignore this email.",
-                ),
+                _Bold("If you made this request, no action is needed."),
                 "If this wasn't you, please secure your account below.",
             ],
             cta_label="Secure your account",
             cta_url=_cta_url("/revert-email-change", revert_token),
-            footnote=f"This link expires in 24 hours. {_CONTACT_SUPPORT}",
+            footnote=f"This link expires in 24 hours. If you need help, {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -383,7 +368,7 @@ async def send_password_reset_email(to: str, token: str) -> None:
             ],
             cta_label="Reset password",
             cta_url=_cta_url("/reset-password", token),
-            footnote=f"This link expires in 1 hour. {_CONTACT_SUPPORT}",
+            footnote=f"This link expires in 1 hour. If you didn't request this, {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -466,15 +451,12 @@ async def send_password_changed_notice(to: str) -> None:
             heading="Your password was changed",
             paragraphs=[
                 "The password on your NEXUS account was just changed.",
-                (
-                    _Bold("If you made this change, no action is needed."),
-                    "You can safely ignore this email.",
-                ),
+                _Bold("If you made this change, no action is needed."),
                 "If this wasn't you, please secure your account below.",
             ],
             cta_label="Secure your account",
             cta_url=_cta_url("/forgot-password"),
-            footnote=_CONTACT_SUPPORT,
+            footnote=f"If you need help, {_CONTACT_SUPPORT}.",
         ),
     )
 
@@ -487,19 +469,17 @@ async def send_password_changed_notice(to: str) -> None:
 async def send_invite_email(
     to: str, tournament_name: str, join_url: str, role_labels: list[str]
 ) -> None:
-    paragraphs: list[_Paragraph] = [f"You've been invited to join {tournament_name} on NEXUS."]
-    if role_labels:
-        paragraphs.append(f"You'll join as {', '.join(role_labels)}.")
-    paragraphs.append("Use the link below to join.")
+    roles = f" as {', '.join(role_labels)}" if role_labels else ""
+    invitation = f"You've been invited to join {tournament_name} on NEXUS{roles}."
     await _send_email(
         to,
         _Email(
             subject=f"You're invited to join {tournament_name}",
             heading=f"You're invited to join {tournament_name}",
-            paragraphs=paragraphs,
+            paragraphs=[invitation, "Use the link below to join."],
             cta_label="Join tournament",
             cta_url=join_url,
-            footnote=f"If you weren't expecting this, you can ignore this email, or email {_SUPPORT_EMAIL} to stop receiving invites.",
+            footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT} to stop receiving invites.",
         ),
     )
 
@@ -515,9 +495,7 @@ def _import_email(
         paragraphs=[paragraph],
         cta_label=cta_label,
         cta_url=f"{_cta_url(path)}?{query}",
-        # Not "you can ignore this": their details are already on NEXUS, and they may want
-        # them removed.
-        footnote=f"If you weren't expecting this, email {_SUPPORT_EMAIL}.",
+        footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT}.",
     )
 
 
