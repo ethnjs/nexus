@@ -1052,7 +1052,9 @@ class TestCategoryCapacity:
         for i in range(47):
             guild.add_channel(f"chat-{i}", parent_id=int(rowland["id"]))
         building = events["Circuit Lab B"].track_details[0].building
-        events["Anatomy C"].track_details[0].rooms = [TournamentRoom(building=building, name="103")]
+        room = TournamentRoom(building=building, name="103")
+        db.add(room)
+        events["Anatomy C"].track_details[0].rooms = [room]
         db.commit()
 
         assert await _build(db, link, scope, reset=True) is None
