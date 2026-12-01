@@ -25,6 +25,8 @@ def test_csv_reads_bom_utf8_and_names_blank_and_repeated_headers():
     assert table.headers == ["Email", "Column B", "Phone", "Phone (2)"]
     # The blank row is dropped and the short one padded.
     assert _texts(table) == [["a@x.com", "x", "1", "2"], ["b@x.com", "", "", ""]]
+    # A renamed repeat skips a name another column already has.
+    assert read_csv(b"Name,Name (2),Name\n1,2,3\n").headers == ["Name", "Name (2)", "Name (3)"]
 
 
 def test_csv_falls_back_to_windows_encoding():
