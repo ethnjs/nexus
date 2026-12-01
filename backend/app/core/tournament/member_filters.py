@@ -75,6 +75,10 @@ ONBOARDING_NOT_STARTED = "not_started"
 ONBOARDING_IN_PROGRESS = "in_progress"
 ONBOARDING_COMPLETE = "complete"
 
+# Invited is an account made for someone (by an import) that they haven't signed up to yet.
+ACCOUNT_STATUSES = ("active", "invited")
+JOIN_METHODS = ("join_code", "public", "manual", "import")
+
 
 def _university_short_name():
     """What the members table shows for a school: its abbreviation, else its name."""
@@ -318,6 +322,21 @@ def _year_levels_clause(values: list[str]):
     return exists().where((user.id == TournamentMembership.user_id) & or_(*clauses))
 
 
+def _account_clause(values: list[str]):
+    statuses = [value for value in values if value in ACCOUNT_STATUSES]
+    if not statuses:
+        return None
+    user = aliased(User)
+    return exists().where((user.id == TournamentMembership.user_id) & user.status.in_(statuses))
+
+
+def _join_method_clause(values: list[str]):
+    methods = [value for value in values if value in JOIN_METHODS]
+    if not methods:
+        return None
+    return TournamentMembership.source.in_(methods)
+
+
 # ---------------------------------------------------------------------------
 # Filter conditions
 #
@@ -342,6 +361,8 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     "age": _ANY_NONE,
     "year_level": _ANY_NONE,
     "onboarding": _ANY_NONE,
+    "account": _ANY_NONE,
+    "join_method": _ANY_NONE,
 }
 
 
@@ -451,6 +472,10 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
             return _affiliation_clause(ctx.session, values)
         case "year_level":
             return _year_levels_clause(values)
+        case "account":
+            return _account_clause(values)
+        case "join_method":
+            return _join_method_clause(values)
         case "age" | "onboarding":
             return TournamentMembership.id.in_(ctx.derived_ids(field, values))
     return None
@@ -761,6 +786,13 @@ def build_filter_options(db, tournament) -> dict:
         if name:
             affiliations.setdefault(name.lower(), name)
 
+    sources = {
+        source
+        for (source,) in db.query(TournamentMembership.source)
+        .filter(TournamentMembership.tournament_id == tournament.id)
+        .distinct()
+    }
+
     # Roles aren't here: the members page already holds the tournament's role
     # list for the roles editor, so refetching it would be a second source.
     return {
@@ -778,6 +810,8 @@ def build_filter_options(db, tournament) -> dict:
         "affiliations": [
             {"value": name, "label": name} for _, name in sorted(affiliations.items())
         ],
+        # The ways anyone here joined, in a fixed order.
+        "join_methods": [method for method in JOIN_METHODS if method in sources],
         "collect_is_over_18": bool(tournament.collect_is_over_18),
         "collect_is_over_21": bool(tournament.collect_is_over_21),
         # The steps onboarding_paths counts: live ones, and archived ones

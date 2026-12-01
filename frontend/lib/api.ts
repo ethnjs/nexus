@@ -1464,6 +1464,8 @@ export interface MemberFilterOptions {
   volunteer_events: FilterOptionItem[];
   // Schools' short names and employers, merged where they read the same.
   affiliations: FilterOptionItem[];
+  // The ways anyone here joined.
+  join_methods: MembershipSource[];
   collect_is_over_18: boolean;
   collect_is_over_21: boolean;
   // Whether there are onboarding steps to filter by.
