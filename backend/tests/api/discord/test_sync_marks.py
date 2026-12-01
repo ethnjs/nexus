@@ -535,6 +535,26 @@ class TestRolesAndEvents:
         td.patch(f"/tournaments/{td_tournament.id}/events/{event.id}/", json={"format": "build"})
         assert ("day1", "structure", None) in _marks(db, links)
 
+    def test_a_shift_on_another_track_marks_structure(
+        self, db, td, td_tournament, links, event, day2
+    ):
+        start = datetime(2027, 4, 11, 15, tzinfo=UTC)
+        shift = TournamentShift(
+            tournament_id=td_tournament.id,
+            track_id=day2,
+            label="Block 1",
+            start=start,
+            end=start + timedelta(hours=2),
+        )
+        db.add(shift)
+        db.commit()
+        _clear(db)
+        res = td.patch(
+            f"/tournaments/{td_tournament.id}/events/{event.id}/", json={"shift_ids": [shift.id]}
+        )
+        assert res.status_code == 200, res.text
+        assert _marks(db, links) == {("day1", "structure", None), ("day2", "structure", None)}
+
     def test_catalog_category_changes_mark_servers_grouped_by_event_category(
         self, db, client, admin_user, links, event_factory, event_category_factory
     ):

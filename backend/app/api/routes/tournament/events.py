@@ -490,7 +490,8 @@ def update_event(
         dropped = tracks_before - tracks_after
         # Member marks before structure marks, as every writer takes them, so two can't deadlock.
         mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
-        if relaid or payload.track_details is not None:
+        # Shifts can add tracks too, so compare the sets rather than check for track_details.
+        if relaid or payload.track_details is not None or tracks_after != tracks_before:
             mark_servers(db, tournament_id, "structure")
         db.commit()
     except IntegrityError:
