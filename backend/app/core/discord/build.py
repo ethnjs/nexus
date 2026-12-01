@@ -2174,8 +2174,9 @@ async def run_build(
     progress: Progress | None = None,
 ) -> tuple[str | None, float | None]:
     """Runs a build the caller already claimed, and records how it ended. Returns the error, if
-    it failed, and execute's seconds until held renames can run. With `previewed`, a preview's Plan.digest, it does nothing if the plan changed,
-    and with the `claim` too it leaves the last build's status as it was, since nothing ran."""
+    it failed, and execute's seconds until held renames can run. With `previewed`, a preview's
+    Plan.digest, it does nothing if the plan changed, and with the `claim` too it leaves the last
+    build's status as it was, since nothing ran."""
     error = None
     renames_after = None
     gone = False
