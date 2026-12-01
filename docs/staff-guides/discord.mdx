@@ -1,0 +1,171 @@
+---
+title: Discord servers
+description: Link a tournament's Discord server to NEXUS, and let lobot keep its roles and channels in step with your staff and volunteers.
+---
+
+lobot is NEXUS's Discord bot. Link a Discord server to one of your tournament's tracks, and lobot sets the server up from NEXUS: a role for each NEXUS role and event, a channel for each event, and a `#verify` gate so only the track's staff and volunteers can see the server's channels. After that, lobot keeps the server in step with NEXUS on its own, usually within seconds of a change.
+
+- **It never changes anything in NEXUS.** NEXUS is the source of truth. To change someone's roles or events, change them in NEXUS; edits made in Discord are put back.
+- **It never kicks, bans, or DMs anyone.** People who leave the tournament lose lobot's roles and see only `#verify`, but stay in the server. Every reply from lobot is visible only to the person who ran the command.
+- **It never reads messages.**
+
+Volunteers who want to join a server should read [Join a tournament's Discord server](/docs/nexus/volunteer-guides/discord).
+
+## Before you start
+
+- **You need the Manage Discord permission** in the tournament. The Tournament Director, Volunteer Coordinator, and Test Coordinator roles have it by default, and so does the tournament's owner.
+- **One server per track, one track per server.** A single-track tournament has one, shown as **Tournament server**.
+- **The Discord server's owner must have Manage Tournament in NEXUS.** The owner (the person with the crown in Discord's member list) must have linked their Discord account to an active NEXUS account, and must hold a role with **Manage Tournament** here. A server owner can do anything in Discord, so NEXUS only links servers whose owner already has full control of the tournament.
+- **Discord requires Manage Server** on the server to add any bot, usually the owner or someone with Administrator.
+
+A new, empty server works best. If you link one that's already in use, see [Your existing roles and channels](#your-existing-roles-and-channels).
+
+## Add lobot to a server
+
+1. Open the tournament and go to **Settings → Discord**.
+2. Optional: set **Division merge** and **Categories by** for the track (see [Channels](#channels)). You can change them later.
+3. Click **Add to Discord**, pick the server, leave **Administrator** checked, and click **Authorize**.
+4. Back in NEXUS, the track shows the server's name and a **Not built yet** badge. Nothing in the server has changed yet.
+
+If NEXUS refuses the server, lobot leaves it and the Discord page says why:
+
+| Message | What to do |
+|---|---|
+| The server owner hasn't linked their Discord account to NEXUS. | Have the owner link their account (see [Link your Discord account](/docs/nexus/volunteer-guides/discord#link-your-discord-account)), then try again. |
+| The server owner (*name*) doesn't have Manage Tournament in this tournament. | Give the owner a role with Manage Tournament, or use a server owned by someone who has it. |
+| That Discord server is already linked to another track. | Unlink it from the other track first, or use a different server. |
+
+Other messages, such as an inactive owner account, a track that already has a server, or a cancelled Discord screen, say what to do.
+
+## Build the server
+
+1. On **Settings → Discord**, click **Build server**, or run `/setup` in the server.
+2. A preview lists everything the build will create or change. Click **Confirm** within 10 minutes. **Yellow warnings** say what the build will skip. **Red messages** block it until you fix them.
+3. The badge reads **Building…** while it runs, which can take a few minutes for a large server. When it reads **Built**, lobot gives every eligible member their roles.
+
+If a build stops partway, the page shows **Last build failed** with the reason. Run it again: it picks up where it left off without making duplicates.
+
+### Roles
+
+lobot creates these roles directly below its own role, named **lobot**:
+
+| Role | Who holds it | Discord permissions |
+|---|---|---|
+| **Tournament Owner** | The tournament's owner. Moves if ownership is transferred. | Administrator |
+| **One per NEXUS role**, like **Event Supervisor** | Everyone holding that role on this track, or tournament-wide | See below |
+| **One per event**, named with its division, like **Circuit Lab C** | Everyone assigned to that event on this track. Zone assignments don't give event roles. | None. They only open the event's channel. |
+| **Verified** | Every member with a role or assignment on this track or tournament-wide, and the owner | View Channels |
+
+A NEXUS role's Discord permissions depend on its NEXUS permissions:
+
+- **Manage Tournament:** Administrator.
+- **Manage Discord, without Manage Tournament:** a *staff role*. It sees every channel and gets moderator permissions, but not Administrator, Manage Server, Manage Roles, Manage Nicknames or Ban Members. Staff can't hand-edit lobot's roles, channel permissions or nicknames, so they can't fight the sync.
+- **Every other role:** no permissions of its own. Its holders see the server through Verified and their event roles.
+
+New roles get no color. Set colors, icons, and hoist yourself; lobot never changes them.
+
+### Channels
+
+- **`#verify`** is at the top. lobot takes View Channels away from `@everyone` and gives it to **Verified**, so anyone who isn't verified sees only `#verify`. It has a **Verify** button and a **Link your NEXUS account** button.
+- **Information** (`#announcements`, `#useful-links`, staff post only) and **Volunteers** (`#general`, `#random`, open to every verified member) are in every server. An existing `#general` is moved into Volunteers.
+- **Event channels:** one per event, like `#circuit-lab-c`, visible to that event's volunteers and to staff.
+- **A `#general` per category,** open to everyone with an event there and to staff.
+- **Categories by** groups channels into a category for each **Building**, **Zone**, **Event category** (like **Earth & Space Science**) or **Format** (**Build**, **Hybrid** or **Test Events**). Events without one go in **Other Events**. Discord allows 50 channels in a category, so lobot adds a second one, like **Science Building (2)**, when one is full.
+- **Division merge** puts events that are the same catalog event in the same category into one channel, like `#circuit-lab-bc`. Custom events never merge. When divisions merge, the first division's channel keeps its messages and the others move to **Archived**.
+
+lobot's categories go below the server's own, so Discord's default **Text Channels** and **Voice Channels** stay at the top, where you can delete them.
+
+Changing **Division merge** or **Categories by**, editing buildings or zones, or changing an event's format reaches the server within seconds. Discord lets a channel be renamed only twice in 10 minutes, so after quick changes a rename may land a few minutes later. Once a server is built, NEXUS asks you to confirm before changing either setting.
+
+### Nicknames
+
+Every verified member's nickname is their NEXUS name as first name and last initial, like **Pat S.**, and follows when they change it. lobot takes Change Nickname away from `@everyone`. It can't rename the server's owner or anyone with a role above lobot's.
+
+### Your existing roles and channels
+
+lobot manages only the roles and channels it creates, or adopts. A role or channel with the exact name lobot would use is adopted instead of duplicated, which is also how a server you unlink and link again gets its old roles and channels back. Anything else is yours, with two exceptions:
+
+- **The gate applies to the whole server.** Once `@everyone` loses View Channels, your existing channels are visible only to verified members, unless a channel's own overwrites give `@everyone` View Channels.
+- **Staff roles see every channel.** Where a staff role has no overwrite on one of your channels, lobot adds one allowing View Channels. To hide a channel from staff, give that role an overwrite that denies View Channels; lobot leaves an explicit deny alone.
+
+## What syncs on its own
+
+Changes in NEXUS reach Discord within seconds, and every 15 minutes lobot checks every member of every server, which catches anything missed and puts back hand edits to members' roles and nicknames.
+
+**People, names, and where channels go sync on their own. Only role permissions wait for a reset.**
+
+| In NEXUS, you… | In Discord |
+|---|---|
+| Assign someone to a role, event, shift, or zone, or remove them | Their roles update. |
+| Remove someone from the tournament, or they unlink Discord | They lose lobot's roles and see only `#verify`. |
+| Transfer the tournament's ownership | **Tournament Owner** moves to the new owner. |
+| Add, rename, or delete a role or event | lobot creates, renames, or deletes the role and channel. A channel whose events are all gone moves to **Archived**, keeping its messages. Only staff can see it there, and lobot stops managing it. |
+| Change division merge, categories, buildings, zones, or an event's format | lobot moves, renames, merges, and archives channels to match. |
+| Change a role's permissions | Nothing until a reset. |
+
+lobot also recreates anything of its own that's deleted in Discord, and puts its channels back if someone renames, moves, or reorders them.
+
+Colors, icons, topics, slowmode and overwrites you add for your own roles are never changed. Role permissions and channel overwrites you change by hand stay until you reset.
+
+## Commands
+
+Type `/` in a channel of a linked server to see lobot's commands.
+
+| Command | Who can use it | What it does |
+|---|---|---|
+| `/link` | Anyone | Replies with a button that links your Discord account to NEXUS. Works in `#verify`, the only channel people see before linking. |
+| `/whoami` | Anyone | Shows your linked NEXUS account, your roles, and your events with shift times in your own time zone. |
+| `/sync` | Manage Discord | Syncs the whole server now. The reply shows the last sync's error or warning, if any. |
+| `/setup` | Manage Discord | Previews the build, then runs it when you click **Confirm**. It builds a server only once. |
+| `/reset` | Manage Discord | Previews putting the server back to NEXUS's defaults, then does it when you click **Confirm**. Add `role:` or `channel:` to reset just one of lobot's roles, channels or categories. |
+| `/delete-archived` | Manage Discord | Previews deleting the **Archived** categories and every channel in them, then does it when you click **Confirm**. |
+
+The staff commands check your NEXUS account, so your Discord account must be linked to one with Manage Discord. By default, Discord shows them only to members with Manage Channels. To change that, go to **Server Settings → Integrations → lobot**.
+
+Only the person who ran a command can click its **Confirm**, within 10 minutes. The preview shows up to 10 items per heading. For the full list, open **Settings → Discord** in NEXUS and click **Build server** or **Reset to defaults**.
+
+## Reset to defaults
+
+People edit servers by hand. A reset puts lobot's roles and channels back the way NEXUS sets them up, after a preview. Click **Reset to defaults** on **Settings → Discord**, or run `/reset`. It restores:
+
+- The permissions and order of lobot's roles, matching each role's current NEXUS permissions.
+- The `@everyone` and lobot-role overwrites on lobot's channels. Overwrites you added for your own roles or individual members stay.
+- The `#verify` gate, and Change Nickname removed from `@everyone`.
+
+A reset never changes topics, slowmode, colors, icons, or hoist, and never touches your own roles and channels.
+
+## Delete archived channels
+
+Trying out layouts can leave **Archived** full of channels nobody needs. Run `/delete-archived` to preview and then delete every channel in **Archived**, **Archived (2)** and on, including any you moved there yourself, along with the categories. This can't be undone. lobot makes a new **Archived** the next time it archives a channel.
+
+## Unlink or remove lobot
+
+- **Unlink** on **Settings → Discord** makes lobot leave the server and stops syncing. Its roles and channels stay.
+- **If someone removes lobot from the server,** the track shows a **lobot removed** badge and syncing stops. Click **Add lobot back** and go through Discord's screen again. If the server was deleted, unlink the track and add lobot to a new server.
+- **If the tournament is archived or a track is being deleted,** syncing and builds stop until it's unarchived or the deletion is cancelled. You can still unlink. When a track is permanently deleted, lobot leaves the server.
+
+## Troubleshooting
+
+**A yellow banner says to move lobot's role above *role*.**
+Discord only lets a bot manage roles below its own. Usually someone dragged one of lobot's roles above it, or lobot was removed and added back. In **Server Settings → Roles**, drag **lobot** above its roles, then run `/sync` to clear the warning.
+
+**"lobot doesn't have the Administrator permission."**
+In **Server Settings → Roles**, open the role named **lobot**, turn on **Administrator**, and try again.
+
+**"This would make *n* roles, over Discord's limit of 250" (or 500 channels and categories).**
+Delete roles or channels you no longer use, then try again.
+
+**A red banner says "Last sync failed".**
+lobot retries on its own, waiting longer each time, up to an hour. Once the cause is fixed, run `/sync` to retry now.
+
+**"Run /setup first."**
+`/sync` and `/reset` work only on a built server.
+
+**"A build is already running for this server."**
+Only one build or reset runs at a time. **Settings → Discord** shows **Building…** until it's done.
+
+**Someone's roles didn't change after an edit in NEXUS.**
+Check that they've linked the Discord account they're using (they can run `/whoami`) and that their role or assignment is on this server's track. Run `/sync` to check everyone now.
+
+**The Discord page says "Discord isn't available".**
+Discord isn't turned on for this NEXUS deployment.
