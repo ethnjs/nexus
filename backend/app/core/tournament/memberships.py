@@ -71,8 +71,10 @@ def resolve_person_refs(
         )
         .all()
     )
-    resolved: dict[int | None, PersonRefResponse] = {
-        m.user_id: PersonRefResponse(
+    resolved: dict[int | None, PersonRefResponse] = {}
+    for m in memberships:
+        assert m.user is not None
+        resolved[m.user_id] = PersonRefResponse(
             user_id=m.user_id,
             membership_id=m.id,
             first_name=m.user.first_name,
@@ -80,8 +82,6 @@ def resolve_person_refs(
             # m.roles is the distinct TournamentRole list now, not join rows.
             roles=[PersonRoleRead(id=r.id, label=r.label) for r in m.roles],
         )
-        for m in memberships
-    }
     missing_ids = user_ids - resolved.keys()
     if missing_ids:
         users = db.query(User).filter(User.id.in_(missing_ids)).all()

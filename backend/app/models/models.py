@@ -733,11 +733,15 @@ class TournamentMembership(Base):
     __tablename__ = "tournament_memberships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    # Null for a guest, and for a pending member whose account existed before the import, until
+    # they accept. Either way `person` holds who they are.
+    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     tournament_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
     )
     source: Mapped[str] = mapped_column(String(32))  # "join_code" | "public" | "manual" | "import"
+    # Added by staff on purpose and never asked to make an account, unlike a pending member.
+    is_guest: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Join code redeemed, if source=="join_code". SET NULL on code delete so
     # history survives.
@@ -780,7 +784,10 @@ class TournamentMembership(Base):
     )
 
     # Relationships
-    user: Mapped["User"] = relationship("User", back_populates="memberships")
+    user: Mapped["User | None"] = relationship("User", back_populates="memberships")
+    person: Mapped["MembershipPerson | None"] = relationship(
+        "MembershipPerson", back_populates="membership", cascade="all, delete-orphan"
+    )
     tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="memberships")
     track_assignments: Mapped[list["TournamentTrackAssignment"]] = relationship(
         "TournamentTrackAssignment",
@@ -791,7 +798,7 @@ class TournamentMembership(Base):
     @property
     def is_invited(self) -> bool:
         """The member's account waits for its owner to sign up and claim it."""
-        return self.user.status == "invited"
+        return self.user is not None and self.user.status == "invited"
 
     @property
     def is_pending(self) -> bool:
@@ -919,14 +926,14 @@ class TournamentMembership(Base):
 
     @hybrid_property
     def is_over_18(self) -> bool | None:
-        if self.user.date_of_birth is None:
+        if self.user is None or self.user.date_of_birth is None:
             return None
 
         return meets_age_requirement(self.user.date_of_birth, self._age_reference_day, 18)
 
     @hybrid_property
     def is_over_21(self) -> bool | None:
-        if self.user.date_of_birth is None:
+        if self.user is None or self.user.date_of_birth is None:
             return None
 
         return meets_age_requirement(self.user.date_of_birth, self._age_reference_day, 21)
@@ -935,7 +942,72 @@ class TournamentMembership(Base):
     # doubly so: first_day is a Python-side aggregate over tracks, not a
     # column SQL could compare against.
 
-    __table_args__ = (UniqueConstraint("user_id", "tournament_id", name="uq_user_tournament"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "tournament_id", name="uq_user_tournament"),
+        CheckConstraint(
+            "NOT is_guest OR (user_id IS NULL AND accepted_at IS NULL)",
+            name="ck_membership_guest_unlinked",
+        ),
+        CheckConstraint(
+            "accepted_at IS NULL OR user_id IS NOT NULL", name="ck_membership_accepted_linked"
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# MembershipPerson — who a guest or pending member is, as staff or an import entered them.
+# Mirrors User's contact and profile columns. Deleted once the member accepts, when their
+# account takes over.
+# ---------------------------------------------------------------------------
+class MembershipPerson(Base):
+    __tablename__ = "membership_people"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    membership_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournament_memberships.id", ondelete="CASCADE"), unique=True
+    )
+    # Repeats the membership's, so an email can be unique per tournament.
+    tournament_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(255))
+    phone: Mapped[str | None] = mapped_column(String(32))
+    pronouns: Mapped[str | None] = mapped_column(String(100))
+    student_status: Mapped[str | None] = mapped_column(String(255))
+    university_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("universities.id", ondelete="SET NULL")
+    )
+    employer: Mapped[str | None] = mapped_column(String(255))
+    year_level: Mapped[int | None] = mapped_column(Integer)
+    major: Mapped[str | None] = mapped_column(String(255))
+    graduation_year: Mapped[int | None] = mapped_column(Integer)
+    shirt_size: Mapped[str | None] = mapped_column(String(16))
+    dietary_restriction: Mapped[str | None] = mapped_column(String(255))
+    # Free text, unlike an account's per-event experience rows.
+    competition_experience: Mapped[str | None] = mapped_column(Text)
+    volunteer_experience: Mapped[str | None] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    membership: Mapped["TournamentMembership"] = relationship(
+        "TournamentMembership", back_populates="person"
+    )
+    university: Mapped["University | None"] = relationship("University")
+
+    __table_args__ = (
+        Index(
+            "uq_membership_person_email",
+            "tournament_id",
+            func.lower(email),
+            unique=True,
+            postgresql_where=email.is_not(None),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
