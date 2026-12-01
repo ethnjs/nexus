@@ -11,9 +11,11 @@ from functools import cached_property
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from google.auth.exceptions import GoogleAuthError
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from httplib2 import HttpLib2Error
 
 from app.core.config import get_settings
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable, build_table
@@ -30,6 +32,10 @@ _RESPONDER_FORM = re.compile(r"/forms/d/e/")
 
 # Sheets counts days from 1899-12-30.
 _SERIAL_EPOCH = datetime(1899, 12, 30)
+
+# Failures to reach Google at all, as opposed to an HttpError answer: token refresh, network
+# and timeouts.
+_UNREACHABLE = (GoogleAuthError, HttpLib2Error, OSError)
 
 
 def parse_spreadsheet_url(url: str) -> tuple[str, int | None]:
@@ -232,9 +238,12 @@ class GoogleImportClient:
 
     @cached_property
     def _credentials(self):
-        return service_account.Credentials.from_service_account_info(
-            _service_account_info(), scopes=SCOPES
-        )
+        try:
+            return service_account.Credentials.from_service_account_info(
+                _service_account_info(), scopes=SCOPES
+            )
+        except ValueError as e:
+            raise ImportSourceError("Google Sheets imports aren't set up on this server.") from e
 
     @cached_property
     def _sheets(self):
@@ -250,6 +259,9 @@ class GoogleImportClient:
                 f"NEXUS can't open that {what}. Check the link, and share the {what} with "
                 f"{service_account_email()} as a viewer."
             )
+        return self._unreachable(what)
+
+    def _unreachable(self, what: str) -> ImportSourceError:
         return ImportSourceError(f"Google couldn't return the {what}. Try again in a moment.")
 
     def sheet_tabs(self, spreadsheet_id: str) -> list[SheetTab]:
@@ -261,6 +273,8 @@ class GoogleImportClient:
             )
         except HttpError as e:
             raise self._not_readable(e, "sheet") from e
+        except _UNREACHABLE as e:
+            raise self._unreachable("sheet") from e
         return [
             SheetTab(gid=s["properties"]["sheetId"], title=s["properties"]["title"])
             for s in response.get("sheets", [])
@@ -284,6 +298,8 @@ class GoogleImportClient:
             )
         except HttpError as e:
             raise self._not_readable(e, "sheet") from e
+        except _UNREACHABLE as e:
+            raise self._unreachable("sheet") from e
         return table_from_grid(response)
 
     def form(self, form_id: str) -> GoogleForm:
@@ -291,4 +307,6 @@ class GoogleImportClient:
             response = self._forms.forms().get(formId=form_id).execute()
         except HttpError as e:
             raise self._not_readable(e, "form") from e
+        except _UNREACHABLE as e:
+            raise self._unreachable("form") from e
         return form_from_api(response)

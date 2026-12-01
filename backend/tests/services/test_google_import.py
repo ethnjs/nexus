@@ -2,9 +2,13 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from google.auth.exceptions import RefreshError
+from httplib2 import ServerNotFoundError
 
 from app.core.form.import_sources import ImportSourceError
+from app.services import google_import
 from app.services.google_import import (
+    GoogleImportClient,
     GoogleQuestion,
     form_from_api,
     parse_form_url,
@@ -127,3 +131,34 @@ def test_form_from_api_maps_each_question_kind():
             rows=["Anatomy", "Forensics"],
         ),
     ]
+
+
+class _Unreachable:
+    """Stands in for a Sheets or Forms service whose requests never reach Google."""
+
+    def __init__(self, error: Exception):
+        self.error = error
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: self
+
+    def execute(self):
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    "error", [RefreshError("token"), ServerNotFoundError("dns"), TimeoutError("slow")]
+)
+def test_unreachable_google_is_a_readable_error(error):
+    client = GoogleImportClient()
+    client._sheets = client._forms = _Unreachable(error)
+    with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
+        client.sheet_tabs("abc")
+    with pytest.raises(ImportSourceError, match="Google couldn't return the form"):
+        client.form("abc")
+
+
+def test_malformed_service_account_key_is_not_set_up(monkeypatch):
+    monkeypatch.setattr(google_import, "_service_account_info", lambda: {"type": "service_account"})
+    with pytest.raises(ImportSourceError, match="aren't set up"):
+        GoogleImportClient().sheet_tabs("abc")
