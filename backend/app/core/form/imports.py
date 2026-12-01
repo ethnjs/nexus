@@ -269,7 +269,7 @@ def run_import(
 
         existing = (
             db.query(FormResponse)
-            .filter(FormResponse.form_id == form.id, FormResponse.user_id == user.id)
+            .filter(FormResponse.form_id == form.id, FormResponse.membership_id == membership.id)
             .first()
         )
         if existing is not None:
@@ -280,7 +280,10 @@ def run_import(
 
         submitted_at = person.submitted_at or utcnow()
         response = FormResponse(
-            form_id=form.id, user_id=user.id, submitted_at=submitted_at, updated_at=submitted_at
+            form_id=form.id,
+            membership_id=membership.id,
+            submitted_at=submitted_at,
+            updated_at=submitted_at,
         )
         db.add(response)
         db.flush()
