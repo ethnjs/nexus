@@ -2440,6 +2440,13 @@ export interface ImportSource {
   google_form_id?: string | null;
   /** The source's column headers as last read; every dry run or import refreshes them. */
   headers: string[];
+  /** Rows become guests, who never make an account, instead of pending members. */
+  as_guests: boolean;
+}
+
+export interface ImportSettingsUpdate {
+  sheet_tab?: string;
+  as_guests?: boolean;
 }
 
 export interface ImportSettings {
@@ -2471,15 +2478,19 @@ export interface ImportReport {
   problems: ImportProblem[];
   people: ImportPerson[];
   /** A dry run's members-panel reads by email, for a sample of people or the one asked for. */
-  member_previews: Record<string, MembershipFull>;
+  /** By row number. */
+  member_previews: Record<number, MembershipFull>;
 }
 
 export interface ImportPerson {
   row: number;
-  email: string;
+  /** Null for a guest row without one. */
+  email: string | null;
+  /** As the row gives it. */
   name: string;
   new_account: boolean;
   new_member: boolean;
+  guest: boolean;
   replaces_response: boolean;
 }
 
@@ -2521,18 +2532,18 @@ export const importsApi = {
     return api.post<Form>(`/tournaments/${tournamentId}/forms/imports/`, data);
   },
   getSettings: (formId: string) => api.get<ImportSettings>(`/forms/${formId}/import/`),
-  updateSettings: (formId: string, body: { sheet_tab: string }) =>
+  updateSettings: (formId: string, body: ImportSettingsUpdate) =>
     api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
   run: (
     formId: string,
-    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewEmail?: string },
+    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewRow?: number },
   ) => {
     const data = new FormData();
     data.append("dry_run", String(body.dryRun));
     data.append("send_emails", String(!!body.sendEmails));
     if (body.file) data.append("file", body.file);
-    if (body.previewEmail) data.append("preview_email", body.previewEmail);
+    if (body.previewRow !== undefined) data.append("preview_row", String(body.previewRow));
     return api.post<ImportReport>(`/forms/${formId}/import/`, data);
   },
 };

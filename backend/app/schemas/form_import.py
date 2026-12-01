@@ -114,6 +114,8 @@ class ImportSource(BaseModel):
     # The source's column headers as last read, for the builder's column pickers. Rows are
     # never stored; every read of the source refreshes these.
     headers: list[str] = Field(default_factory=list)
+    # Rows become guests, who never make an account, instead of pending members.
+    as_guests: bool = False
 
     @model_validator(mode="after")
     def _kind_fields(self) -> Self:
@@ -136,7 +138,8 @@ class ImportSettingsRead(BaseModel):
 class ImportSettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     # A Google Sheet's tab, or an XLSX upload's sheet.
-    sheet_tab: str = Field(min_length=1)
+    sheet_tab: str | None = Field(default=None, min_length=1)
+    as_guests: bool | None = None
 
 
 class ImportProblem(BaseModel):
@@ -152,10 +155,13 @@ class ImportPerson(BaseModel):
     """One person the import writes a response for."""
 
     row: int
-    email: str
+    # Null for a guest row without one.
+    email: str | None
+    # As the row gives it.
     name: str
     new_account: bool
     new_member: bool
+    guest: bool = False
     replaces_response: bool
 
 
@@ -173,6 +179,6 @@ class ImportReport(BaseModel):
     sign_in_emails: int = 0
     problems: list[ImportProblem]
     people: list[ImportPerson] = Field(default_factory=list)
-    # A dry run's member-panel reads, by email, as GET /members/{id}/ would return them for the
+    # A dry run's member-panel reads, by row, as GET /members/{id}/ would return them for the
     # members panel after the import. Only a sample of people has one.
-    member_previews: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    member_previews: dict[int, dict[str, Any]] = Field(default_factory=dict)

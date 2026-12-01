@@ -1,13 +1,13 @@
-"""Runs an import: each source row becomes a response to the import form from the person its
-email names. A dry run does every write and rolls them back, so it reports exactly what the
-real run would do."""
+"""Runs an import: each source row becomes a response to the import form, from a pending member
+or, when the import adds guests (`ImportSource.as_guests`), a guest. A dry run does every write
+and rolls them back, so it reports exactly what the real run would do."""
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import null
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.form import snapshot_answer_value
 from app.core.form.import_mapping import RowPerson, normalize, parse_answer, parse_person
@@ -18,6 +18,7 @@ from app.models.models import (
     FormAnswer,
     FormField,
     FormResponse,
+    MembershipPerson,
     TournamentMembership,
     University,
     User,
@@ -29,10 +30,24 @@ from app.schemas.form_import import (
     ImportPerson,
     ImportProblem,
     ImportReport,
+    ImportSource,
 )
 
-# An email whose account is in these states attaches; anything else is skipped.
+# An email whose account is in these states can become a pending member; anything else is skipped.
 ATTACHABLE_STATUSES = ("active", "invited")
+
+# The MembershipPerson columns a row's profile can fill (see `_profile` in import_mapping.py).
+PROFILE_COLUMNS = (
+    "pronouns",
+    "major",
+    "dietary_restriction",
+    "shirt_size",
+    "graduation_year",
+    "student_status",
+    "year_level",
+    "university_id",
+    "employer",
+)
 
 
 @dataclass
@@ -44,19 +59,21 @@ class _Row:
 
 @dataclass
 class ImportResult:
-    """The report, plus what the real run created, for the audit entry and invite emails."""
+    """The report, plus what the real run created, for the audit entries and emails."""
 
     report: ImportReport
     invited_user_ids: list[int] = field(default_factory=list)
-    # Who the import added to the tournament: an unclaimed account is asked to sign up, an
-    # active one to sign in. People already in the tournament hear nothing.
+    # Who the import added as pending members: one whose account is unclaimed is asked to sign
+    # up, one with an active account to sign in. Guests and people already in the tournament
+    # hear nothing.
     sign_up_emails: list[str] = field(default_factory=list)
     sign_in_emails: list[str] = field(default_factory=list)
     membership_ids: list[int] = field(default_factory=list)
     response_ids: list[str] = field(default_factory=list)
     overwritten_response_ids: list[str] = field(default_factory=list)
-    membership_id_by_email: dict[str, int] = field(default_factory=dict)
-    user_id_by_email: dict[str, int] = field(default_factory=dict)
+    membership_id_by_row: dict[int, int] = field(default_factory=dict)
+    # The accounts the import created, by row.
+    user_id_by_row: dict[int, int] = field(default_factory=dict)
 
 
 def identity_of(fields: list[FormField]) -> ImportIdentity:
@@ -104,6 +121,7 @@ def _parse_rows(
     fields: list[FormField],
     timezone: str,
     universities: dict[str, int],
+    as_guests: bool,
 ) -> tuple[list[_Row], list[ImportProblem]]:
     mappings = {f.id: ImportMapping.model_validate(f.import_mapping) for f in fields}
     rows: list[_Row] = []
@@ -112,13 +130,15 @@ def _parse_rows(
         number = index + 2
         by_header: dict[str, Cell] = dict(zip(table.headers, cells, strict=True))
         person = parse_person(identity, by_header, timezone, universities)
-        if person.email is None:
+        named = bool(person.first_name or person.last_name)
+        if person.email is None and not (as_guests and named):
             # The email problem comes first; nothing else matters for a row that won't import.
-            problems.append(ImportProblem(row=number, message=person.problems[0], skipped=True))
+            message = person.problems[0] + (" and no name" if as_guests else "")
+            problems.append(ImportProblem(row=number, message=message, skipped=True))
             continue
-        problems += [
-            ImportProblem(row=number, email=person.email, message=m) for m in person.problems
-        ]
+        # A guest needs no email, so a blank one isn't worth reporting; an unreadable one is.
+        row_problems = [m for m in person.problems if not (as_guests and m == "no email")]
+        problems += [ImportProblem(row=number, email=person.email, message=m) for m in row_problems]
         answers = {}
         for f in fields:
             parsed = parse_answer(
@@ -133,32 +153,64 @@ def _parse_rows(
     return rows, problems
 
 
-def _latest_per_email(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem]]:
-    """The newest row for each email by timestamp, a missing one counting as oldest; among
+def _name_key(first_name: str | None, last_name: str | None) -> tuple[str, str]:
+    return normalize(first_name or ""), normalize(last_name or "")
+
+
+def _same_person_key(person: RowPerson) -> tuple[str, ...]:
+    """Rows with the same email are one person; without one (a guest), the same name."""
+    if person.email is not None:
+        return ("email", person.email)
+    return ("name", *_name_key(person.first_name, person.last_name))
+
+
+def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem]]:
+    """The newest row for each person by timestamp, a missing one counting as oldest; among
     equals, the later row."""
 
     def newness(row: _Row):
         stamp = row.person.submitted_at
         return (stamp is not None, stamp or datetime.min.replace(tzinfo=UTC), row.number)
 
-    kept: dict[str, _Row] = {}
+    kept: dict[tuple[str, ...], _Row] = {}
     for row in rows:
-        assert row.person.email is not None
-        current = kept.get(row.person.email)
+        key = _same_person_key(row.person)
+        current = kept.get(key)
         if current is None or newness(row) > newness(current):
-            kept[row.person.email] = row
+            kept[key] = row
     winners = {id(r) for r in kept.values()}
-    problems = [
-        ImportProblem(
-            row=row.number,
-            email=row.person.email,
-            message=f"row {kept[row.person.email].number} has the same email and is newer",
-            skipped=True,
+    problems = []
+    for row in rows:
+        if id(row) in winners:
+            continue
+        key = _same_person_key(row.person)
+        problems.append(
+            ImportProblem(
+                row=row.number,
+                email=row.person.email,
+                message=f"row {kept[key].number} has the same {key[0]} and is newer",
+                skipped=True,
+            )
         )
-        for row in rows
-        if id(row) not in winners and row.person.email is not None
-    ]
     return list(kept.values()), problems
+
+
+def _write_person(db: Session, membership: TournamentMembership, person: RowPerson) -> None:
+    """Replaces what's entered for a pending member or guest with this row's details."""
+    record = membership.person
+    if record is None:
+        record = MembershipPerson(membership=membership, tournament_id=membership.tournament_id)
+        db.add(record)
+    values = {
+        "first_name": person.first_name,
+        "last_name": person.last_name,
+        "email": person.email,
+        "phone": person.phone,
+        **dict.fromkeys(PROFILE_COLUMNS),
+        **person.profile,
+    }
+    for column, value in values.items():
+        setattr(record, column, value)
 
 
 def run_import(
@@ -167,6 +219,7 @@ def run_import(
     """Writes every row's person, membership, response and write-through. Doesn't commit or
     roll back; the caller does one or the other by `dry_run`."""
     assert form.import_source is not None and form.tournament_id is not None
+    as_guests = ImportSource.model_validate(form.import_source).as_guests
     fields = (
         db.query(FormField)
         .filter(FormField.form_id == form.id, FormField.is_archived == False)  # noqa: E712
@@ -182,21 +235,30 @@ def run_import(
         if f.import_mapping is not None
         and all(c["header"] in table.headers for c in f.import_mapping["columns"])
     ]
-    parsed, row_problems = _parse_rows(table, identity, present, timezone, _universities(db))
-    rows, duplicate_problems = _latest_per_email(parsed)
+    parsed, row_problems = _parse_rows(
+        table, identity, present, timezone, _universities(db), as_guests
+    )
+    rows, duplicate_problems = _latest_per_person(parsed)
     problems += row_problems + duplicate_problems
 
-    users = {
-        u.email: u
-        for u in db.query(User).filter(User.email.in_([r.person.email for r in rows])).all()
+    emails = [r.person.email for r in rows if r.person.email is not None]
+    users = {u.email: u for u in db.query(User).filter(User.email.in_(emails)).all()}
+    members = (
+        db.query(TournamentMembership)
+        .options(selectinload(TournamentMembership.person))
+        .filter(TournamentMembership.tournament_id == form.tournament_id)
+        .all()
+    )
+    by_user = {m.user_id: m for m in members if m.user_id is not None}
+    by_entered_email = {
+        m.person.email.lower(): m for m in members if m.person and m.person.email is not None
     }
-    memberships = {
-        m.user_id: m
-        for m in db.query(TournamentMembership).filter(
-            TournamentMembership.tournament_id == form.tournament_id,
-            TournamentMembership.user_id.in_([u.id for u in users.values()]),
-        )
-    }
+    unemailed_guests: dict[tuple[str, str], list[TournamentMembership]] = {}
+    for m in members:
+        if m.is_guest and m.person is not None and m.person.email is None:
+            key = _name_key(m.person.first_name, m.person.last_name)
+            unemailed_guests.setdefault(key, []).append(m)
+
     result = ImportResult(
         report=ImportReport(
             dry_run=dry_run,
@@ -213,59 +275,84 @@ def run_import(
 
     for row in sorted(rows, key=lambda r: r.number):
         person = row.person
-        assert person.email is not None
-        user = users.get(person.email)
-        if user is not None and user.status not in ATTACHABLE_STATUSES:
-            problems.append(
-                ImportProblem(
-                    row=row.number,
-                    email=person.email,
-                    message=f"the account for this email is {user.status}",
-                    skipped=True,
-                )
-            )
-            continue
-        new_account = user is None
-        if user is None:
-            problems += [
-                ImportProblem(row=row.number, email=person.email, message=m)
-                for m in person.profile_problems
-            ]
-            user = User(
-                email=person.email,
-                first_name=person.first_name,
-                last_name=person.last_name,
-                phone=person.phone,
-                status="invited",
-                **person.profile,
-            )
-            db.add(user)
-            db.flush()
-            report.invited_users += 1
-            result.invited_user_ids.append(user.id)
+        user = users.get(person.email) if person.email is not None else None
+        if person.email is not None:
+            membership = (
+                by_user.get(user.id) if user is not None else None
+            ) or by_entered_email.get(person.email)
         else:
-            report.existing_users += 1
+            matches = unemailed_guests.get(_name_key(person.first_name, person.last_name), [])
+            if len(matches) > 1:
+                problems.append(
+                    ImportProblem(
+                        row=row.number,
+                        message=f"{len(matches)} guests without an email have this name",
+                        skipped=True,
+                    )
+                )
+                continue
+            membership = matches[0] if matches else None
 
-        membership = memberships.get(user.id)
         new_member = membership is None
-        if membership is None:
-            # An account that existed before this import holds a profile the TD didn't supply, so
-            # its owner has to accept before staff see it. A new account's came from this sheet.
-            # null(), not None, which the column's default would replace.
+        new_account = False
+        if membership is None and not as_guests:
+            assert person.email is not None
+            if user is not None and user.status not in ATTACHABLE_STATUSES:
+                problems.append(
+                    ImportProblem(
+                        row=row.number,
+                        email=person.email,
+                        message=f"the account for this email is {user.status}",
+                        skipped=True,
+                    )
+                )
+                continue
+            if user is None:
+                user = User(
+                    email=person.email,
+                    first_name=person.first_name,
+                    last_name=person.last_name,
+                    phone=person.phone,
+                    status="invited",
+                    **person.profile,
+                )
+                db.add(user)
+                db.flush()
+                new_account = True
+                report.invited_users += 1
+                result.invited_user_ids.append(user.id)
+                result.user_id_by_row[row.number] = user.id
+            # The account this import just made is linked now; one that existed links when its
+            # owner accepts. null(), not None, which accepted_at's default would replace.
             membership = TournamentMembership(
-                user_id=user.id,
+                user_id=user.id if new_account else None,
                 tournament_id=form.tournament_id,
                 source="import",
-                accepted_at=utcnow() if new_account else null(),
+                accepted_at=null(),
             )
+            (result.sign_up_emails if user.status == "invited" else result.sign_in_emails).append(
+                person.email
+            )
+        elif membership is None:
+            membership = TournamentMembership(
+                tournament_id=form.tournament_id, source="import", is_guest=True, accepted_at=null()
+            )
+        if user is not None and not new_account and not membership.is_guest:
+            report.existing_users += 1
+        if new_member:
             db.add(membership)
             db.flush()
             report.new_memberships += 1
             result.membership_ids.append(membership.id)
-            if user.status == "invited":
-                result.sign_up_emails.append(user.email)
-            else:
-                result.sign_in_emails.append(user.email)
+
+        # Only what was entered for a pending member or guest follows the sheet; an accepted
+        # member's own account is never touched.
+        if membership.accepted_at is None:
+            problems += [
+                ImportProblem(row=row.number, email=person.email, message=m)
+                for m in person.profile_problems
+            ]
+            _write_person(db, membership, person)
 
         existing = (
             db.query(FormResponse)
@@ -302,15 +389,15 @@ def run_import(
             )
         write_through_reserved_fields(db, membership, present, row.answers, response)
         result.response_ids.append(response.id)
-        result.membership_id_by_email[user.email] = membership.id
-        result.user_id_by_email[user.email] = user.id
+        result.membership_id_by_row[row.number] = membership.id
         report.people.append(
             ImportPerson(
                 row=row.number,
-                email=user.email,
-                name=f"{user.first_name or ''} {user.last_name or ''}".strip(),
+                email=person.email,
+                name=f"{person.first_name or ''} {person.last_name or ''}".strip(),
                 new_account=new_account,
                 new_member=new_member,
+                guest=membership.is_guest,
                 replaces_response=existing is not None,
             )
         )

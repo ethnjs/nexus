@@ -319,6 +319,7 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
 /** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
 function personOf(e: Record<string, unknown>): string {
+  if (!e.email) return (e.name as string) || "someone";
   return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
 }
 
@@ -566,7 +567,7 @@ const DESCRIBERS: Record<
   }),
 
   member_added: (e) => ({
-    summary: `Added ${personOf(e)} to the tournament by importing ${e.form_name as string}`,
+    summary: `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
   }),
 
   membership_accepted: () => ({

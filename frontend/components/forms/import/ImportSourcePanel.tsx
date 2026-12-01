@@ -5,7 +5,14 @@ import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow"
 import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { IconExpand } from "@/components/ui/Icons";
-import { ApiError, type Form, type ImportSettings, importsApi } from "@/lib/api";
+import { Switch } from "@/components/ui/Switch";
+import {
+  ApiError,
+  type Form,
+  type ImportSettings,
+  type ImportSettingsUpdate,
+  importsApi,
+} from "@/lib/api";
 import { useToast } from "@/lib/useToast";
 
 export function sheetUrl(spreadsheetId: string): string {
@@ -32,7 +39,8 @@ const valueStyle = {
   lineHeight: "20px",
 } as const;
 
-/** Where an import form's rows come from. A tab change saves as it's picked. */
+/** Where an import form's rows come from, and whether they become guests. Each change saves as
+ *  it's made. */
 export function ImportSourcePanel({
   form,
   settings,
@@ -59,7 +67,7 @@ export function ImportSourcePanel({
       .catch(() => setTabs(null));
   }, [spreadsheetId, form.tournament_id]);
 
-  async function save(body: { sheet_tab: string }) {
+  async function save(body: ImportSettingsUpdate) {
     setSaving(true);
     try {
       onSettingsChange(await importsApi.updateSettings(form.id, body));
@@ -111,6 +119,16 @@ export function ImportSourcePanel({
           </OpenButton>
         </SettingsRow>
       )}
+      <SettingsRow
+        label="Add as guests"
+        helper="Everyone in the source joins as a guest, who never makes an account and isn't emailed. Rows need an email or a name. Off, they're asked to accept and sign in."
+      >
+        <Switch
+          checked={source.as_guests}
+          onChange={(asGuests) => save({ as_guests: asGuests })}
+          locked={locked}
+        />
+      </SettingsRow>
       <SettingsRow label="Columns" last>
         <span style={valueStyle}>
           {source.headers.length > 0
