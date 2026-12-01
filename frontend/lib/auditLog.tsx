@@ -23,6 +23,9 @@ export const ALL_AUDIT_ACTIONS = [
   "discord_server_unlinked",
   "discord_settings_updated",
   "form_imported",
+  "account_created",
+  "member_added",
+  "import_email_sent",
   "data_exported",
 ] as const;
 
@@ -45,6 +48,9 @@ export const ACTION_LABELS: Record<string, string> = {
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
   form_imported: "Form imported",
+  account_created: "Account created",
+  member_added: "Member added",
+  import_email_sent: "Import email sent",
   data_exported: "Data exported",
 };
 
@@ -307,6 +313,11 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 
 // One renderer per action, working off the extra_data shapes confirmed
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
+/** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
+function personOf(e: Record<string, unknown>): string {
+  return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
+}
+
 // extra_data is untyped JSON from the backend — cast per-field rather than
 // validating strictly, same pragmatic trust already given elsewhere in
 // this codebase to backend-shaped response data.
@@ -545,6 +556,18 @@ const DESCRIBERS: Record<
       summary: `Imported ${e.imported as number} of ${e.rows as number} rows into ${e.form_name as string}${details.length ? ` (${details.join(", ")})` : ""}`,
     };
   },
+
+  account_created: (e) => ({
+    summary: `Created an account for ${personOf(e)} by importing ${e.form_name as string}`,
+  }),
+
+  member_added: (e) => ({
+    summary: `Added ${personOf(e)} to the tournament by importing ${e.form_name as string}`,
+  }),
+
+  import_email_sent: (e) => ({
+    summary: `Emailed ${personOf(e)} to ${e.kind === "sign_up" ? "sign up" : "sign in"} after importing ${e.form_name as string}${e.status === "failed" ? " (failed)" : ""}`,
+  }),
 
   data_exported: (e) => {
     const fields = (e.fields as MembershipField[]).map((f) => EXPORT_FIELD_LABELS[f] ?? f);

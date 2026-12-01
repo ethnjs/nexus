@@ -19,13 +19,13 @@ from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.core import auth
 from app.core.auth import hash_password
 from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
-from app.db.session import Base, get_db
+from app.db.session import Base, get_db, get_session_factory
 from app.models import models
 from app.models.models import (
     Event,
@@ -419,6 +419,10 @@ def client(db):
             db.expire_all()
 
     app.dependency_overrides[get_db] = override_get_db
+    # Background work's sessions join the test's transaction too, so it rolls back with the rest.
+    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
+        bind=db.bind, join_transaction_mode="create_savepoint"
+    )
 
     with TestClient(app, raise_server_exceptions=True) as c:
         yield c

@@ -1,4 +1,7 @@
-from typing import Annotated
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import Annotated, Literal
 
 from fastapi import (
     APIRouter,
@@ -11,7 +14,8 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
 from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
@@ -32,7 +36,13 @@ from app.core.form.permissions import (
 )
 from app.core.form.validation import FormFieldValidationError, validate_field_config
 from app.core.tournament import get_tournament, require_not_archived, tournament_display_name
-from app.core.tournament.audit import FORM_IMPORTED, log_action
+from app.core.tournament.audit import (
+    ACCOUNT_CREATED,
+    FORM_IMPORTED,
+    IMPORT_EMAIL_SENT,
+    MEMBER_ADDED,
+    log_action,
+)
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.permissions import (
     MANAGE_FORMS,
@@ -40,7 +50,7 @@ from app.core.tournament.permissions import (
     has_permission,
     require_all_permissions,
 )
-from app.db.session import get_db
+from app.db.session import get_db, get_session_factory
 from app.models.models import Form as FormModel
 from app.models.models import FormField, TournamentForm, User
 from app.schemas.form import FormRead
@@ -53,7 +63,6 @@ from app.schemas.form_import import (
 from app.services.email_service import (
     send_import_claim_email,
     send_import_sign_in_email,
-    send_in_background,
 )
 from app.services.google_import import (
     GoogleImportClient,
@@ -61,6 +70,8 @@ from app.services.google_import import (
     parse_spreadsheet_url,
     service_account_email,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["imports"])
 
@@ -380,6 +391,59 @@ def _preview_members(
             )
 
 
+@dataclass
+class _ImportEmail:
+    email: str
+    name: str
+    # sign_up for an unclaimed account, sign_in for an active one.
+    kind: Literal["sign_up", "sign_in"]
+    membership_id: int
+
+
+async def _send_import_emails(
+    session_factory: sessionmaker[Session],
+    tournament_id: int,
+    actor_id: int,
+    tournament_name: str,
+    form_id: str,
+    form_name: str,
+    emails: list[_ImportEmail],
+) -> None:
+    """Sends each person the import added their email, then logs one `import_email_sent` entry
+    per person saying whether it went out. Runs after the response, in its own session."""
+    senders = {"sign_up": send_import_claim_email, "sign_in": send_import_sign_in_email}
+    results = await asyncio.gather(
+        *(senders[e.kind](e.email, tournament_name, form_id) for e in emails),
+        return_exceptions=True,
+    )
+    for e, r in zip(emails, results, strict=True):
+        if isinstance(r, Exception):
+            logger.error("Import email failed: %s to %s", e.kind, e.email, exc_info=r)
+
+    def log() -> None:
+        with session_factory() as db:
+            for e, r in zip(emails, results, strict=True):
+                log_action(
+                    db,
+                    tournament_id,
+                    actor_id,
+                    IMPORT_EMAIL_SENT,
+                    target_type="membership",
+                    target_id=e.membership_id,
+                    extra_data={
+                        "email": e.email,
+                        "name": e.name,
+                        "kind": e.kind,
+                        "status": "failed" if isinstance(r, Exception) else "sent",
+                        "form_id": form_id,
+                        "form_name": form_name,
+                    },
+                )
+            db.commit()
+
+    await run_in_threadpool(log)
+
+
 @router.post(
     "/forms/{form_id}/import/",
     response_model=ImportReport,
@@ -394,6 +458,7 @@ def import_rows(
     preview_email: Annotated[str | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
     form: FormModel = Depends(require_import_form),
     google: GoogleImportClient = Depends(get_google_client),
     current_user: User = Depends(get_current_user),
@@ -465,11 +530,57 @@ def import_rows(
             "emailed": result.sign_up_emails + result.sign_in_emails if send_emails else [],
         },
     )
+    # One entry per person as well, so an admin can trace how someone came to have an account
+    # or a membership.
+    emails: list[_ImportEmail] = []
+    sign_up = set(result.sign_up_emails)
+    for person in report.people:
+        person_data = {
+            "email": person.email,
+            "name": person.name,
+            "source": "import",
+            "form_id": form.id,
+            "form_name": form.name,
+        }
+        membership_id = result.membership_id_by_email[person.email]
+        if person.new_account:
+            log_action(
+                db,
+                form.tournament_id,
+                current_user.id,
+                ACCOUNT_CREATED,
+                target_type="user",
+                target_id=result.user_id_by_email[person.email],
+                extra_data=person_data,
+            )
+        if person.new_member:
+            log_action(
+                db,
+                form.tournament_id,
+                current_user.id,
+                MEMBER_ADDED,
+                target_type="membership",
+                target_id=membership_id,
+                extra_data=person_data,
+            )
+            emails.append(
+                _ImportEmail(
+                    email=person.email,
+                    name=person.name,
+                    kind="sign_up" if person.email in sign_up else "sign_in",
+                    membership_id=membership_id,
+                )
+            )
     db.commit()
-    if send_emails:
-        name = tournament_display_name(form.tournament)
-        for email in result.sign_up_emails:
-            send_in_background(background_tasks, send_import_claim_email, email, name, form.id)
-        for email in result.sign_in_emails:
-            send_in_background(background_tasks, send_import_sign_in_email, email, name, form.id)
+    if send_emails and emails:
+        background_tasks.add_task(
+            _send_import_emails,
+            session_factory,
+            form.tournament_id,
+            current_user.id,
+            tournament_display_name(form.tournament),
+            form.id,
+            form.name,
+            emails,
+        )
     return report

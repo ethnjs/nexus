@@ -521,6 +521,12 @@ def test_imported_answers_show_on_members_and_claim_emails(
         ",other@test.com,Zed Q,M,,\n",
         ",td@test.com,T D,M,,\n",
     ]
+
+    async def fail_for_other(to, *args):
+        if to == "other@test.com":
+            raise RuntimeError("provider down")
+
+    mock_send_email.side_effect = fail_for_other
     res = client.post(
         f"/forms/{form.id}/import/",
         data={"dry_run": "false", "send_emails": "true"},
@@ -537,6 +543,21 @@ def test_imported_answers_show_on_members_and_claim_emails(
     db.expire_all()
     ann = db.query(User).filter_by(email="ann@example.com").one()
     membership = db.query(TournamentMembership).filter_by(user_id=ann.id).one()
+    other_membership = db.query(TournamentMembership).filter_by(user_id=other_user.id).one()
+    # Each person gets their own entries: an account only for the one the import created, and
+    # each email logged after sending, with whether it went out.
+    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
+    logged = {
+        (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))
+        for e in entries
+    }
+    assert logged == {
+        ("account_created", "user", ann.id, None, None),
+        ("member_added", "membership", membership.id, None, None),
+        ("member_added", "membership", other_membership.id, None, None),
+        ("import_email_sent", "membership", membership.id, "sign_up", "sent"),
+        ("import_email_sent", "membership", other_membership.id, "sign_in", "failed"),
+    }
     custom = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()[
         "custom_responses"
     ]
