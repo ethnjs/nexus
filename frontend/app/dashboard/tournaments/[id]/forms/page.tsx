@@ -560,6 +560,7 @@ export default function FormsPage() {
 
       {runTarget && (
         <RunImportModal
+          tournamentId={tournamentId}
           formId={runTarget.form.id}
           source={runTarget.source}
           onClose={() => setRunTarget(null)}

@@ -30,6 +30,8 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 
 `POST /forms/{id}/import/` does a dry run by default. A dry run does every write and rolls them back, so its report is exactly what the real run would do.
 
+- The report lists everyone the import writes a response for (`people`). A dry run also returns `member_previews`: members-panel reads (`membership_detail`, as `GET /members/{id}/` builds them) taken before the rollback. Only a sample of 25 gets one, people with problems first, since a full read per person is too large for a 5,000-row source. `preview_email` asks for one person's instead, so the builder previews anyone else by running the dry run again.
+
 - A cell matches an option's label, ignoring case and spacing. Unmatched text becomes the Other answer when there is one. A cell that can't be read drops only that answer (a grid only that row) and is reported.
 - A row with no usable email is skipped. Among rows with the same email, the newest timestamp wins, a missing one counting as oldest.
 - An active or invited account with the email is attached, and its `User` row is never changed. A deactivated or locked account is skipped. An email with no account gets an invited `User` with the row's name (a full name is split at the first space), phone and profile columns, and no password.

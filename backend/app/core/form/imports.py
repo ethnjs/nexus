@@ -25,6 +25,7 @@ from app.models.models import (
 from app.schemas.form_import import (
     ImportIdentity,
     ImportMapping,
+    ImportPerson,
     ImportProblem,
     ImportReport,
 )
@@ -53,6 +54,7 @@ class ImportResult:
     membership_ids: list[int] = field(default_factory=list)
     response_ids: list[str] = field(default_factory=list)
     overwritten_response_ids: list[str] = field(default_factory=list)
+    membership_id_by_email: dict[str, int] = field(default_factory=dict)
 
 
 def identity_of(fields: list[FormField]) -> ImportIdentity:
@@ -221,6 +223,7 @@ def run_import(
                 )
             )
             continue
+        new_account = user is None
         if user is None:
             problems += [
                 ImportProblem(row=row.number, email=person.email, message=m)
@@ -242,6 +245,7 @@ def run_import(
             report.existing_users += 1
 
         membership = memberships.get(user.id)
+        new_member = membership is None
         if membership is None:
             membership = TournamentMembership(
                 user_id=user.id, tournament_id=form.tournament_id, source="import"
@@ -287,6 +291,17 @@ def run_import(
             )
         write_through_reserved_fields(db, membership, present, row.answers, response)
         result.response_ids.append(response.id)
+        result.membership_id_by_email[user.email] = membership.id
+        report.people.append(
+            ImportPerson(
+                row=row.number,
+                email=user.email,
+                name=f"{user.first_name or ''} {user.last_name or ''}".strip(),
+                new_account=new_account,
+                new_member=new_member,
+                replaces_response=existing is not None,
+            )
+        )
         report.imported += 1
 
     db.flush()

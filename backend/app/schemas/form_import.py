@@ -1,4 +1,4 @@
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -148,6 +148,17 @@ class ImportProblem(BaseModel):
     skipped: bool = False
 
 
+class ImportPerson(BaseModel):
+    """One person the import writes a response for."""
+
+    row: int
+    email: str
+    name: str
+    new_account: bool
+    new_member: bool
+    replaces_response: bool
+
+
 class ImportReport(BaseModel):
     dry_run: bool
     rows: int
@@ -161,3 +172,7 @@ class ImportReport(BaseModel):
     sign_up_emails: int = 0
     sign_in_emails: int = 0
     problems: list[ImportProblem]
+    people: list[ImportPerson] = Field(default_factory=list)
+    # A dry run's member-panel reads, by email, as GET /members/{id}/ would return them for the
+    # members panel after the import. Only a sample of people has one.
+    member_previews: dict[str, dict[str, Any]] = Field(default_factory=dict)

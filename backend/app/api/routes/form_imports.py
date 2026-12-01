@@ -13,6 +13,7 @@ from fastapi import (
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
 from app.core.form import slugify
 from app.core.form.import_inference import field_keys, infer_fields
@@ -23,7 +24,7 @@ from app.core.form.import_sources import (
     read_upload,
     xlsx_sheet_names,
 )
-from app.core.form.imports import run_import
+from app.core.form.imports import ImportResult, run_import
 from app.core.form.permissions import (
     require_form_editable,
     require_form_manage_access,
@@ -32,6 +33,7 @@ from app.core.form.permissions import (
 from app.core.form.validation import FormFieldValidationError, validate_field_config
 from app.core.tournament import get_tournament, require_not_archived, tournament_display_name
 from app.core.tournament.audit import FORM_IMPORTED, log_action
+from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.permissions import (
     MANAGE_FORMS,
     MANAGE_MEMBERS,
@@ -63,6 +65,9 @@ from app.services.google_import import (
 router = APIRouter(tags=["imports"])
 
 require_import_access = require_all_permissions(MANAGE_FORMS, MANAGE_MEMBERS)
+
+# How many people a dry run previews unasked; the rest are previewed one at a time.
+PREVIEW_SAMPLE = 25
 
 
 def get_google_client() -> GoogleImportClient:
@@ -352,6 +357,29 @@ def update_import_settings(
 # ---------------------------------------------------------------------------
 
 
+def _preview_members(
+    db: Session, form: FormModel, result: ImportResult, viewer_id: int, email: str | None
+) -> None:
+    """Fills the report's member_previews from the dry run's unsaved writes: `email`'s alone,
+    or a sample that starts with the people whose rows have problems."""
+    assert form.tournament_id is not None
+    report = result.report
+    if email is not None:
+        emails = [email.strip().lower()]
+    else:
+        problem_rows = {p.row for p in report.problems}
+        people = sorted(report.people, key=lambda p: (p.row not in problem_rows, p.row))
+        emails = [p.email for p in people[:PREVIEW_SAMPLE]]
+    # Write-through changed rows this session already holds; read them as they now are.
+    db.expire_all()
+    for e in emails:
+        membership_id = result.membership_id_by_email.get(e)
+        if membership_id is not None:
+            report.member_previews[e] = membership_detail(
+                db, form.tournament_id, membership_id, viewer_id, MEMBERS_PANEL, None
+            )
+
+
 @router.post(
     "/forms/{form_id}/import/",
     response_model=ImportReport,
@@ -363,6 +391,7 @@ def import_rows(
     background_tasks: BackgroundTasks,
     dry_run: Annotated[bool, Form()] = True,
     send_emails: Annotated[bool, Form()] = False,
+    preview_email: Annotated[str | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
     form: FormModel = Depends(require_import_form),
@@ -375,7 +404,10 @@ def import_rows(
     the people in the source and keeps everyone else's. With `dry_run` (the default) nothing is
     saved, and the report says what the import would do. With `send_emails`, each person the
     import adds to the tournament is emailed: an unclaimed account is asked to sign up and claim
-    it, an active one to sign in."""
+    it, an active one to sign in.
+
+    A dry run's report includes how the members panel would show a sample of the people, or
+    only the person `preview_email` names."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None and form.tournament is not None
@@ -406,6 +438,7 @@ def import_rows(
         raise _unprocessable(e) from e
 
     if dry_run:
+        _preview_members(db, form, result, current_user.id, preview_email)
         db.rollback()
         _remember_headers(form, table.headers)
         db.commit()
