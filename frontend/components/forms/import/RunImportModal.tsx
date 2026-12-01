@@ -151,8 +151,8 @@ function PeopleList({
   people: ImportPerson[];
   search: string;
   onSearch: (search: string) => void;
-  selected: string | null;
-  onSelect: (email: string) => void;
+  selected: number | null;
+  onSelect: (row: number) => void;
 }) {
   const problemCounts = new Map<number, number>();
   for (const p of report.problems)
@@ -190,11 +190,11 @@ function PeopleList({
         )}
         {people.map((person) => (
           <PersonRow
-            key={person.email}
+            key={person.row}
             person={person}
             problems={problemCounts.get(person.row) ?? 0}
-            selected={person.email === selected}
-            onClick={() => onSelect(person.email)}
+            selected={person.row === selected}
+            onClick={() => onSelect(person.row)}
           />
         ))}
       </div>
@@ -244,7 +244,13 @@ function PersonRow({
       {problems > 0 && <Badge variant="warning">{plural(problems, "problem")}</Badge>}
       {person.replaces_response && <Badge variant="default">Replaces response</Badge>}
       <Badge variant={person.new_account ? "pending" : "default"}>
-        {person.new_account ? "New account" : person.new_member ? "Joins" : "Already a member"}
+        {person.new_account
+          ? "New account"
+          : !person.new_member
+            ? "Already a member"
+            : person.guest
+              ? "New guest"
+              : "Joins"}
       </Badge>
     </button>
   );
@@ -277,38 +283,38 @@ export function RunImportModal({
   const [error, setError] = useState<string | undefined>();
   // Who the panel shows. It stays set while the panel slides out, so `previewOpen` says
   // whether it's open.
-  const [previewEmail, setPreviewEmail] = useState<string | null>(null);
+  const [previewRow, setPreviewRow] = useState<number | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   // The dry run's sample, plus anyone previewed since.
-  const [previews, setPreviews] = useState<Record<string, MembershipFull>>({});
-  const [previewErrors, setPreviewErrors] = useState<Record<string, string>>({});
+  const [previews, setPreviews] = useState<Record<number, MembershipFull>>({});
+  const [previewErrors, setPreviewErrors] = useState<Record<number, string>>({});
   const [search, setSearch] = useState("");
 
-  function openPreview(email: string) {
-    setPreviewEmail(email);
+  function openPreview(row: number) {
+    setPreviewRow(row);
     setPreviewOpen(true);
-    if (!previews[email]) loadPreview(email);
+    if (!previews[row]) loadPreview(row);
   }
 
   function closePreview() {
     setPreviewOpen(false);
   }
 
-  async function loadPreview(email: string) {
-    setPreviewErrors(({ [email]: _, ...rest }) => rest);
+  async function loadPreview(row: number) {
+    setPreviewErrors(({ [row]: _, ...rest }) => rest);
     try {
-      const report = await importsApi.run(formId, { dryRun: true, file, previewEmail: email });
-      const preview = report.member_previews[email];
-      if (preview) setPreviews((all) => ({ ...all, [email]: preview }));
+      const report = await importsApi.run(formId, { dryRun: true, file, previewRow: row });
+      const preview = report.member_previews[row];
+      if (preview) setPreviews((all) => ({ ...all, [row]: preview }));
       else
         setPreviewErrors((all) => ({
           ...all,
-          [email]: "This person isn't in the source anymore. Run the dry run again.",
+          [row]: "This row doesn't import anymore. Run the dry run again.",
         }));
     } catch (err) {
       setPreviewErrors((all) => ({
         ...all,
-        [email]: err instanceof ApiError ? err.message : "Couldn't load the preview.",
+        [row]: err instanceof ApiError ? err.message : "Couldn't load the preview.",
       }));
     }
   }
@@ -361,9 +367,9 @@ export function RunImportModal({
 
   const query = search.trim().toLowerCase();
   const people = (dryRun?.people ?? []).filter(
-    (p) => !query || p.name.toLowerCase().includes(query) || p.email.includes(query),
+    (p) => !query || p.name.toLowerCase().includes(query) || !!p.email?.includes(query),
   );
-  const previewIndex = people.findIndex((p) => p.email === previewEmail);
+  const previewIndex = people.findIndex((p) => p.row === previewRow);
 
   return (
     <Modal
@@ -420,30 +426,29 @@ export function RunImportModal({
                 people={people}
                 search={search}
                 onSearch={setSearch}
-                selected={previewOpen ? previewEmail : null}
+                selected={previewOpen ? previewRow : null}
                 onSelect={openPreview}
               />
             )}
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
-              <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
-                <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
-                  Email people
-                </span>
-                <span style={noteStyle}>
-                  {dryRun.sign_up_emails + dryRun.sign_in_emails === 0
-                    ? "Nobody new joins the tournament, so no one would be emailed."
-                    : `${plural(dryRun.sign_up_emails, "new account")} would get an email to sign up and claim it, and ${plural(dryRun.sign_in_emails, "existing account")} an email to sign in. People already in the tournament aren't emailed.`}
-                </span>
+            {!source.as_guests && (
+              <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
+                  <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
+                    Email people
+                  </span>
+                  <span style={noteStyle}>
+                    {dryRun.sign_up_emails + dryRun.sign_in_emails === 0
+                      ? "Nobody new joins the tournament, so no one would be emailed."
+                      : `${plural(dryRun.sign_up_emails, "new account")} would get an email to sign up and claim it, and ${plural(dryRun.sign_in_emails, "existing account")} an email to sign in. People already in the tournament aren't emailed.`}
+                  </span>
+                </div>
+                <Switch checked={sendEmails} onChange={setSendEmails} />
               </div>
-              <Switch checked={sendEmails} onChange={setSendEmails} />
-            </div>
+            )}
             <p style={noteStyle}>
-              Profile details (name, phone, school, etc.) fill only the accounts this import
-              creates.{" "}
-              <strong style={{ fontWeight: 600, color: "var(--color-text-primary)" }}>
-                Once those accounts exist, importing again won&rsquo;t update their profiles, even
-                to fix a wrong first import.
-              </strong>{" "}
+              {source.as_guests
+                ? "Everyone joins as a guest. Their details follow the newest import, and guests are never emailed."
+                : "People join as pending members. Their details follow the newest import until they accept, when their own profile takes over."}{" "}
               Check the problems above before importing.
             </p>
           </>
@@ -451,20 +456,20 @@ export function RunImportModal({
 
         {error && <Banner variant="error" message={error} />}
 
-        {dryRun && previewEmail && (
+        {dryRun && previewRow !== null && (
           <ImportPreviewPanel
             tournamentId={tournamentId}
             open={previewOpen}
-            preview={previews[previewEmail] ?? null}
-            error={previewErrors[previewEmail]}
+            preview={previews[previewRow] ?? null}
+            error={previewErrors[previewRow]}
             onClose={closePreview}
-            onClosed={() => setPreviewEmail(null)}
+            onClosed={() => setPreviewRow(null)}
             onConfigSaved={() => {
               setPreviews({});
-              loadPreview(previewEmail);
+              loadPreview(previewRow);
             }}
-            onPrev={() => openPreview(people[previewIndex - 1].email)}
-            onNext={() => openPreview(people[previewIndex + 1].email)}
+            onPrev={() => openPreview(people[previewIndex - 1].row)}
+            onNext={() => openPreview(people[previewIndex + 1].row)}
             hasPrev={previewIndex > 0}
             hasNext={previewIndex >= 0 && previewIndex < people.length - 1}
           />

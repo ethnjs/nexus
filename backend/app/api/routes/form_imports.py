@@ -341,23 +341,30 @@ def update_import_settings(
     form: FormModel = Depends(require_import_form),
     google: GoogleImportClient = Depends(get_google_client),
 ):
-    """Changes which tab or sheet is read. A Google Sheet's new tab is read for its headers;
-    an XLSX's are read at its next dry run or import."""
+    """Changes which tab or sheet is read, or whether rows become guests instead of pending
+    members. A Google Sheet's new tab is read for its headers; an XLSX's are read at its next
+    dry run or import."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None
-    if form.import_source.get("file_type") == "csv":
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A CSV has no sheets"
-        )
-    source = ImportSource.model_validate({**form.import_source, "sheet_tab": payload.sheet_tab})
-    if source.kind == "google_sheet":
-        assert source.spreadsheet_id is not None
-        try:
-            _, _, table = read_sheet(google, _sheet_url(source.spreadsheet_id), payload.sheet_tab)
-        except ImportSourceError as e:
-            raise _unprocessable(e) from e
-        source.headers = table.headers
+    source = ImportSource.model_validate(form.import_source)
+    if payload.as_guests is not None:
+        source.as_guests = payload.as_guests
+    if payload.sheet_tab is not None:
+        if source.file_type == "csv":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A CSV has no sheets"
+            )
+        source.sheet_tab = payload.sheet_tab
+        if source.kind == "google_sheet":
+            assert source.spreadsheet_id is not None
+            try:
+                _, _, table = read_sheet(
+                    google, _sheet_url(source.spreadsheet_id), payload.sheet_tab
+                )
+            except ImportSourceError as e:
+                raise _unprocessable(e) from e
+            source.headers = table.headers
     form.import_source = source.model_dump(exclude_none=True)
     db.commit()
     return _settings(db, form)
@@ -369,24 +376,24 @@ def update_import_settings(
 
 
 def _preview_members(
-    db: Session, form: FormModel, result: ImportResult, viewer_id: int, email: str | None
+    db: Session, form: FormModel, result: ImportResult, viewer_id: int, row: int | None
 ) -> None:
-    """Fills the report's member_previews from the dry run's unsaved writes: `email`'s alone,
-    or a sample that starts with the people whose rows have problems."""
+    """Fills the report's member_previews from the dry run's unsaved writes: `row`'s alone, or a
+    sample that starts with the people whose rows have problems."""
     assert form.tournament_id is not None
     report = result.report
-    if email is not None:
-        emails = [email.strip().lower()]
+    if row is not None:
+        rows = [row]
     else:
         problem_rows = {p.row for p in report.problems}
         people = sorted(report.people, key=lambda p: (p.row not in problem_rows, p.row))
-        emails = [p.email for p in people[:PREVIEW_SAMPLE]]
+        rows = [p.row for p in people[:PREVIEW_SAMPLE]]
     # Write-through changed rows this session already holds; read them as they now are.
     db.expire_all()
-    for e in emails:
-        membership_id = result.membership_id_by_email.get(e)
+    for r in rows:
+        membership_id = result.membership_id_by_row.get(r)
         if membership_id is not None:
-            report.member_previews[e] = membership_detail(
+            report.member_previews[r] = membership_detail(
                 db, form.tournament_id, membership_id, viewer_id, MEMBERS_PANEL, None
             )
 
@@ -455,7 +462,7 @@ def import_rows(
     background_tasks: BackgroundTasks,
     dry_run: Annotated[bool, Form()] = True,
     send_emails: Annotated[bool, Form()] = False,
-    preview_email: Annotated[str | None, Form()] = None,
+    preview_row: Annotated[int | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
@@ -464,15 +471,17 @@ def import_rows(
     current_user: User = Depends(get_current_user),
 ):
     """Reads the source again (an upload is sent again as `file`) and imports each row as a
-    response from the person its email names. Existing active or invited accounts are attached,
-    and an email with no account gets an invited one. Re-importing overwrites the responses of
-    the people in the source and keeps everyone else's. With `dry_run` (the default) nothing is
-    saved, and the report says what the import would do. With `send_emails`, each person the
-    import adds to the tournament is emailed: an unclaimed account is asked to sign up and claim
-    it, an active one to sign in.
+    response. Someone already in the tournament keeps their membership. Anyone else becomes a
+    pending member, who must accept before their account is linked (an email with no account
+    gets an invited one, linked at once), or, when the import adds guests, a guest with no
+    account, matched on re-import by email or else by name. A pending member's or guest's
+    details follow the row. Re-importing overwrites the responses of the people in the source
+    and keeps everyone else's. With `dry_run` (the default) nothing is saved, and the report
+    says what the import would do. With `send_emails`, each pending member the import adds is
+    emailed: an unclaimed account is asked to sign up and claim it, an active one to sign in.
 
     A dry run's report includes how the members panel would show a sample of the people, or
-    only the person `preview_email` names."""
+    only the person on `preview_row`."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None and form.tournament is not None
@@ -503,7 +512,7 @@ def import_rows(
         raise _unprocessable(e) from e
 
     if dry_run:
-        _preview_members(db, form, result, current_user.id, preview_email)
+        _preview_members(db, form, result, current_user.id, preview_row)
         db.rollback()
         _remember_headers(form, table.headers)
         db.commit()
@@ -541,8 +550,9 @@ def import_rows(
             "source": "import",
             "form_id": form.id,
             "form_name": form.name,
+            "guest": person.guest,
         }
-        membership_id = result.membership_id_by_email[person.email]
+        membership_id = result.membership_id_by_row[person.row]
         if person.new_account:
             log_action(
                 db,
@@ -550,7 +560,7 @@ def import_rows(
                 current_user.id,
                 ACCOUNT_CREATED,
                 target_type="user",
-                target_id=result.user_id_by_email[person.email],
+                target_id=result.user_id_by_row[person.row],
                 extra_data=person_data,
             )
         if person.new_member:
@@ -563,6 +573,9 @@ def import_rows(
                 target_id=membership_id,
                 extra_data=person_data,
             )
+            if person.guest:
+                continue
+            assert person.email is not None
             emails.append(
                 _ImportEmail(
                     email=person.email,
