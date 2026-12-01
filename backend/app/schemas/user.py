@@ -172,6 +172,17 @@ class UserFullResponse(UserSlimResponse):
         return [m for m in v if getattr(m, "accepted_at", True) is not None]
 
 
+class MemberUserRead(UserFullResponse):
+    """A member's user as staff see them. For a guest or pending member it's built from what
+    staff or an import entered (PersonAsUser): no account id, maybe no email, and experience as
+    free text, which is null for an account."""
+
+    id: int | None  # ty: ignore[incompatible-attribute-override]
+    email: EmailStr | None = None  # ty: ignore[incompatible-attribute-override]
+    competition_experience_text: str | None = None
+    volunteer_experience_text: str | None = None
+
+
 class OwnedTournamentRef(BaseModel):
     id: int
     name: str

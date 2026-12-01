@@ -505,7 +505,8 @@ class FormRespondentRead(PersonNameRef):
     """Who submitted a response. Email rides along for the managers' search
     and follow-up — this only ever reaches people with manage access."""
 
-    email: str
+    # Null for a guest entered without one.
+    email: str | None
 
 
 class FormResponseManagerRead(FormResponseRead):

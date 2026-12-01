@@ -22,6 +22,7 @@ from sqlalchemy.orm import Query, aliased, joinedload
 from app.core.filter_conditions import FILTER_GROUP_OPS
 from app.core.tournament.onboarding import onboarding_paths
 from app.models.models import (
+    MembershipPerson,
     TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipEventPreference,
@@ -260,32 +261,51 @@ def _experience_clause(model, values: list[str] | None):
     return exists().where(condition)
 
 
+def _on_profile(condition):
+    """`condition(profile)` over the profile staff see: an accepted member's account, or what
+    was entered for a guest or pending member. A member pending on their own account has
+    neither, so never matches. Aliased so each EXISTS stays correlated on its own row even when
+    the name search has already joined a User into the outer query."""
+    user = aliased(User)
+    person = aliased(MembershipPerson)
+    return or_(
+        exists().where(
+            (user.id == TournamentMembership.user_id)
+            & TournamentMembership.accepted_at.is_not(None)
+            & condition(user)
+        ),
+        exists().where((person.membership_id == TournamentMembership.id) & condition(person)),
+    )
+
+
 def _affiliation_clause(session, values: list[str] | None):
     """The text the Affiliation column shows, matched without case: one value
     covers a student at a school and a non-student working at one by the same
     name. None for `values` asks for any affiliation at all."""
-    # Aliased so the EXISTS stays correlated on its own User even when the
-    # name search has already joined one into the outer query.
-    user = aliased(User)
     if values is None:
-        school = user.university_id.is_not(None)
-        employer = func.coalesce(func.trim(user.employer), "") != ""
+        school_ids = None
+        names: set[str] = set()
     else:
         names = {value.strip().lower() for value in values if value.strip()}
         if not names:
             return None
-        schools = session.query(University.id).filter(
+        school_ids = session.query(University.id).filter(
             func.lower(_university_short_name()).in_(names)
         )
-        school = user.university_id.in_(schools)
-        employer = func.lower(func.trim(user.employer)).in_(names)
-    return exists().where(
-        (user.id == TournamentMembership.user_id)
-        & or_(
-            user.student_status.in_(STUDENT_STATUSES) & school,
-            (user.student_status == "Non-Student") & employer,
+
+    def condition(profile):
+        if school_ids is None:
+            school = profile.university_id.is_not(None)
+            employer = func.coalesce(func.trim(profile.employer), "") != ""
+        else:
+            school = profile.university_id.in_(school_ids)
+            employer = func.lower(func.trim(profile.employer)).in_(names)
+        return or_(
+            profile.student_status.in_(STUDENT_STATUSES) & school,
+            (profile.student_status == "Non-Student") & employer,
         )
-    )
+
+    return _on_profile(condition)
 
 
 def _assignments_clause(track: str | None, values: list[str] | None):
@@ -304,22 +324,25 @@ def _assignments_clause(track: str | None, values: list[str] | None):
 
 
 def _year_levels_clause(values: list[str]):
-    user = aliased(User)
-    clauses = []
-    for value in values:
-        if value == YEAR_LEVEL_GRADUATE:
-            clauses.append(user.student_status == "Graduate")
-        elif value == YEAR_LEVEL_NON_STUDENT:
-            clauses.append(user.student_status == "Non-Student")
-        elif value.isdigit() and 1 <= int(value) <= MAX_YEAR_LEVEL:
-            year = int(value)
-            clauses.append(
-                (user.student_status == "Undergraduate")
-                & (user.year_level >= year if year == MAX_YEAR_LEVEL else user.year_level == year)
-            )
-    if not clauses:
+    def year_clauses(profile) -> list:
+        clauses = []
+        for value in values:
+            if value == YEAR_LEVEL_GRADUATE:
+                clauses.append(profile.student_status == "Graduate")
+            elif value == YEAR_LEVEL_NON_STUDENT:
+                clauses.append(profile.student_status == "Non-Student")
+            elif value.isdigit() and 1 <= int(value) <= MAX_YEAR_LEVEL:
+                year = int(value)
+                level = profile.year_level
+                clauses.append(
+                    (profile.student_status == "Undergraduate")
+                    & (level >= year if year == MAX_YEAR_LEVEL else level == year)
+                )
+        return clauses
+
+    if not year_clauses(User):
         return None
-    return exists().where((user.id == TournamentMembership.user_id) & or_(*clauses))
+    return _on_profile(lambda profile: or_(*year_clauses(profile)))
 
 
 def _account_clause(values: list[str]):
@@ -366,9 +389,10 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
 }
 
 
-# Read off the account rather than the membership, so they never match a pending member (whose
-# profile staff can't see), whichever way the condition is negated.
-_PROFILE_FIELDS = frozenset({"competition_event", "volunteer_event", "affiliation", "year_level"})
+# Experience rows exist only on an account, so these never match a member pending on their own
+# account (whose profile staff can't see), whichever way the condition is negated. Affiliation and
+# year level go through _on_profile instead.
+_PROFILE_FIELDS = frozenset({"competition_event", "volunteer_event"})
 
 
 def _accepted_only(field: str, clause):
@@ -799,8 +823,20 @@ def build_filter_options(db, tournament) -> dict:
         .with_entities(func.trim(User.employer))
         .distinct()
     )
+    people = db.query(MembershipPerson).filter(MembershipPerson.tournament_id == tournament.id)
+    person_school_names = (
+        people.filter(MembershipPerson.student_status.in_(STUDENT_STATUSES))
+        .join(University, MembershipPerson.university_id == University.id)
+        .with_entities(_university_short_name())
+        .distinct()
+    )
+    person_employer_names = (
+        people.filter(MembershipPerson.student_status == "Non-Student")
+        .with_entities(func.trim(MembershipPerson.employer))
+        .distinct()
+    )
     affiliations: dict[str, str] = {}
-    for (name,) in [*school_names, *employer_names]:
+    for (name,) in [*school_names, *employer_names, *person_school_names, *person_employer_names]:
         if name:
             affiliations.setdefault(name.lower(), name)
 
@@ -958,7 +994,8 @@ def apply_member_search(
     query — a picker is the roster with a name search and a role bound on it,
     which is why there is no longer a second route for it.
 
-    - `q` matches first name, last name or email.
+    - `q` matches first name, last name or email, on the account or what was entered for a
+      guest or pending member.
     - `role_id` keeps only members holding that role (the roles editor's
       "Manage Members" tab).
     - `exclude_role_id` drops members who already hold it (its "Add Members"
@@ -972,11 +1009,17 @@ def apply_member_search(
     """
     if q:
         like = f"%{q}%"
-        query = query.join(User, User.id == TournamentMembership.user_id).filter(
-            or_(
-                User.first_name.ilike(like),
-                User.last_name.ilike(like),
-                User.email.ilike(like),
+        query = (
+            query.outerjoin(User, User.id == TournamentMembership.user_id)
+            .outerjoin(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
+            .filter(
+                or_(
+                    *(
+                        column.ilike(like)
+                        for profile in (User, MembershipPerson)
+                        for column in (profile.first_name, profile.last_name, profile.email)
+                    )
+                )
             )
         )
     if role_id is not None:

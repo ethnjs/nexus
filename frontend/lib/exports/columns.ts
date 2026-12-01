@@ -195,7 +195,7 @@ const memberFixed = (
 const FIXED: Record<string, FixedDef> = {
   first_name: memberFixed("First name", [], (r) => r.member.user.first_name ?? ""),
   last_name: memberFixed("Last name", [], (r) => r.member.user.last_name ?? ""),
-  email: memberFixed("Email", ["contact"], (r) => r.member.user.email),
+  email: memberFixed("Email", ["contact"], (r) => r.member.user.email ?? ""),
   phone: memberFixed("Phone", ["contact"], (r) => r.member.user.phone ?? ""),
   affiliation: memberFixed(
     "Affiliation",
@@ -262,7 +262,10 @@ const FIXED: Record<string, FixedDef> = {
     groups: ["assignments", "contact"],
     rowTypes: EVENT_ROWS,
     pairsWith: "members",
-    value: () => ofEvent((r) => ({ spread: r.members.map((m) => m.user.email) })),
+    value: () =>
+      ofEvent((r) => ({
+        spread: r.members.flatMap((m) => (m.user.email ? [m.user.email] : [])),
+      })),
   },
 };
 

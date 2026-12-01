@@ -9,7 +9,7 @@ from app.schemas.person import PersonRefResponse
 from app.schemas.tournament.assignment import AssignmentRead
 from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
-from app.schemas.user import UserFullResponse
+from app.schemas.user import MemberUserRead, UserFullResponse
 
 
 class AgeDisclosureRequest(BaseModel):
@@ -292,13 +292,14 @@ class MembershipFullResponse(MembershipBaseResponse):
     id: int  # ty: ignore[incompatible-mutable-override]
     created_at: datetime  # ty: ignore[incompatible-mutable-override]
     updated_at: datetime  # ty: ignore[incompatible-mutable-override]
-    user: UserFullResponse  # ty: ignore[incompatible-mutable-override]
+    user: MemberUserRead = Field(validation_alias="member_user")  # ty: ignore[incompatible-mutable-override]
 
     tournament_id: int
     source: str
     is_invited: bool = False
     # Imported onto an existing account and not yet accepted: the profile groups are absent.
     is_pending: bool = False
+    is_guest: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
     # isn't "join_code". Supersedes the bare join_code_id FK.
     join_code: MembershipJoinCodeInfo | None = None

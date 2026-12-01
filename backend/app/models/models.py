@@ -725,6 +725,33 @@ class Tournament(Base):
 # record). Roles/permissions come from TournamentMembershipRole, not a
 # column here.
 # ---------------------------------------------------------------------------
+class PersonAsUser(NamedTuple):
+    """A MembershipPerson in User's shape, for the staff responses that read a member's user.
+    No account means no id, no experience rows and no other tournaments."""
+
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    phone: str | None
+    pronouns: str | None
+    student_status: str | None
+    university: "University | None"
+    employer: str | None
+    year_level: int | None
+    major: str | None
+    graduation_year: int | None
+    shirt_size: str | None
+    dietary_restriction: str | None
+    competition_experience_text: str | None
+    volunteer_experience_text: str | None
+    created_at: datetime
+    updated_at: datetime
+    id: None = None
+    competition_experience: tuple = ()
+    volunteer_experience: tuple = ()
+    memberships: tuple = ()
+
+
 class HeldRole(NamedTuple):
     """A role as one member holds it: the role row, plus where.
 
@@ -811,7 +838,14 @@ class TournamentMembership(Base):
 
     @property
     def is_pending(self) -> bool:
-        return self.accepted_at is None
+        return self.accepted_at is None and not self.is_guest
+
+    @property
+    def member_user(self) -> "User | PersonAsUser | None":
+        """Who staff see: what was entered for a guest or pending member, else the account."""
+        if self.person is not None:
+            return self.person.as_user()
+        return self.user
 
     @property
     def age_disclosure(self) -> str | None:
@@ -1007,6 +1041,27 @@ class MembershipPerson(Base):
         "TournamentMembership", back_populates="person"
     )
     university: Mapped["University | None"] = relationship("University")
+
+    def as_user(self) -> PersonAsUser:
+        return PersonAsUser(
+            first_name=self.first_name,
+            last_name=self.last_name,
+            email=self.email,
+            phone=self.phone,
+            pronouns=self.pronouns,
+            student_status=self.student_status,
+            university=self.university,
+            employer=self.employer,
+            year_level=self.year_level,
+            major=self.major,
+            graduation_year=self.graduation_year,
+            shirt_size=self.shirt_size,
+            dietary_restriction=self.dietary_restriction,
+            competition_experience_text=self.competition_experience,
+            volunteer_experience_text=self.volunteer_experience,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
 
     __table_args__ = (
         Index(

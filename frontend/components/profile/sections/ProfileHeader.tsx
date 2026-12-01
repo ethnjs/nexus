@@ -8,7 +8,8 @@ import { formatPhone } from "@/lib/auth";
 interface ProfileHeaderUser {
   first_name?: string | null;
   last_name?: string | null;
-  email: string;
+  // Null for a guest entered without one.
+  email: string | null;
   phone: string | null;
   pronouns?: string | null;
 }
@@ -27,7 +28,7 @@ interface ProfileHeaderProps {
 
 export function ProfileHeader({ user, showEditButton = false, badges }: ProfileHeaderProps) {
   const fullName =
-    user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : user.email;
+    user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : (user.email ?? "");
 
   return (
     <div className={styles.header}>
@@ -45,13 +46,9 @@ export function ProfileHeader({ user, showEditButton = false, badges }: ProfileH
         </div>
 
         <div className={styles.contact}>
-          <span className={styles.contactItem}>{user.email}</span>
-          {user.phone && (
-            <>
-              <span className={styles.divider} />
-              <span className={styles.contactItem}>{formatPhone(user.phone)}</span>
-            </>
-          )}
+          {user.email && <span className={styles.contactItem}>{user.email}</span>}
+          {user.email && user.phone && <span className={styles.divider} />}
+          {user.phone && <span className={styles.contactItem}>{formatPhone(user.phone)}</span>}
         </div>
 
         {badges && <div className={styles.badges}>{badges}</div>}

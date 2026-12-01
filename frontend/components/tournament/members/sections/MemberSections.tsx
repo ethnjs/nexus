@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { FieldValue } from "@/components/profile/PanelField";
 import { ProfileCard } from "@/components/profile/ProfileCard";
+import { SectionHeading } from "@/components/profile/SectionHeading";
 import { CompetitionExperienceSection } from "@/components/profile/sections/CompetitionExperienceSection";
 import { EducationCareerSection } from "@/components/profile/sections/EducationCareerSection";
 import { LogisticsSection } from "@/components/profile/sections/LogisticsSection";
@@ -185,12 +187,26 @@ const RENDERERS: Record<
   // view-edit mode, and each row already carries its own resolved event.
   competition_experience: (p) => (
     <ProfileCard>
-      <CompetitionExperienceSection user={p.membership.user} mode="view" />
+      {p.membership.user.id === null ? (
+        <ExperienceText
+          title="Competition Experience"
+          text={p.membership.user.competition_experience_text}
+        />
+      ) : (
+        <CompetitionExperienceSection user={p.membership.user} mode="view" />
+      )}
     </ProfileCard>
   ),
   volunteer_experience: (p) => (
     <ProfileCard>
-      <VolunteerExperienceSection user={p.membership.user} mode="view" />
+      {p.membership.user.id === null ? (
+        <ExperienceText
+          title="Volunteer Experience"
+          text={p.membership.user.volunteer_experience_text}
+        />
+      ) : (
+        <VolunteerExperienceSection user={p.membership.user} mode="view" />
+      )}
     </ProfileCard>
   ),
   logistics: (p, hiddenFields) => (
@@ -199,3 +215,19 @@ const RENDERERS: Record<
     </ProfileCard>
   ),
 };
+
+/** A guest's or pending member's experience, which staff or an import entered as free text
+ *  rather than as event rows on an account. */
+function ExperienceText({ title, text }: { title: string; text?: string | null }) {
+  return (
+    <SectionHeading title={title}>
+      {text ? (
+        <FieldValue>
+          <span style={{ whiteSpace: "pre-wrap" }}>{text}</span>
+        </FieldValue>
+      ) : (
+        <FieldValue muted>No info yet</FieldValue>
+      )}
+    </SectionHeading>
+  );
+}

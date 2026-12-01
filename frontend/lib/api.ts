@@ -271,6 +271,15 @@ export interface UserFull extends UserSlim {
   dietary_restriction: string | null;
 }
 
+/** A member's user as staff see them (MemberUserRead). For a guest or pending member it's what
+ *  staff or an import entered: no account id, maybe no email, and experience as free text. */
+export interface MemberUser extends Omit<UserFull, "id" | "email"> {
+  id: number | null;
+  email: string | null;
+  competition_experience_text?: string | null;
+  volunteer_experience_text?: string | null;
+}
+
 // GET /admin/users/{id}/ + /admin/users/by-email/{email}/ — matches AdminUserFullResponse
 // A tournament the user owns — listed in the admin delete confirmation,
 // since deleting the user leaves these without an owner.
@@ -1327,7 +1336,7 @@ export interface MembershipBase {
   // (their NEXUS account age).
   created_at: string | null;
   updated_at: string | null;
-  user: UserFull | null;
+  user: MemberUser | null;
 
   roles?: MemberRole[];
   track_statuses?: MembershipTrackStatus[];
@@ -1350,7 +1359,7 @@ export interface MembershipFull extends MembershipBase {
   id: number;
   created_at: string;
   updated_at: string;
-  user: UserFull;
+  user: MemberUser;
 
   tournament_id: number;
   source?: MembershipSource;
@@ -1359,6 +1368,8 @@ export interface MembershipFull extends MembershipBase {
   /** An import attached their existing account and they haven't accepted, so their contact
    *  info, profile, age flags and notes are absent. */
   is_pending: boolean;
+  /** Added by staff with no account, and never asked to make one. */
+  is_guest: boolean;
   join_code?: MembershipJoinCodeInfo | null;
   // null = unanswered. Declining deletes the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
@@ -1389,13 +1400,14 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
   id: number;
   created_at: string;
   updated_at: string;
-  user: UserFull;
+  user: MemberUser;
 } & Partial<
     Pick<
       MembershipFull,
       | "source"
       | "is_invited"
       | "is_pending"
+      | "is_guest"
       | "join_code"
       | "hidden_sections"
       | "assignments"
