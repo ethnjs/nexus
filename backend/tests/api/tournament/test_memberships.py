@@ -1670,8 +1670,9 @@ class TestRosterFilterConditions:
         assert self._roster(client, td_tournament.id, neither) == {"carol@example.com"}
 
     def test_all_of_needs_every_value(self, client, db, td_user, td_tournament):
-        both = grant_role(db, td_tournament, _db_user_for_filter(db, "alice@example.com"), "Runner")
-        grant_role(db, td_tournament, both.user, "Volunteer")
+        alice = _db_user_for_filter(db, "alice@example.com")
+        grant_role(db, td_tournament, alice, "Runner")
+        grant_role(db, td_tournament, alice, "Volunteer")
         grant_role(db, td_tournament, _db_user_for_filter(db, "bob@example.com"), "Runner")
         db.commit()
         runner = get_role_id_by_label(db, td_tournament.id, "Runner")

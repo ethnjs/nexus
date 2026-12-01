@@ -59,6 +59,7 @@ def member_form_flow(db: Session, membership: TournamentMembership) -> MemberFor
     ]
     on_path = {step.form_id for step in path}
 
+    assert membership.user is not None
     exempt = exempt_from_onboarding(
         membership, get_user_permissions(membership.user, membership.tournament_id, db)
     )
