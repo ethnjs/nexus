@@ -229,7 +229,7 @@ async def test_bold_and_footer_render_in_both_versions(captured):
     assert "**" not in text
     assert "If you made this change, no action is needed." in text
     assert 'href="mailto:support@nexus.socalscioly.org"' in html
-    assert "Questions? Email support@nexus.socalscioly.org" in text
+    assert "contact support by emailing support@nexus.socalscioly.org" in text
 
 
 async def test_email_change_notice_says_when_the_undo_link_expires(captured):
