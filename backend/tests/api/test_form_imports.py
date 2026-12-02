@@ -662,7 +662,10 @@ def test_imported_answers_show_on_members_and_claim_emails(
     sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
     assert sent.keys() == {"ann@example.com", "other@test.com"}
     assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
-    assert f"redirect=%2Fforms%2F{form.id}%2Fview" in sent["other@test.com"]
+    assert (
+        f"redirect=%2Fforms%2F{form.id}%2Fview#linked_email=other%40test.com"
+        in sent["other@test.com"]
+    )
 
     db.expire_all()
     ann = db.query(User).filter_by(email="ann@example.com").one()
