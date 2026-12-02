@@ -347,6 +347,11 @@ def transfer_ownership(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="new_owner_id must already hold a membership in this tournament",
         )
+    if new_owner_membership.is_pending:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="new_owner_id must have accepted their invitation to this tournament",
+        )
 
     old_owner = tournament.owner
     tournament.owner_id = payload.new_owner_id
