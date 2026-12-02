@@ -1,7 +1,7 @@
 """Google OIDC start/callback. No network: metadata and token exchange are stubbed."""
 
 import time
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -9,7 +9,7 @@ from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client.apps import StarletteOAuth2App
 
 from app.core.auth import create_session
-from app.models.models import OAuthIdentity, OAuthProvider, User
+from app.models.models import OAuthIdentity, OAuthProvider, User, UserSession
 from tests.conftest import emailed_code, login
 
 
@@ -74,6 +74,16 @@ def _start(client, **params):
     return client.get("/auth/oauth/google/start/", params=params or None, follow_redirects=False)
 
 
+def _link_start(client):
+    return client.post("/auth/oauth/google/start/")
+
+
+def _age_sessions(db) -> None:
+    for row in db.query(UserSession):
+        row.code_verified_at -= timedelta(minutes=11)
+    db.commit()
+
+
 def _callback(client, monkeypatch, userinfo=None, error=None):
     async def fake(self, request, **kwargs):
         if error is not None:
@@ -105,7 +115,7 @@ def _enter_code(client, res):
 
 class TestGoogleStart:
     def test_redirects_to_google_with_pkce(self, client, google_settings):
-        res = _start(client, intent="login", redirect="/dashboard")
+        res = _start(client, redirect="/dashboard")
         assert res.status_code == 302
         location = _location(res)
         assert location.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
@@ -118,7 +128,7 @@ class TestGoogleStart:
         ]
         assert "oauth_state" in res.cookies
 
-    def test_unconfigured_redirects(self, client, monkeypatch):
+    def test_unconfigured_redirects_to_sign_in(self, client, monkeypatch):
         from app.core.config import get_settings
 
         settings = get_settings()
@@ -129,9 +139,41 @@ class TestGoogleStart:
         assert res.status_code == 302
         assert _location(res).endswith("/sign-in?error=google_unavailable")
 
-    def test_link_without_session_goes_to_sign_in(self, client, google_settings):
-        res = _start(client, intent="link")
-        assert _location(res).endswith("/sign-in?redirect=/settings/security")
+
+class TestGoogleLinkStart:
+    def test_returns_google_url_with_the_proxy_redirect_uri(self, client, td_user, google_settings):
+        login(client, "td@test.com", "tdpass")
+        res = _link_start(client)
+        assert res.status_code == 200
+        url = res.json()["url"]
+        assert url.startswith("https://accounts.google.com/o/oauth2/v2/auth?")
+        query = parse_qs(urlparse(url).query)
+        assert query["redirect_uri"] == [
+            "http://localhost:3000/api/proxy/auth/oauth/google/callback"
+        ]
+        assert query["prompt"] == ["select_account"]
+        assert query["code_challenge_method"] == ["S256"]
+
+    def test_requires_sign_in(self, client, google_settings):
+        assert _link_start(client).status_code == 401
+
+    def test_old_session_needs_step_up(self, client, db, td_user, google_settings):
+        login(client, "td@test.com", "tdpass")
+        _age_sessions(db)
+        res = _link_start(client)
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+
+    def test_unconfigured_reports_unavailable(self, client, td_user, monkeypatch):
+        from app.core.config import get_settings
+
+        settings = get_settings()
+        monkeypatch.setattr(settings, "google_oauth_client_id", "")
+        monkeypatch.setattr(settings, "google_oauth_client_secret", "")
+        login(client, "td@test.com", "tdpass")
+        res = _link_start(client)
+        assert res.status_code == 503
+        assert res.json()["detail"] == "Google sign-in isn't available right now."
 
 
 class TestGoogleCallback:
@@ -353,7 +395,7 @@ class TestGoogleLink:
         self, client, db, td_user, google_settings, monkeypatch, mock_send_email
     ):
         login(client, "td@test.com", "tdpass")
-        _start(client, intent="link")
+        _link_start(client)
         res = _callback(
             client,
             monkeypatch,
@@ -383,7 +425,7 @@ class TestGoogleLink:
         )
         db.commit()
         login(client, "td@test.com", "tdpass")
-        _start(client, intent="link")
+        _link_start(client)
         res = _callback(
             client,
             monkeypatch,
@@ -406,7 +448,7 @@ class TestGoogleLink:
         )
         db.commit()
         login(client, "td@test.com", "tdpass")
-        _start(client, intent="link")
+        _link_start(client)
         res = _callback(
             client,
             monkeypatch,
@@ -422,7 +464,7 @@ class TestGoogleLink:
         self, client, db, td_user, other_user, google_settings, monkeypatch
     ):
         login(client, "td@test.com", "tdpass")
-        _start(client, intent="link")
+        _link_start(client)
         login(client, "other@test.com", "otherpass")
         res = _callback(
             client,
@@ -462,8 +504,25 @@ class TestIdentities:
         assert db.query(OAuthIdentity).count() == 0
         assert mock_send_email.await_count == 1
 
+    def test_unlink_on_an_old_session_needs_step_up(self, client, db, td_user):
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="old-sub",
+                email_at_provider="td@gmail.com",
+            )
+        )
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        _age_sessions(db)
+        res = client.delete("/users/me/identities/google/")
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+        assert db.query(OAuthIdentity).count() == 1
+
     def test_unlink_blocked_without_password(self, client, db, volunteer_no_password):
-        token = create_session(db, volunteer_no_password.id)
+        token = create_session(db, volunteer_no_password.id, code_verified=True)
         client.cookies.set("access_token", token)
         db.add(
             OAuthIdentity(
