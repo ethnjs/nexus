@@ -384,8 +384,8 @@ def accept_my_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Accept a membership an import added you to. It's linked to your account, and the details
-    the import entered for you are replaced by your own profile, which the tournament's staff
+    """Accept an invitation to the tournament. The membership is linked to your account, and the
+    details entered for you are replaced by your own profile, which the tournament's staff
     then see, with your age group when the tournament collects it. Accepting a membership that
     isn't pending changes nothing."""
     tournament = get_tournament(tournament_id, db)
@@ -406,8 +406,7 @@ def accept_my_membership(
         membership.accepted_at = now
         if tournament.collect_is_over_18 or tournament.collect_is_over_21:
             membership.age_consented_at = now
-        if membership.person is not None:
-            db.delete(membership.person)
+        membership.person = None
         log_action(
             db,
             tournament_id,
@@ -488,8 +487,8 @@ def membership_detail(
 
 # ---------------------------------------------------------------------------
 # PATCH /tournaments/{tournament_id}/members/{membership_id} — manage_members (rank-bound)
-# Staff override — day-of logistics only (notes). Onboarding data has no
-# write path here at all: it comes through the form write-through flow.
+# Notes, and a guest's details or guest/pending switch. Form answers have no
+# write path here: they come through the form write-through flow.
 # ---------------------------------------------------------------------------
 @router.patch("/{membership_id}/", response_model=MembershipFullResponse)
 def update_membership(

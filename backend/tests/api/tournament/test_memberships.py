@@ -4,6 +4,7 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import null
 
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
@@ -14,6 +15,7 @@ from app.models.models import (
     FormAnswer,
     FormField,
     FormResponse,
+    MembershipPerson,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipAvailability,
@@ -1376,28 +1378,34 @@ class TestRosterFilters:
             "alum@example.com",
         }
 
-    def test_profile_filters_never_match_a_pending_member(self, client, db, td_user, td_tournament):
-        """Matching would tell staff what a profile they can't see says."""
+    def test_profile_filters_match_a_pending_members_entered_details(
+        self, client, db, td_user, td_tournament
+    ):
+        """Staff see what was entered for someone who hasn't accepted, so filters match that and
+        not their account."""
         self._profiled_members(db, td_tournament.id)
         frosh = db.query(User).filter_by(email="frosh@example.com").one()
-        db.query(TournamentMembership).filter_by(user_id=frosh.id).one().accepted_at = None
+        membership = db.query(TournamentMembership).filter_by(user_id=frosh.id).one()
+        membership.accepted_at = None
+        db.add(
+            MembershipPerson(
+                membership=membership,
+                tournament_id=td_tournament.id,
+                email="frosh@example.com",
+                student_status="Non-Student",
+                employer="Acme",
+            )
+        )
         db.commit()
 
         login(client, "td@test.com", "tdpass")
         assert "frosh@example.com" not in self._roster(
             client, td_tournament.id, _cond("affiliation", "ucla")
         )
+        assert "frosh@example.com" in self._roster(
+            client, td_tournament.id, _cond("affiliation", "acme")
+        )
         assert self._roster(client, td_tournament.id, _cond("year_level", 1)) == set()
-        # Negated, a pending member always matches, which says nothing either.
-        negated = client.get(
-            f"/tournaments/{td_tournament.id}/members/",
-            params={
-                "filter": json.dumps(
-                    {"op": "and", "conditions": [_cond("affiliation", "ucla", op="none_of")]}
-                )
-            },
-        ).json()
-        assert frosh.id in {r["user"]["id"] for r in negated}
 
     def test_affiliation_filter_combines_with_name_search(self, client, db, td_user, td_tournament):
         """The search joins User into the outer query; the filter's EXISTS must
@@ -2815,21 +2823,27 @@ def test_age_disclosure_not_found_without_membership(client, td_tournament, td_u
 
 
 def _pending_member(db, tournament, user):
-    """`user` as an import leaves an account that existed before it, with a profile and an
-    age staff mustn't see yet."""
+    """`user`, whose account existed before an import invited them: not linked yet, with what the
+    import entered, and found by their verified email."""
     tournament.collect_is_over_18 = True
-    user.phone = "5551234567"
     user.pronouns = "they/them"
-    user.shirt_size = "M"
     user.date_of_birth = date(1990, 1, 1)
-    membership = _make_membership(db, tournament.id, user.id, source="import")
-    membership.accepted_at = None
-    membership.notes = "Staff note"
+    user.email_verified = True
+    membership = _make_membership(db, tournament.id, None, source="import", accepted_at=null())
+    db.add(
+        MembershipPerson(
+            membership=membership,
+            tournament_id=tournament.id,
+            first_name="Entered",
+            email=user.email.upper(),
+            phone="5551234567",
+        )
+    )
     db.commit()
     return membership
 
 
-def test_pending_import_member_is_hidden_until_accepted(
+def test_invited_member_accepts_by_verified_email(
     client, db, td_user, td_tournament, other_user, other_tournament
 ):
     membership = _pending_member(db, td_tournament, other_user)
@@ -2837,34 +2851,33 @@ def test_pending_import_member_is_hidden_until_accepted(
 
     login(client, "td@test.com", "tdpass")
     detail = client.get(detail_url).json()
-    roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
-    row = next(m for m in roster if m["id"] == membership.id)
-    for read in (detail, row):
-        assert read["is_pending"] is True
-        assert read["user"]["first_name"] == "Other"
-        assert {"email", "phone", "pronouns", "shirt_size"}.isdisjoint(read["user"])
-        assert {"notes", "is_over_18"}.isdisjoint(read)
-        # What the import wrote still shows.
-        assert read["source"] == "import"
-    assert client.patch(detail_url, json={"notes": "New"}).json().get("notes") is None
+    # Staff see what was entered, never the account it'll link to.
+    assert detail["is_pending"] is True
+    assert (detail["user"]["id"], detail["user"]["first_name"], detail["user"]["phone"]) == (
+        None,
+        "Entered",
+        "5551234567",
+    )
+    assert "is_over_18" not in detail
+    # Only a guest's details are staff's to edit.
+    assert client.patch(detail_url, json={"person": {"first_name": "X"}}).status_code == 409
 
     login(client, "other@test.com", "otherpass")
-
-    # The staff of another tournament (other_user owns one) see the tournaments on a profile,
-    # which mustn't name this one until it's accepted.
-    def tournaments_on_profile():
-        roster = client.get(
-            f"/tournaments/{other_tournament.id}/members/", params={"fields": "profile"}
-        ).json()
-        row = next(m for m in roster if m["user"]["id"] == other_user.id)
-        return {t["tournament_id"] for t in row["user"]["tournament_memberships"]}
-
-    assert tournaments_on_profile() == {other_tournament.id}
-    # The member accepts before anything else; that answers the age prompt too.
+    # An unverified account can't claim someone's invitation by having their email.
+    other_user.email_verified = False
+    db.commit()
+    assert client.get(f"/tournaments/{td_tournament.id}/members/me/").json()["id"] is None
+    other_user.email_verified = True
+    db.commit()
     me = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
-    assert (me["needs_acceptance"], me["needs_age_consent"]) == (True, False)
+    assert (me["id"], me["needs_acceptance"], me["needs_age_consent"]) == (
+        membership.id,
+        True,
+        False,
+    )
+    assert td_tournament.id in {t["id"] for t in client.get("/tournaments/me/").json()}
+
     accepted = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
-    assert accepted.status_code == 200
     assert (accepted.json()["needs_acceptance"], accepted.json()["needs_age_consent"]) == (
         False,
         False,
@@ -2873,16 +2886,21 @@ def test_pending_import_member_is_hidden_until_accepted(
     client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
     entries = db.query(AuditLogEntry).filter_by(action="membership_accepted").all()
     assert [(e.actor_id, e.target_id) for e in entries] == [(other_user.id, membership.id)]
-    assert tournaments_on_profile() == {other_tournament.id, td_tournament.id}
+    db.expire_all()
+    linked = db.get(TournamentMembership, membership.id)
+    assert (linked.user_id, linked.person) == (other_user.id, None)
 
+    # Their own profile replaces the entered details.
     login(client, "td@test.com", "tdpass")
     detail = client.get(detail_url).json()
-    assert detail["is_pending"] is False
-    assert (detail["user"]["email"], detail["user"]["pronouns"]) == ("other@test.com", "they/them")
-    assert (detail["notes"], detail["is_over_18"]) == ("New", True)
+    assert (detail["user"]["first_name"], detail["user"]["pronouns"], detail["is_over_18"]) == (
+        "Other",
+        "they/them",
+        True,
+    )
 
 
-def test_pending_import_member_declines_by_leaving(client, db, td_tournament, other_user):
+def test_invited_member_declines_by_leaving(client, db, td_tournament, other_user):
     membership = _pending_member(db, td_tournament, other_user)
     membership_id = membership.id
 
@@ -2901,6 +2919,69 @@ def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, othe
     login(client, "other@test.com", "otherpass")
     assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
     assert db.query(AuditLogEntry).filter_by(action="membership_declined").count() == 0
+
+
+def test_staff_add_edit_and_switch_a_guest(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    login(client, "other@test.com", "otherpass")
+    assert client.post(members_url, json={"person": {"first_name": "Pat"}}).status_code == 403
+
+    login(client, "td@test.com", "tdpass")
+    assert client.post(members_url, json={"person": {"first_name": " "}}).status_code == 422
+    added = client.post(
+        members_url, json={"person": {"first_name": "Pat", "phone": "(555) 123-4567"}}
+    )
+    assert added.status_code == 201
+    guest = added.json()
+    assert (guest["is_guest"], guest["is_pending"], guest["user"]["id"]) == (True, False, None)
+    assert guest["user"]["phone"] == "5551234567"
+    url = f"{members_url}{guest['id']}/"
+
+    edited = client.patch(url, json={"person": {"first_name": "Pat", "last_name": "Parent"}})
+    assert edited.json()["user"]["last_name"] == "Parent"
+    changes = db.query(AuditLogEntry).filter_by(action="member_details_updated").one()
+    assert {c["field"] for c in changes.extra_data["changes"]} == {"last_name", "phone"}
+
+    # Inviting them needs an email, which gets an invited account made and linked.
+    assert client.patch(url, json={"is_guest": False}).status_code == 422
+    client.patch(url, json={"person": {"first_name": "Pat", "email": "Pat@Example.com"}})
+    switched = client.patch(url, json={"is_guest": False, "send_email": True}).json()
+    assert (switched["is_guest"], switched["is_pending"], switched["is_invited"]) == (
+        False,
+        True,
+        True,
+    )
+    invited = db.query(User).filter_by(email="pat@example.com").one()
+    assert (invited.status, invited.first_name) == ("invited", "Pat")
+    assert mock_send_email.call_args.args[0] == "pat@example.com"
+    assert "/sign-up?" in mock_send_email.call_args.args[2]
+
+    # Back to a guest lets the invited account go.
+    back = client.patch(url, json={"is_guest": True}).json()
+    assert (back["is_guest"], back["user"]["id"]) == (True, None)
+    switches = db.query(AuditLogEntry).filter_by(action="member_switched").all()
+    assert [(e.extra_data["to"], e.extra_data["emailed"]) for e in switches] == [
+        ("pending", True),
+        ("guest", False),
+    ]
+    # An accepted member can't become a guest.
+    td_row = next(m for m in client.get(members_url).json() if m["user"]["id"] == td_user.id)
+    assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
+
+
+def test_guest_with_a_members_email_is_flagged(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    client.post(members_url, json={"person": {"first_name": "T", "email": "TD@test.com"}})
+    client.post(members_url, json={"person": {"first_name": "Someone", "email": "x@test.com"}})
+    flagged = {m["user"]["email"] for m in client.get(members_url).json() if m["also_member"]}
+    assert flagged == {"td@test.com"}
+    # One email per tournament among entered details.
+    taken = client.post(members_url, json={"person": {"email": "x@test.com"}})
+    assert taken.status_code == 409
 
 
 def test_age_disclosure_unauthenticated_forbidden(client, td_tournament):

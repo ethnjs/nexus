@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from openpyxl import Workbook
+from sqlalchemy import or_
 
 from app.api.routes.form_imports import get_google_client
 from app.core.form.import_sources import Cell, SourceTable
@@ -16,6 +17,7 @@ from app.models.models import (
     Form,
     FormField,
     FormResponse,
+    MembershipPerson,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipTrackStatus,
@@ -314,13 +316,23 @@ def _run(client, form, rows, dry_run=False, filename="people.csv", **data):
     )
 
 
-def _response(db, form, user):
+def _member(db, tournament, email):
+    """The membership for `email`: on its account, or entered for a pending member or guest."""
     return (
-        db.query(FormResponse)
-        .join(TournamentMembership, FormResponse.membership_id == TournamentMembership.id)
-        .filter(FormResponse.form_id == form.id, TournamentMembership.user_id == user.id)
-        .one_or_none()
+        db.query(TournamentMembership)
+        .outerjoin(User, User.id == TournamentMembership.user_id)
+        .outerjoin(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
+        .filter(
+            TournamentMembership.tournament_id == tournament.id,
+            or_(User.email == email, MembershipPerson.email == email),
+        )
+        .one()
     )
+
+
+def _response(db, form, email):
+    membership = _member(db, form.tournament, email)
+    return db.query(FormResponse).filter_by(form_id=form.id, membership_id=membership.id).one()
 
 
 def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, other_user):
@@ -335,26 +347,25 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     assert (preview["imported"], preview["invited_users"], preview["existing_users"]) == (2, 1, 1)
     assert preview["new_memberships"] == 2
     assert [(p["row"], p["skipped"]) for p in preview["problems"]] == [(3, False)]
-    people = {p["email"]: p for p in preview["people"]}
-    assert (people["ann@example.com"]["name"], people["ann@example.com"]["new_account"]) == (
+    people = {p["row"]: p for p in preview["people"]}
+    assert (people[2]["name"], people[2]["new_account"], people[2]["guest"]) == (
         "Ann Lee",
         True,
-    )
-    assert (people["other@test.com"]["new_account"], people["other@test.com"]["new_member"]) == (
         False,
-        True,
     )
-    # Previews are read before the rollback, so they show what the import writes.
-    ann_preview = preview["member_previews"]["ann@example.com"]
-    assert (ann_preview["user"]["first_name"], ann_preview["is_invited"]) == ("Ann", True)
-    # An account that existed before the import is previewed as pending, like the real run
-    # leaves it: the sheet supplied Ann's profile, but not other_user's.
-    assert (ann_preview["is_pending"], ann_preview["user"]["email"]) == (False, "ann@example.com")
-    other_preview = preview["member_previews"]["other@test.com"]
-    assert other_preview["is_pending"] is True and "email" not in other_preview["user"]
-    assert set(preview["member_previews"]) == {"ann@example.com", "other@test.com"}
-    one = _run(client, form, rows, dry_run=True, preview_email="Other@test.com").json()
-    assert set(one["member_previews"]) == {"other@test.com"}
+    assert (people[3]["new_account"], people[3]["new_member"]) == (False, True)
+    # Previews are read before the rollback, so they show what the import writes: everyone is
+    # invited and shown as the sheet has them, and an account that existed isn't linked.
+    ann_preview = preview["member_previews"]["2"]
+    assert (ann_preview["is_invited"], ann_preview["is_pending"]) == (True, True)
+    other_preview = preview["member_previews"]["3"]
+    assert (other_preview["is_pending"], other_preview["user"]["id"]) == (True, None)
+    assert (other_preview["user"]["first_name"], other_preview["user"]["email"]) == (
+        "Zed",
+        "other@test.com",
+    )
+    one = _run(client, form, rows, dry_run=True, preview_row="3").json()
+    assert set(one["member_previews"]) == {"3"}
     db.expire_all()
     assert db.query(User).filter_by(email="ann@example.com").first() is None
 
@@ -367,58 +378,118 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
         "Ann",
         "Lee",
     )
-    assert db.query(TournamentMembership).filter_by(user_id=ann.id).one().source == "import"
-    response = _response(db, form, ann)
+    ann_membership = _member(db, td_tournament, "ann@example.com")
+    assert (ann_membership.source, ann_membership.user_id, ann_membership.accepted_at) == (
+        "import",
+        ann.id,
+        None,
+    )
+    response = _response(db, form, "ann@example.com")
     tz = ZoneInfo(td_tournament.timezone)
     assert response.submitted_at == datetime(2026, 11, 13, 14, 2, 33, tzinfo=tz)
     answers = {a.field_id: a.value for a in response.answers}
     assert answers[shirt.id]["label"] == "M"
     # The bad Shirt cell drops only that answer; the grid still imports.
-    other_answers = {a.field_id for a in _response(db, form, other_user).answers}
+    other_answers = {a.field_id for a in _response(db, form, "other@test.com").answers}
     assert {shirt.id, grid.id} & other_answers == {grid.id}
-    # An existing account is attached, never rewritten.
+    # An account that existed is neither linked nor rewritten until its owner accepts.
+    other_membership = _member(db, td_tournament, "other@test.com")
+    assert (other_membership.user_id, other_membership.person.first_name) == (None, "Zed")
     assert other_user.first_name != "Zed"
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
     assert entry.extra_data["invited_user_ids"] == [ann.id]
-    # The roster marks the account the import created, and only that one.
+    # Invited marks only the account the import created; both are pending.
     roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
-    invited = {m["user"]["email"] for m in roster if m["is_invited"]}
-    assert invited == {"ann@example.com"}
-    assert {m["user"]["id"] for m in roster if m["is_pending"]} == {other_user.id}
+    assert {m["user"]["email"] for m in roster if m["is_invited"]} == {"ann@example.com"}
+    assert {m["user"]["email"] for m in roster if m["is_pending"]} == {
+        "ann@example.com",
+        "other@test.com",
+    }
 
 
-def test_import_fills_new_accounts_profiles(client, db, td_user, td_tournament):
+def test_reimport_replaces_entered_details_until_accepted(client, db, td_user, td_tournament):
     university = University(name="Profile Test University", abbreviation="PTU")
     db.add(university)
     db.commit()
     login(client, "td@test.com", "tdpass")
+    header = b"Email,Name,University/Employer,Year in school,T-shirt size\n"
     csv = (
-        b"Email,Name,University/Employer,Year in school,T-shirt size\n"
-        b"stu@example.com,Stu Dent,PTU,Sophomore,Large\n"
-        b"td@test.com,Someone Else,Acme,Alumni,Huge\n"
-        b"new@example.com,New Person,,,Huge\n"
+        header
+        + b"stu@example.com,Stu Dent,PTU,Sophomore,Large\n"
+        + b"td@test.com,Someone Else,Acme,Alumni,Huge\n"
+        + b"new@example.com,New Person,,,Huge\n"
     )
     form_id = _create(
         client, td_tournament, files={"file": ("people.csv", csv, "text/csv")}
     ).json()["id"]
-    res = client.post(
-        f"/forms/{form_id}/import/",
-        data={"dry_run": "false"},
-        files={"file": ("people.csv", csv, "text/csv")},
-    )
-    assert res.json()["imported"] == 3
-    # An unreadable profile cell matters only for an account the import creates.
-    assert [p["email"] for p in res.json()["problems"]] == ["new@example.com"]
+
+    def run(body):
+        return client.post(
+            f"/forms/{form_id}/import/",
+            data={"dry_run": "false"},
+            files={"file": ("people.csv", body, "text/csv")},
+        ).json()
+
+    report = run(csv)
+    assert report["imported"] == 3
+    # An unreadable profile cell matters only where it's written: not for td, who accepted.
+    assert [p["email"] for p in report["problems"]] == ["new@example.com"]
     db.expire_all()
-    stu = db.query(User).filter_by(email="stu@example.com").one()
-    assert (stu.university_id, stu.student_status, stu.year_level, stu.shirt_size) == (
+    stu = _member(db, td_tournament, "stu@example.com")
+    assert (stu.person.university_id, stu.person.year_level, stu.person.shirt_size) == (
         university.id,
-        "Undergraduate",
         2,
         "L",
     )
-    # An existing account's profile is never changed.
     assert db.get(User, td_user.id).employer is None
+    assert _member(db, td_tournament, "td@test.com").person is None
+
+    run(header + b"stu@example.com,Stu Dent,PTU,Junior,\n")
+    db.expire_all()
+    stu = _member(db, td_tournament, "stu@example.com")
+    # The entered details follow the newest row; the invited account keeps its first profile.
+    assert (stu.person.year_level, stu.person.shirt_size) == (3, None)
+    assert db.query(User).filter_by(email="stu@example.com").one().year_level == 2
+
+
+def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_email):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
+    rows = [",,Pat Parent,M,,\n", ",other@test.com,Zed Q,M,,\n", ",,,M,,\n"]
+    report = client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": "false", "send_emails": "true"},
+        files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
+    ).json()
+    assert [(p["row"], p["email"], p["guest"]) for p in report["people"]] == [
+        (2, None, True),
+        (3, "other@test.com", True),
+    ]
+    assert [(p["row"], p["message"]) for p in report["problems"] if p["skipped"]] == [
+        (4, "no email and no name")
+    ]
+    # A guest's email never links them to its account, and guests aren't emailed.
+    assert report["existing_users"] == 0
+    assert mock_send_email.call_count == 0
+    db.expire_all()
+    pat = db.query(MembershipPerson).filter_by(first_name="Pat").one().membership
+    assert (pat.is_guest, pat.user_id, pat.accepted_at) == (True, None, None)
+    added = db.query(AuditLogEntry).filter_by(action="member_added").all()
+    assert {e.extra_data["guest"] for e in added} == {True}
+
+    # Re-importing matches a guest without an email by name, ignoring case.
+    again = _run(client, form, [",,pat parent,L,,\n"]).json()
+    assert (again["new_memberships"], again["overwritten_responses"]) == (0, 1)
+    # Two such guests with the name can't be told apart, so the row is skipped.
+    client.post(
+        f"/tournaments/{td_tournament.id}/members/",
+        json={"person": {"first_name": "Pat", "last_name": "Parent"}},
+    )
+    twice = _run(client, form, [",,Pat Parent,L,,\n"]).json()
+    assert [p["message"] for p in twice["problems"] if p["skipped"]] == [
+        "2 guests without an email have this name"
+    ]
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
@@ -440,9 +511,8 @@ def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
     skipped = sorted(p["row"] for p in report["problems"] if p["skipped"])
     assert skipped == [3, 4, 5]
     db.expire_all()
-    ann = db.query(User).filter_by(email="ann@example.com").one()
     # The newer row wins though it comes first.
-    assert _response(db, form, ann).submitted_at.day == 13
+    assert _response(db, form, "ann@example.com").submitted_at.day == 13
     assert db.query(User).filter_by(email="gone@example.com").one().status == "deactivated"
 
 
@@ -459,10 +529,8 @@ def test_reimport_overwrites_people_in_the_file_and_keeps_the_rest(
     report = _run(client, form, [",ann@example.com,Ann Lee,,AM,\n"]).json()
     assert (report["overwritten_responses"], report["new_memberships"]) == (1, 0)
     db.expire_all()
-    ann = db.query(User).filter_by(email="ann@example.com").one()
-    bo = db.query(User).filter_by(email="bo@example.com").one()
-    assert shirt.id not in {a.field_id for a in _response(db, form, ann).answers}
-    assert shirt.id in {a.field_id for a in _response(db, form, bo).answers}
+    assert shirt.id not in {a.field_id for a in _response(db, form, "ann@example.com").answers}
+    assert shirt.id in {a.field_id for a in _response(db, form, "bo@example.com").answers}
 
 
 def test_import_writes_through_track_status(client, db, td_user, td_tournament):
@@ -544,7 +612,7 @@ def test_imported_answers_show_on_members_and_claim_emails(
         files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
     )
     assert (res.json()["sign_up_emails"], res.json()["sign_in_emails"]) == (1, 1)
-    # A new account is asked to sign up and an active one to sign in, each linked to their
+    # A new account is invited to sign up and an active one to sign in, each linked to their
     # response; td@test.com was already in the tournament, so hears nothing.
     sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
     assert sent.keys() == {"ann@example.com", "other@test.com"}
@@ -553,8 +621,8 @@ def test_imported_answers_show_on_members_and_claim_emails(
 
     db.expire_all()
     ann = db.query(User).filter_by(email="ann@example.com").one()
-    membership = db.query(TournamentMembership).filter_by(user_id=ann.id).one()
-    other_membership = db.query(TournamentMembership).filter_by(user_id=other_user.id).one()
+    membership = _member(db, td_tournament, "ann@example.com")
+    other_membership = _member(db, td_tournament, "other@test.com")
     # Each person gets their own entries: an account only for the one the import created, and
     # each email logged after sending, with whether it went out.
     entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()

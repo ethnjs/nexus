@@ -769,8 +769,8 @@ class TournamentMembership(Base):
     __tablename__ = "tournament_memberships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    # Null for a guest, and for a pending member whose account existed before the import, until
-    # they accept. Either way `person` holds who they are.
+    # Null for a guest, and for a pending member whose account existed before they were invited,
+    # until they accept. Either way `person` holds who they are.
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     tournament_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
@@ -790,8 +790,8 @@ class TournamentMembership(Base):
     # only catch up at the next progress call.
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # Null while a member an import added hasn't accepted (staff see their `person` until then),
-    # and always for a guest.
+    # Null while an invited member hasn't accepted (staff see their `person` until then), and
+    # always for a guest. See backend/docs/guests-and-pending-members.md.
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     # Consent covers both is_over_18 and is_over_21. Null is unanswered: declining deletes the

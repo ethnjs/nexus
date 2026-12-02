@@ -1,37 +1,46 @@
 ---
 title: v1.10.0-beta
-description: Import volunteer data, automatically assign roles through invites, and run one-track tournaments without track clutter
+description: Import volunteer data, track guests without accounts, automatically assign roles through invites, and run one-track tournaments without track clutter
 date: 2026-12-02T12:00:00-08:00
 ---
 
-If your volunteers already filled out a Google Form, you can now import their responses into NEXUS instead of asking everyone to fill out a form again. Invites can assign roles and can be emailed from the Invites page. Tournaments with only one track no longer show track options that have only one answer.
+If your volunteers already filled out a Google Form, you can now import their responses into NEXUS instead of asking everyone to fill out a form again, and track guests like parent volunteers without NEXUS accounts. Invites can assign roles and can be emailed from the Invites page. Tournaments with only one track no longer show track options that have only one answer.
 
 ## What's new
 
 ### Imports
 
-Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person whose email is on it, and an account is created for those without a NEXUS account.
+Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person it's about, who is invited to join the tournament.
 
-- On the Forms page, choose **Import**, then paste a Google Sheets link or upload a file. For a Google Sheet, share it with the address shown, and add the Google Form's edit link if you have it.
+- On the Members or Forms page, choose **Import**, then paste a Google Sheets link or upload a file. For a Google Sheet, share it with the address shown, and add the Google Form's edit link if you have it. The Import button's menu on the Members page lists your imports.
 - NEXUS sets up an import form for you. With a Google Form, it copies its questions, wording and choices. Without one, it guesses a question for each column.
-- Each question shows the column it reads from and where its answers are saved: the person's account (email, name, phone), their profile (pronouns, school or employer, year in school, major, shirt size, etc.), a tournament data preset like Track Status, or a custom field.
+- Each question shows the column it reads from and where its answers are saved: the person's details (email, name, phone, pronouns, school or employer, year in school, major, shirt size, etc.), a tournament data preset like Track Status, or a custom field.
 - A checklist beside the builder shows which columns are used, and clicking one opens its question.
 - Choose **Run import** to check the rows first. The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything. It also lists everyone in the file: click someone to see their member panel as it will look after the import, so you can check that availability, event preferences and other answers land where you expect. Then import.
-- Imported people join the tournament, and their answers show on the Members page like any other form's. Members can open their imported response from their overview, but they can't edit it.
-- People who already had a NEXUS account are asked to accept before you see anything they didn't give you. Until then, the Members page shows them with a **Pending** badge, and you see only what you imported: no contact info, profile, pronouns or age group. They accept or leave the next time they open the tournament or their imported response. If they leave, their imported response is deleted.
-- Running an import again replaces the responses of the people in the file and keeps everyone else's.
-- The audit log records each account an import creates, each person it adds to the tournament, each email it sends, including whether the email went out, and whether each person with an existing account accepted or left.
+- Imported people are invited: they show on the Members page with a **Pending** badge until they accept, and you see the details from your file in the meantime. Their answers show like any other form's. Once they accept, their own NEXUS profile replaces the imported details.
+- People accept, or leave, the next time they sign in and open the tournament or their imported response. Leaving deletes their imported response. Members can open their imported response from their overview, but they can't edit it.
+- Running an import again replaces the responses, and the imported details of anyone who hasn't accepted, for the people in the file. Everyone else's are kept.
+- The audit log records each account an import creates, each person it adds, each email it sends, including whether it went out, and who accepted or left.
 
-### Emails for imported people
+### Invitation emails
 
-Turn on **Email people** when you import to let the people you added know.
+Turn on **Email people** when you import to invite the people you added.
 
-- Someone new to NEXUS gets an email to create their account.
-- Someone who already has an account gets an email to sign in, and is asked to accept joining the tournament.
+- Someone new to NEXUS is invited to create their account, then accept.
+- Someone who already has an account is invited to sign in and accept.
 - Both emails take them to their imported response afterward.
 - Only people the import adds to the tournament are emailed, so importing again never emails anyone twice.
-- Members who haven't created their account yet show an **Invited** badge on the Members page.
-- Filter the Members page by **Account** (Invited or Active) to find who still needs to sign up, and by **Join method** to see only imported people, or only those who joined through an invite, the public link or by hand.
+- People who haven't created their account yet also show an **Invited** badge.
+- Filter the Members page by **Status** (Member, Invited, Pending or Guest), and by **Join method** to see only imported people, or only those who joined through an invite, the public link or by hand.
+
+### Guests
+
+Track people who won't make a NEXUS account, like parent volunteers or VIPs, so they still count in your numbers and can be assigned.
+
+- Choose **Add guest** on the Members page and fill in their details. A guest's email is only for reaching them: it never links them to an account, and guests are never emailed.
+- Turn on **Add as guests** for an import, in the import's settings or the Run import dialog, and everyone in the file joins as a guest. Rows need an email or a name, and importing again matches guests without an email by name.
+- Edit a guest's details from their member panel. To invite a guest to make an account after all, turn on **Ask them to make an account** there, and optionally email them. **Make guest** on an invited member's panel does the reverse.
+- If someone joins on their own with a guest's email, the guest shows an **Also a member** badge so you can remove the duplicate.
 
 ### Grid questions
 
@@ -80,4 +89,4 @@ When a tournament has only one track, track options that could only have one ans
 - **Invite staff** is gone from General settings and from the setup checklist. Use **Send email** on the Invites page instead.
 - **Sent** means the email was accepted for delivery. An address that doesn't exist can still bounce afterward, and NEXUS doesn't show bounces yet.
 - In the audit log, staff invite entries are now called **Invite email sent**.
-- Profile details from an import fill in only the accounts it creates. Importing again won't update them, even to fix a mistake, so check the dry run first
+- Imported details follow the newest import only until someone accepts. After that, their own profile is shown and importing again won't change it, so check the dry run first.

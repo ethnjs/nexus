@@ -578,7 +578,7 @@ const DESCRIBERS: Record<
   }),
 
   membership_accepted: () => ({
-    summary: "Accepted being imported, so staff now see their contact info and profile",
+    summary: "Accepted the invitation to join, so staff now see their own profile",
   }),
 
   member_details_updated: (e) => {
@@ -596,7 +596,7 @@ const DESCRIBERS: Record<
   }),
 
   membership_declined: () => ({
-    summary: "Declined being imported and left the tournament",
+    summary: "Declined the invitation to join and left the tournament",
   }),
 
   import_email_sent: (e) => ({

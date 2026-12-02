@@ -433,7 +433,7 @@ export function MemberPanel({
       {confirmingGuest && full && (
         <ConfirmModal
           title="Make them a guest?"
-          description="They won't be asked to make an account, and an account an import made for them is let go. You can edit their details as a guest."
+          description="They won't be asked to make an account, and an account made for them when they were invited is let go. You can edit their details as a guest."
           confirmLabel="Make guest"
           variant="primary"
           onConfirm={async () => {
