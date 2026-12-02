@@ -331,6 +331,16 @@ class TestStaffCommands:
             "data": {"flags": EPHEMERAL},
         }
 
+    def test_a_pending_member_holds_no_permission(
+        self, client, db, discord_on, link, td_tournament
+    ):
+        coordinator = _make_user(db, "vc@test.com")
+        _link_discord(db, coordinator, "5006")
+        grant_role(db, td_tournament, coordinator, "Volunteer Coordinator").accepted_at = None
+        db.commit()
+        res = _post(client, _command("setup", user_id="5006"))
+        assert _content(res) == "You need the Manage Discord permission in NEXUS to run this."
+
     @pytest.mark.parametrize("status", ["deactivated", "locked"])
     def test_refused_for_an_inactive_account(self, client, db, discord_on, link, td_user, status):
         _link_discord(db, td_user, TD_DISCORD)
@@ -691,6 +701,15 @@ class TestVerifyButton:
         grant_role(db, td_tournament, volunteer, "Volunteer", track_id=track_id)
         content = _content(_post(client, _click("nexus:verify:777", user_id="5011")))
         assert content.startswith("lobot hasn't finished setting up this server yet.")
+        assert db.query(DiscordSyncMark).count() == 0
+
+    def test_pending_member_is_asked_to_accept(self, client, db, discord_on, link, td_tournament):
+        volunteer = _make_user(db, "vol@test.com")
+        _link_discord(db, volunteer, "5012")
+        grant_role(db, td_tournament, volunteer, "Volunteer").accepted_at = None
+        db.commit()
+        content = _content(_post(client, _click("nexus:verify:777", user_id="5012")))
+        assert content.startswith("You haven't accepted your invitation to")
         assert db.query(DiscordSyncMark).count() == 0
 
     def test_roles_on_another_track_dont_count(self, client, db, discord_on, link, td_tournament):

@@ -1,7 +1,7 @@
 """Who passes a server's gate, and which managed roles each member should hold.
 
 A Discord member is eligible when their account is linked to an active NEXUS user who owns the
-tournament, or whose membership holds any assignment on the server's track or any
+tournament, or whose accepted membership holds any assignment on the server's track or any
 tournament-wide one, while the tournament isn't archived and the track isn't being deleted.
 Site admins get no special treatment."""
 

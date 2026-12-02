@@ -221,6 +221,12 @@ def admin_update_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="An invited account becomes active when its owner signs up",
         )
+    if updates.get("status") == "invited" and user.status != "invited":
+        # Invited accounts come from imports and guests; one set here could never be activated.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account can't be set to invited",
+        )
 
     # Deactivated and locked users lose their Discord roles; reactivated ones get them back.
     if "status" in updates and updates["status"] != user.status:

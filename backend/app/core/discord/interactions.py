@@ -33,6 +33,7 @@ from app.core.discord.previews import (
 )
 from app.core.oauth import frontend_redirect
 from app.core.tournament import tournament_display_name
+from app.core.tournament.memberships import get_membership_by_user
 from app.core.tournament.permissions import MANAGE_DISCORD, has_permission
 from app.models.discord import DiscordGuildLink
 from app.models.models import (
@@ -180,6 +181,12 @@ def _verify(db: Session, link: DiscordGuildLink, discord_user_id: str) -> dict[s
         return inactive
     if not is_eligible(db, link, user):
         where = f"{tournament_display_name(link.tournament)} ({link.track.name})"
+        membership = get_membership_by_user(db, link.tournament_id, user.id)
+        if membership is not None and membership.is_pending:
+            return reply(
+                f"You haven't accepted your invitation to {where} yet. Once you accept it in "
+                "NEXUS, you're verified automatically."
+            )
         return reply(
             f"Your NEXUS account ({user_label(user)}) doesn't have a role or assignment in {where}. "
             "Contact the tournament director."

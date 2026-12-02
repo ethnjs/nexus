@@ -664,14 +664,13 @@ def leave_tournament(
 
     mark_users(db, tournament_id, [current_user.id], [None])
     if m.is_pending:
-        log_action(
-            db,
-            tournament_id,
-            current_user.id,
-            MEMBERSHIP_DECLINED,
-            target_type="membership",
-            target_id=m.id,
+        # Staff never saw this account, so the entry names the person as entered.
+        entry = log_action(
+            db, tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
         )
+        person = audit_person(m)
+        entry.actor_name = person["name"] or person["email"]
+        entry.actor_email = person["email"]
     db.delete(m)
     db.commit()
 
