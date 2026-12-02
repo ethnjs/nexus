@@ -597,6 +597,8 @@ def load_default_events(
         db.add(event)
         created.append(event)
 
+    if sole_track is not None and created:
+        mark_servers(db, tournament_id, "structure", track_id=sole_track.id)
     db.commit()
     for event in created:
         db.refresh(event)
