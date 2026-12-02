@@ -288,6 +288,43 @@ class TestListForms:
         res = client.get(f"/chapters/{chapter.id}/forms/")
         assert res.status_code == 403
 
+    def test_admin_lists_every_tournaments_forms(
+        self,
+        client,
+        db,
+        admin_user,
+        td_user,
+        td_tournament,
+        other_user,
+        other_tournament,
+        chapter,
+    ):
+        onboarding = _make_form(db, td_user, td_tournament, name="Onboarding")
+        db.add(
+            TournamentForm(
+                form_id=onboarding.id, tournament_id=td_tournament.id, is_onboarding=True, order=1
+            )
+        )
+        _make_form(db, other_user, other_tournament, name="Other", kind="import")
+        _make_chapter_form(db, td_user, chapter, name="Chapter")
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        res = client.get("/admin/forms/")
+        assert res.status_code == 200
+        by_name = {f["name"]: f for f in res.json()}
+        assert set(by_name) == {"Onboarding", "Other"}
+        assert by_name["Onboarding"]["is_onboarding"] is True
+        assert by_name["Onboarding"]["tournament_name"] == td_tournament.name
+        assert td_tournament.season_year is not None
+        assert by_name["Onboarding"]["tournament_year"] == td_tournament.season_year
+        assert by_name["Other"]["is_onboarding"] is False
+        assert by_name["Other"]["kind"] == "import"
+        assert by_name["Other"]["tournament_id"] == other_tournament.id
+
+    def test_admin_list_forbidden_to_tournament_owner(self, client, db, td_user, td_tournament):
+        login(client, "td@test.com", "tdpass")
+        assert client.get("/admin/forms/").status_code == 403
+
 
 # ---------------------------------------------------------------------------
 # GET /tournaments/{tournament_id}/forms/field-keys/

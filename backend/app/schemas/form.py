@@ -389,6 +389,18 @@ class FormListRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class AdminFormRead(BaseModel):
+    id: str
+    name: str
+    status: Literal["draft", "published", "archived"]
+    kind: Literal["standard", "import"] = "standard"
+    is_onboarding: bool = False
+    tournament_id: int
+    tournament_name: str
+    # Null while the tournament has no dates.
+    tournament_year: int | None = None
+
+
 class FieldKeyFormRef(BaseModel):
     id: str
     name: str
