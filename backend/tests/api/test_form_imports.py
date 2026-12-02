@@ -9,7 +9,7 @@ from openpyxl import Workbook
 from sqlalchemy import or_
 
 from app.api.routes.form_imports import get_google_client
-from app.core.form.import_sources import Cell, SourceTable
+from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.tournament.permissions import MANAGE_FORMS
 from app.main import app
 from app.models.models import (
@@ -38,6 +38,12 @@ CSV = (
 class FakeGoogle:
     def __init__(self):
         self.read_tabs: list[str] = []
+        # Each file's share list; unlisted files are shared with the TD.
+        self.shared_with: dict[str, set[str]] = {}
+
+    def require_shared_with(self, file_id, email, what):
+        if email not in self.shared_with.get(file_id, {"td@test.com"}):
+            raise ImportSourceError(f"That {what} isn't shared with your NEXUS email, {email}.")
 
     def sheet_tabs(self, spreadsheet_id):
         return [SheetTab(gid=0, title="Notes"), SheetTab(gid=77, title="Form Responses 1")]
@@ -171,6 +177,45 @@ def test_google_sheet_with_form(client, db, td_user, td_tournament, google):
     assert res.json()["source"]["headers"] == ["Email Address", "Shirt"]
     missing = client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Gone"})
     assert missing.status_code == 422
+
+
+def test_google_files_are_read_only_for_people_they_are_shared_with(
+    client, db, td_user, td_tournament, other_user, other_tournament, admin_user, google
+):
+    sheet = "https://docs.google.com/spreadsheets/d/abc123/edit"
+    google_form = "https://docs.google.com/forms/d/form9/edit"
+    login(client, "td@test.com", "tdpass")
+    form = db.get(Form, _create(client, td_tournament, files={}, sheet_url=sheet).json()["id"])
+
+    # Another tournament's TD with the link reads nothing, from the sheet or the form.
+    login(client, "other@test.com", "otherpass")
+    google.read_tabs.clear()
+    refused = _create(client, other_tournament, files={}, sheet_url=sheet)
+    assert refused.status_code == 422
+    assert "isn't shared with your NEXUS email" in refused.json()["detail"]
+    tabs = client.post(
+        f"/tournaments/{other_tournament.id}/imports/tabs/", data={"sheet_url": sheet}
+    )
+    assert tabs.status_code == 422
+    assert google.read_tabs == []
+    google.shared_with["abc123"] = {"td@test.com", "other@test.com"}
+    form_refused = _create(
+        client, other_tournament, files={}, sheet_url=sheet, form_url=google_form
+    )
+    assert form_refused.status_code == 422
+    assert "form isn't shared" in form_refused.json()["detail"]
+
+    # Unsharing stops a TD's own import from reading the sheet again.
+    login(client, "td@test.com", "tdpass")
+    google.shared_with["abc123"] = set()
+    google.read_tabs.clear()
+    assert client.post(f"/forms/{form.id}/import/", data={"dry_run": "true"}).status_code == 422
+    assert client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Notes"}).status_code == 422
+    assert google.read_tabs == []
+
+    # Site admins are exempt.
+    login(client, "admin@test.com", "adminpass")
+    assert _create(client, other_tournament, files={}, sheet_url=sheet).status_code == 201
 
 
 def test_tabs(client, td_user, td_tournament, google):

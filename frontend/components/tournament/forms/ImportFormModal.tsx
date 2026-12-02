@@ -193,7 +193,7 @@ export function ImportFormModal({ tournamentId, onClose, onCreated }: ImportForm
                   color: "var(--color-text-secondary)",
                 }}
               >
-                Share the files with
+                Share the files with your NEXUS email, and with
                 {serviceAccount ? (
                   <Badge
                     copyValue={serviceAccount.email}
@@ -204,6 +204,7 @@ export function ImportFormModal({ tournamentId, onClose, onCreated }: ImportForm
                 ) : (
                   "…"
                 )}
+                as an editor
               </div>
             )}
             <Input

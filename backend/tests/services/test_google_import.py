@@ -1,8 +1,10 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import httplib2
 import pytest
 from google.auth.exceptions import RefreshError
+from googleapiclient.errors import HttpError
 from httplib2 import ServerNotFoundError
 
 from app.core.form.import_sources import ImportSourceError
@@ -162,3 +164,54 @@ def test_malformed_service_account_key_is_not_set_up(monkeypatch):
     monkeypatch.setattr(google_import, "_service_account_info", lambda: {"type": "service_account"})
     with pytest.raises(ImportSourceError, match="aren't set up"):
         GoogleImportClient().sheet_tabs("abc")
+
+
+class _Drive:
+    """Stands in for the Drive service, answering permissions().list() page by page."""
+
+    def __init__(self, *pages, error: Exception | None = None):
+        self.pages = list(pages)
+        self.error = error
+        self.tokens: list[str | None] = []
+
+    def permissions(self):
+        return self
+
+    def list(self, **kwargs):
+        self.tokens.append(kwargs.get("pageToken"))
+        return self
+
+    def execute(self):
+        if self.error is not None:
+            raise self.error
+        return self.pages[len(self.tokens) - 1]
+
+
+def test_require_shared_with_reads_every_page_and_counts_only_named_users():
+    client = GoogleImportClient()
+    client._drive = _Drive(
+        {
+            "permissions": [
+                {"type": "anyone"},
+                {"type": "domain", "domain": "example.com"},
+                {"type": "group", "emailAddress": "td@example.com"},
+            ],
+            "nextPageToken": "next",
+        },
+        {"permissions": [{"type": "user", "emailAddress": "TD@Example.com"}]},
+    )
+    client.require_shared_with("abc", "td@example.com", "sheet")
+    assert client._drive.tokens == [None, "next"]
+
+    client._drive = _Drive({"permissions": [{"type": "domain", "domain": "example.com"}]})
+    with pytest.raises(ImportSourceError, match="isn't shared with your NEXUS email"):
+        client.require_shared_with("abc", "td@example.com", "sheet")
+
+
+def test_require_shared_with_asks_for_editor_when_google_hides_the_list(monkeypatch):
+    monkeypatch.setattr(google_import, "service_account_email", lambda: "nexus@iam.example")
+    forbidden = HttpError(httplib2.Response({"status": 403}), b"")
+    client = GoogleImportClient()
+    client._drive = _Drive(error=forbidden)
+    with pytest.raises(ImportSourceError, match="nexus@iam.example as an editor"):
+        client.require_shared_with("abc", "td@example.com", "form")

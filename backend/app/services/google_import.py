@@ -1,6 +1,8 @@
 """Reads a Google Sheet tab and a Google Form's questions for an import.
 
-A TD shares both with the NEXUS service account, which reads them with one credential.
+A TD shares both with the NEXUS service account as an editor, which reads them with one
+credential. Editor, because only an editor can read a file's share list, and NEXUS reads a file
+only for someone it is shared with.
 """
 
 import json
@@ -23,6 +25,7 @@ from app.core.form.import_sources import Cell, ImportSourceError, SourceTable, b
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets.readonly",
     "https://www.googleapis.com/auth/forms.body.readonly",
+    "https://www.googleapis.com/auth/drive.metadata.readonly",
 ]
 
 _SPREADSHEET_ID = re.compile(r"/spreadsheets/d/([A-Za-z0-9_-]+)")
@@ -253,13 +256,53 @@ class GoogleImportClient:
     def _forms(self):
         return build("forms", "v1", credentials=self._credentials, cache_discovery=False)
 
+    @cached_property
+    def _drive(self):
+        return build("drive", "v3", credentials=self._credentials, cache_discovery=False)
+
     def _not_readable(self, e: HttpError, what: str) -> ImportSourceError:
         if e.resp.status in (403, 404):
             return ImportSourceError(
                 f"NEXUS can't open that {what}. Check the link, and share the {what} with "
-                f"{service_account_email()} as a viewer."
+                f"{service_account_email()} as an editor."
             )
         return self._unreachable(what)
+
+    def require_shared_with(self, file_id: str, email: str, what: str) -> None:
+        """Raises unless the file's share list names `email` itself. Sharing with a domain, a
+        group or anyone with the link doesn't count."""
+        emails: set[str] = set()
+        page_token = None
+        try:
+            while True:
+                response = (
+                    self._drive.permissions()
+                    .list(
+                        fileId=file_id,
+                        fields="nextPageToken,permissions(type,emailAddress)",
+                        supportsAllDrives=True,
+                        pageSize=100,
+                        pageToken=page_token,
+                    )
+                    .execute()
+                )
+                emails |= {
+                    p["emailAddress"].lower()
+                    for p in response.get("permissions", [])
+                    if p.get("type") == "user" and p.get("emailAddress")
+                }
+                page_token = response.get("nextPageToken")
+                if not page_token:
+                    break
+        except HttpError as e:
+            raise self._not_readable(e, what) from e
+        except _UNREACHABLE as e:
+            raise self._unreachable(what) from e
+        if email.lower() not in emails:
+            raise ImportSourceError(
+                f"That {what} isn't shared with your NEXUS email, {email}. Ask its owner to add "
+                "you, then try again."
+            )
 
     def _unreachable(self, what: str) -> ImportSourceError:
         return ImportSourceError(f"Google couldn't return the {what}. Try again in a moment.")
