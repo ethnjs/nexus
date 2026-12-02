@@ -271,7 +271,7 @@ def run_import(
                     ImportProblem(
                         row=row.number,
                         email=person.email,
-                        message=f"the account for this email is {user.status}",
+                        message="this email can't be added",
                         skipped=True,
                     )
                 )
