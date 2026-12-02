@@ -2908,11 +2908,30 @@ def test_invited_member_declines_by_leaving(client, db, td_tournament, other_use
     login(client, "other@test.com", "otherpass")
     assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
     entry = db.query(AuditLogEntry).filter_by(action="membership_declined").one()
-    assert (entry.actor_id, entry.target_id) == (other_user.id, membership_id)
+    # Named as entered: staff never saw the account.
+    assert (entry.actor_id, entry.actor_name, entry.actor_email, entry.target_id) == (
+        None,
+        "Entered",
+        "OTHER@TEST.COM",
+        membership_id,
+    )
     assert (
         client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={}).status_code
         == 404
     )
+
+
+def test_a_pending_members_roles_grant_nothing_until_they_accept(
+    client, db, td_tournament, other_user
+):
+    grant_role(db, td_tournament, other_user, "Tournament Director").accepted_at = None
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    assert client.get(members_url).status_code == 403
+    accept = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    assert accept.status_code == 200
+    assert client.get(members_url).status_code == 200
 
 
 def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, other_user):
