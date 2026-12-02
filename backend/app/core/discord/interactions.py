@@ -388,6 +388,9 @@ def _whoami(db: Session, link: DiscordGuildLink, discord_user_id: str) -> dict[s
         )
         .first()
     )
+    if membership is not None and membership.is_pending:
+        lines.append(f"You haven't accepted your invitation to {where} yet.")
+        return reply("\n".join(lines))
     rows = [
         row
         for row in (membership.track_assignments if membership else [])

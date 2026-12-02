@@ -75,6 +75,8 @@ def _keys_by_user(db: Session, link: DiscordGuildLink, user_ids: set[int]) -> di
         .filter(
             TournamentMembership.tournament_id == link.tournament_id,
             TournamentMembership.user_id.in_(active),
+            # A pending member's account stays hidden from staff until they accept.
+            TournamentMembership.accepted_at.isnot(None),
             (TournamentTrackAssignment.tournament_track_id == link.track_id)
             | TournamentTrackAssignment.is_tournament_wide.is_(True),
         )
@@ -82,6 +84,7 @@ def _keys_by_user(db: Session, link: DiscordGuildLink, user_ids: set[int]) -> di
     )
     keys: dict[int, set[str]] = {}
     for user_id, role_id, is_wide, event_id in rows:
+        assert user_id is not None  # filtered to active accounts
         held = keys.setdefault(user_id, {VERIFIED_KEY})
         held.add(role_key(role_id))
         # Zone and plain grant rows carry no event; only event rows give an event role.

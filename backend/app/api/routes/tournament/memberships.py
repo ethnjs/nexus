@@ -430,6 +430,7 @@ def accept_my_membership(
             target_type="membership",
             target_id=membership.id,
         )
+        mark_users(db, tournament_id, [current_user.id], [None])
         db.commit()
         db.refresh(membership)
 
@@ -661,7 +662,7 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
-    mark_users(db, tournament_id, [m.user_id], [None])
+    mark_users(db, tournament_id, [current_user.id], [None])
     if m.is_pending:
         log_action(
             db,
@@ -695,7 +696,9 @@ def delete_membership(
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
-    # Sent back to the gate in every server of the tournament, never kicked.
-    mark_users(db, tournament_id, [m.user_id], [None])
+    # Sent back to the gate in every server of the tournament, never kicked. A guest has no
+    # account to send back.
+    if m.user_id is not None:
+        mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)
     db.commit()

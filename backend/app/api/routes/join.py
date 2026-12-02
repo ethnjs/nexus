@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
+from app.core.discord.marks import mark_users
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, log_action
 from app.core.tournament.memberships import get_membership_by_user
@@ -202,6 +203,7 @@ def _redeem_tournament_code(
 
     try:
         db.add(membership)
+        mark_users(db, join_code.tournament_id, [current_user.id], [None])
         db.commit()
         db.refresh(membership)
     except IntegrityError:
