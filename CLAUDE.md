@@ -4,7 +4,7 @@ NEXUS replaces the Google Forms → Sheets workflow that Science Olympiad tourna
 
 Alumni chapters (`ChapterMembership`, chapter forms, `app/api/routes/chapter/`) are unused for now. Don't design around them or keep new work compatible with them; leave their code alone unless a change breaks it outright.
 
-- `backend/`: FastAPI, SQLAlchemy 2, Alembic, Postgres 16, Python 3.13 managed with uv. Deployed on Railway. See `backend/CLAUDE.md`, which also covers running and writing tests.
+- `backend/`: FastAPI, SQLAlchemy 2, Alembic, Postgres 17, Python 3.13 managed with uv. Deployed on Railway. See `backend/CLAUDE.md`, which also covers running and writing tests.
 - `frontend/`: Next.js 16 App Router, React 19, TypeScript, Tailwind v4, pnpm. Deployed on Vercel. See `frontend/CLAUDE.md`.
 - `docs/`: public user docs and release notes, synced to the docs site. Not developer docs.
 - `backend/docs/`: developer design notes for the subsystems that are hard to infer from code. Path-scoped rules in `.claude/rules/` say when to read them.
