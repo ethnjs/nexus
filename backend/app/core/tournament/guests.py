@@ -84,7 +84,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
     if user is not None and user.status not in ("active", "invited"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=f"The account for this email is {user.status}.",
+            detail="This email can't be added.",
         )
     membership.is_guest = False
     if user is None:
