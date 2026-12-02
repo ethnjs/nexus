@@ -45,7 +45,13 @@ from app.core.tournament.field_groups import (
     resolve_fields,
     wants,
 )
-from app.core.tournament.guests import guests_also_members, make_guest, make_pending, set_person
+from app.core.tournament.guests import (
+    audit_person,
+    guests_also_members,
+    make_guest,
+    make_pending,
+    set_person,
+)
 from app.core.tournament.member_filters import (
     apply_member_filter,
     apply_member_search,
@@ -59,7 +65,7 @@ from app.core.tournament.memberships import (
     enrich_built_groups,
     gate_age_flags,
     get_custom_form_answers,
-    get_own_membership,
+    get_membership_by_user,
     onboarding_reads,
     resolve_person_refs,
 )
@@ -134,7 +140,6 @@ def _build_me_response(
         id=membership.id,
         created_at=membership.created_at,
         updated_at=membership.updated_at,
-        # The caller, rather than membership.user: a membership awaiting them isn't linked yet.
         user=validate_requested(UserFullResponse, current_user, (exclude or {}).get("user")),
         is_owner=is_owner,
         permissions=permissions,
@@ -317,10 +322,10 @@ def get_my_membership(
     # row, gets back id=None rather than a 404.
     tournament = get_tournament(tournament_id, db)
 
-    membership = get_own_membership(
+    membership = get_membership_by_user(
         db,
         tournament_id,
-        current_user,
+        current_user.id,
         # The role rides along on each assignment via its own lazy="joined".
         selectinload(TournamentMembership.track_assignments),
     )
@@ -346,10 +351,10 @@ def set_my_age_disclosure(
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
-    membership = get_own_membership(
+    membership = get_membership_by_user(
         db,
         tournament_id,
-        current_user,
+        current_user.id,
         # The role rides along on each assignment via its own lazy="joined".
         selectinload(TournamentMembership.track_assignments),
     )
@@ -384,17 +389,16 @@ def accept_my_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Accept an invitation to the tournament. The membership is linked to your account, and the
-    details entered for you are replaced by your own profile, which the tournament's staff
-    then see, with your age group when the tournament collects it. Accepting a membership that
-    isn't pending changes nothing."""
+    """Accept an invitation to the tournament. The details entered for you are replaced by your
+    own profile, which the tournament's staff then see, with your age group when the tournament
+    collects it. Accepting a membership that isn't pending changes nothing."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
-    membership = get_own_membership(
+    membership = get_membership_by_user(
         db,
         tournament_id,
-        current_user,
+        current_user.id,
         selectinload(TournamentMembership.track_assignments),
     )
     if not membership:
@@ -402,7 +406,6 @@ def accept_my_membership(
 
     if membership.is_pending:
         now = datetime.now(UTC)
-        membership.user_id = current_user.id
         membership.accepted_at = now
         if tournament.collect_is_over_18 or tournament.collect_is_over_21:
             membership.age_consented_at = now
@@ -501,8 +504,7 @@ def update_membership(
 ):
     """Edit a member's notes. For a guest, also replace the details entered for them (`person`).
     A guest or pending member can be switched between the two (`is_guest`). Becoming pending
-    needs an email: an account with it is linked when its owner accepts, and with none an
-    invited account is made. `send_email` then emails them to sign up or sign in and accept."""
+    needs an email: the account with it is linked, or with none an invited account is made. `send_email` then emails them to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -528,7 +530,7 @@ def update_membership(
                 MEMBER_DETAILS_UPDATED,
                 target_type="membership",
                 target_id=m.id,
-                extra_data={"changes": changes},
+                extra_data={**audit_person(m), "changes": changes},
             )
     invite = None
     if payload.is_guest is not None and payload.is_guest != m.is_guest:
@@ -549,6 +551,7 @@ def update_membership(
             target_type="membership",
             target_id=m.id,
             extra_data={
+                **audit_person(m),
                 "to": "guest" if payload.is_guest else "pending",
                 "emailed": invite is not None and payload.send_email,
             },
@@ -590,7 +593,6 @@ def add_guest(
     db.add(m)
     set_person(db, m, payload.person.model_dump())
     _flush_person(db)
-    person = payload.person
     log_action(
         db,
         tournament_id,
@@ -599,8 +601,7 @@ def add_guest(
         target_type="membership",
         target_id=m.id,
         extra_data={
-            "email": person.email,
-            "name": f"{person.first_name or ''} {person.last_name or ''}".strip(),
+            **audit_person(m),
             "source": "manual",
             "guest": True,
         },
@@ -644,7 +645,7 @@ def leave_tournament(
             detail="Transfer ownership before leaving this tournament.",
         )
 
-    m = get_own_membership(db, tournament_id, current_user)
+    m = get_membership_by_user(db, tournament_id, current_user.id)
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 

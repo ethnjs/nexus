@@ -5,7 +5,7 @@ from app.core.auth import get_current_user
 from app.core.chapters import require_officer_or_lead
 from app.core.tournament import require_not_archived
 from app.core.tournament.form_prerequisites import member_meets_form_prerequisites
-from app.core.tournament.memberships import get_own_membership, has_any_membership
+from app.core.tournament.memberships import get_membership_by_user, has_any_membership
 from app.core.tournament.onboarding import (
     needs_tournament_onboarding,
     next_step,
@@ -121,7 +121,7 @@ def require_form_view_access(
         if MANAGE_FORMS in permissions:
             return form
 
-        membership = get_own_membership(db, form.tournament_id, current_user)
+        membership = get_membership_by_user(db, form.tournament_id, current_user.id)
         # Only a site admin can pass has_any_membership without a row; admins
         # already pass MANAGE_FORMS above, so this remains a defensive guard.
         if membership is None:

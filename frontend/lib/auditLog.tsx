@@ -322,6 +322,33 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 // One renderer per action, working off the extra_data shapes confirmed
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
 /** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
+// Entries logged before they recorded who it was have neither key.
+function switchedPerson(e: Record<string, unknown>, fallback: string): string {
+  return "name" in e || "email" in e ? personOf(e) : fallback;
+}
+
+const PERSON_FIELD_LABELS: Record<string, string> = {
+  first_name: "First name",
+  last_name: "Last name",
+  email: "Email",
+  phone: "Phone",
+  pronouns: "Pronouns",
+  student_status: "Student status",
+  university: "University",
+  employer: "Employer",
+  year_level: "Year level",
+  major: "Major",
+  graduation_year: "Projected graduation year",
+  shirt_size: "Shirt size",
+  dietary_restriction: "Dietary restriction",
+  competition_experience: "Competition experience",
+  volunteer_experience: "Volunteer experience",
+};
+
+function shownValue(value: unknown): string {
+  return value === null || value === undefined || value === "" ? "—" : String(value);
+}
+
 function personOf(e: Record<string, unknown>): string {
   if (!e.email) return (e.name as string) || "someone";
   return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
@@ -582,17 +609,22 @@ const DESCRIBERS: Record<
   }),
 
   member_details_updated: (e) => {
-    const count = (e.changes as unknown[]).length;
+    const changes = e.changes as { field: string; old: unknown; new: unknown }[];
+    const count = changes.length;
     return {
-      summary: `Edited ${count} ${count === 1 ? "detail" : "details"} entered for a member`,
+      summary: `Edited ${count} ${count === 1 ? "detail" : "details"} entered for ${switchedPerson(e, "a guest")}`,
+      details: changes.map(
+        (c) =>
+          `${PERSON_FIELD_LABELS[c.field] ?? c.field}: ${shownValue(c.old)} → ${shownValue(c.new)}`,
+      ),
     };
   },
 
   member_switched: (e) => ({
     summary:
       e.to === "guest"
-        ? "Made a member a guest"
-        : `Asked a guest to make an account and accept${e.emailed ? ", by email" : ""}`,
+        ? `Made ${switchedPerson(e, "a member")} a guest`
+        : `Asked ${switchedPerson(e, "a guest")} to make an account and accept${e.emailed ? ", by email" : ""}`,
   }),
 
   membership_declined: () => ({

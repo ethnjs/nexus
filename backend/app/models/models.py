@@ -769,8 +769,8 @@ class TournamentMembership(Base):
     __tablename__ = "tournament_memberships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    # Null for a guest, and for a pending member whose account existed before they were invited,
-    # until they accept. Either way `person` holds who they are.
+    # Null only for a guest. A pending member's account is linked, but staff see their `person`
+    # until they accept.
     user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     tournament_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
@@ -991,9 +991,7 @@ class TournamentMembership(Base):
             "NOT is_guest OR (user_id IS NULL AND accepted_at IS NULL)",
             name="ck_membership_guest_unlinked",
         ),
-        CheckConstraint(
-            "accepted_at IS NULL OR user_id IS NOT NULL", name="ck_membership_accepted_linked"
-        ),
+        CheckConstraint("is_guest OR user_id IS NOT NULL", name="ck_membership_linked"),
     )
 
 
