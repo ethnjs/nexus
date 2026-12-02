@@ -60,6 +60,8 @@ export function Modal({
     return () => document.removeEventListener("keydown", handleKey);
   }, [onClose, modalId]);
 
+  useEffect(lockPageScroll, []);
+
   const exitRef = useExitAnimation<HTMLDivElement>();
 
   const mounted = useIsClient();
@@ -182,6 +184,27 @@ export function Modal({
     </div>,
     document.body,
   );
+}
+
+let openModals = 0;
+
+/** Stops the page behind scrolling while any modal is open, since the overlay hands its wheel
+ *  to the document once it has nothing left to scroll. The body is padded by the scrollbar it
+ *  hides, so the page doesn't shift; a stable gutter would instead show as a second, empty
+ *  scrollbar beside the overlay's. */
+function lockPageScroll() {
+  const root = document.documentElement;
+  if (openModals++ === 0) {
+    const scrollbar = window.innerWidth - root.clientWidth;
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
+    root.style.overflow = "hidden";
+  }
+  return () => {
+    if (--openModals === 0) {
+      root.style.overflow = "";
+      document.body.style.paddingRight = "";
+    }
+  };
 }
 
 /**

@@ -16,9 +16,11 @@ from app.core.form import (
 )
 from app.core.form.branching import (
     duplicate_ranked_choice_field_keys,
+    invalid_grid_answer_field_keys,
     invalid_other_answer_field_keys,
     missing_required_field_keys,
 )
+from app.core.form.import_mapping import validate_import_mapping
 from app.core.form.permissions import (
     require_form_editable,
     require_form_manage_access,
@@ -28,13 +30,9 @@ from app.core.form.permissions import (
 from app.core.form.validation import (
     AVAILABILITY_FIELD_KEY_PATTERN,
     EVENT_PREFERENCE_FIELD_KEY_PATTERN,
-    LUNCH_FIELD_KEY_PATTERN,
     FormFieldValidationError,
     availability_field_track_id,
     collect_active_field_errors,
-    option_shift_ids,
-    option_track_assignments,
-    track_status_enabled,
     validate_availability_options,
     validate_event_preference_options,
     validate_field_config,
@@ -45,16 +43,7 @@ from app.core.form.validation import (
     validate_track_status_options,
 )
 from app.core.form.write_through import (
-    event_preference_items_from_answer,
-    lunch_values_from_answer,
-    parse_availability_field_key,
-    parse_event_preference_field_key,
-    parse_lunch_field_key,
-    shift_ids_on_tracks,
-    sync_availability,
-    sync_event_preferences,
-    sync_lunch,
-    sync_track_statuses,
+    write_through_reserved_fields,
 )
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.audit import FORM_RESPONSE_DELETED, log_action
@@ -70,7 +59,13 @@ from app.core.tournament.onboarding import (
     next_required_onboarding_form_id,
     recompute_onboarding,
 )
-from app.core.tournament.permissions import MANAGE_FORMS, get_user_permissions, require_permission
+from app.core.tournament.permissions import (
+    MANAGE_FORMS,
+    MANAGE_MEMBERS,
+    get_user_permissions,
+    has_permission,
+    require_permission,
+)
 from app.db.session import get_db
 from app.models.models import (
     ChapterMembership,
@@ -78,6 +73,7 @@ from app.models.models import (
     FormAnswer,
     FormField,
     FormResponse,
+    PersonAsUser,
     TournamentForm,
     TournamentMembership,
     TournamentRole,
@@ -274,6 +270,7 @@ def list_my_tournament_forms(
                     title=form.title,
                     description=form.description,
                     status=form.status,
+                    kind=form.kind,
                     is_onboarding=tournament_form.is_onboarding,
                     completed=completed,
                     eligible=eligible,
@@ -419,6 +416,7 @@ def _to_list_read(form: Form, creator: PersonRefResponse) -> FormListRead:
         title=form.title,
         description=form.description,
         status=form.status,
+        kind=form.kind,
         owner_type=form.owner_type,
         tournament_id=form.tournament_id,
         chapter_id=form.chapter_id,
@@ -497,6 +495,11 @@ def update_tournament_form_prerequisites(
     )
     if form is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Form not found")
+    if form.kind == "import":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Import forms can't have prerequisites",
+        )
 
     tournament_form = db.query(TournamentForm).filter(TournamentForm.form_id == form_id).first()
     if tournament_form is None:
@@ -619,6 +622,11 @@ def update_form(
             detail="An archived form must be unarchived to draft and reviewed before it can be republished",
         )
 
+    if payload.status == "published" and form.kind == "import":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Import forms are filled by imports and can't be published",
+        )
     if payload.status == "published":
         try:
             validate_form_for_publish(db, form)
@@ -704,9 +712,38 @@ def bulk_update_fields(
     payload: BulkFieldsUpdate,
     db: Session = Depends(get_db),
     form: Form = Depends(require_form_manage_access),
+    current_user: User = Depends(get_current_user),
 ):
     require_form_not_archived(form)
     require_form_editable(form)
+    if form.kind == "import":
+        # Mappings are only readable with manage_members, and a save without them clears them.
+        assert form.tournament_id is not None
+        if not has_permission(current_user, form.tournament_id, MANAGE_MEMBERS, db):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+            )
+        _reject_required_and_branching(payload)
+        destinations = [
+            e.import_mapping.lands_in
+            for e in payload.fields
+            if e.import_mapping is not None and e.import_mapping.lands_in is not None
+        ]
+        if len(destinations) != len(set(destinations)):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Two questions land in the same place",
+            )
+        if "affiliation" in destinations and {"university", "employer"} & set(destinations):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Affiliation can't be used with University or Employer",
+            )
+    elif any(entry.import_mapping is not None for entry in payload.fields):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Only an import form's questions have import mappings",
+        )
     is_history_preserving = _is_history_preserving(db, form)
 
     # Archived fields are addressable here too: naming one in the payload
@@ -768,13 +805,30 @@ def bulk_update_fields(
             if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field_key):
                 validate_event_preference_options(db, form.tournament_id, question_type, normalized)
             validate_track_status_options(
-                db, form.tournament_id, field_key, question_type, normalized
+                db,
+                form.tournament_id,
+                field_key,
+                question_type,
+                normalized,
+                require_required=form.kind != "import",
             )
         except FormFieldValidationError as e:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)
             ) from e
         return normalized
+
+    def _checked_mapping(entry, config: dict) -> dict | None:
+        if entry.import_mapping is None:
+            return None
+        try:
+            validate_import_mapping(entry.question_type, config, entry.import_mapping)
+        except FormFieldValidationError as e:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{entry.label!r}: {e}",
+            ) from e
+        return entry.import_mapping.model_dump(exclude_none=True)
 
     removed_fields = [f for fid, f in live_by_id.items() if fid not in submitted_ids]
     followers = _followers_by_anchor(
@@ -826,6 +880,7 @@ def bulk_update_fields(
             field.field_key = new_field_key
             field.config = normalized_config
             flag_modified(field, "config")
+            field.import_mapping = _checked_mapping(entry, normalized_config)
         else:
             field_key = slugify(entry.field_key or "")
             normalized_config = _validate_config(entry.question_type, entry.config, field_key)
@@ -837,6 +892,7 @@ def bulk_update_fields(
                 question_type=entry.question_type,
                 field_key=field_key,
                 config=normalized_config,
+                import_mapping=_checked_mapping(entry, normalized_config),
                 is_archived=False,
             )
             db.add(new_field)
@@ -894,7 +950,32 @@ def _is_history_preserving(db: Session, form: Form) -> bool:
     )
 
 
+def _reject_required_and_branching(payload: BulkFieldsUpdate) -> None:
+    """Import rows are stored whatever they leave blank, so import forms have neither."""
+    for entry in payload.fields:
+        config = entry.config or {}
+        if config.get("required"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Import form questions can't be required: {entry.label!r}",
+            )
+        options = config.get("options")
+        if isinstance(options, list) and any(
+            isinstance(option, dict) and (option.get("next_field_id") or option.get("action"))
+            for option in options
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Import form questions can't branch: {entry.label!r}",
+            )
+
+
 def _require_published(form: Form) -> None:
+    if form.kind == "import":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Import forms are filled by imports, not submitted",
+        )
     if form.status != "published":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -965,11 +1046,26 @@ def _stored_answers_as_submitted(db: Session, response: FormResponse) -> dict:
         if isinstance(value, list):
             value = [_unwrap_snapshot(item) for item in value]
         elif isinstance(value, dict) and "option_id" not in value:
-            value = {rank: _unwrap_snapshot(item) for rank, item in value.items()}  # ranked_choice
+            # ranked_choice's {rank: snapshot}, or a grid's {row: snapshot | [snapshots]}
+            value = {
+                key: [_unwrap_snapshot(i) for i in item]
+                if isinstance(item, list)
+                else _unwrap_snapshot(item)
+                for key, item in value.items()
+            }
         else:
             value = _unwrap_snapshot(value)
         result[answer.field_id] = value
     return result
+
+
+def _require_valid_grid_answers(fields: list[FormField], answers: dict) -> None:
+    invalid = invalid_grid_answer_field_keys(fields, answers)
+    if invalid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid grid answer for field(s): {sorted(invalid)}",
+        )
 
 
 def _require_valid_other_answers(fields: list[FormField], answers: dict) -> None:
@@ -1065,6 +1161,7 @@ def submit_form_response(
             detail=f"Duplicate option selected at multiple ranks: {sorted(duplicate_ranks)}",
         )
     _require_valid_other_answers(active_fields, answers_by_field)
+    _require_valid_grid_answers(active_fields, answers_by_field)
 
     response = FormResponse(form_id=form.id, **respondent)
     db.add(response)
@@ -1144,6 +1241,7 @@ def patch_form_response(
             detail=f"Duplicate option selected at multiple ranks: {sorted(duplicate_ranks)}",
         )
     _require_valid_other_answers(list(fields_by_id.values()), answers_by_field)
+    _require_valid_grid_answers(list(fields_by_id.values()), answers_by_field)
 
     db.query(FormAnswer).filter(
         FormAnswer.response_id == response.id, FormAnswer.field_id.in_(patched_ids)
@@ -1188,107 +1286,12 @@ def _write_through_reserved_fields(
     response: FormResponse,
     track_scope_field_ids: set[str] | None = None,
 ) -> None:
-    """Syncs `availability_{date}`/`lunch_{date}_{category}`/`track_status_*`/
-    `event_preference_{suffix}` answers into their structural tables —
-    tournament-owned forms only (see backend/docs/form-question-types-reference.md). Runs
-    over every active field, not just answered ones, so a reserved field left
-    blank clears any previously-synced rows rather than leaving them stale.
-
-    Availability write-through is scoped by *day*, not by form or field. Every
-    `availability_*` field across every form feeds one centralized
-    TournamentMembershipAvailability pool, so a submission may only touch the
-    shifts belonging to the days it actually asked about — otherwise answering
-    a Sunday form would wipe the Saturday availability a different form
-    collected. The days covered here are unioned and handed to
-    sync_availability as the boundary of what it may change; everything
-    outside is left alone.
-
-    Fields are unioned before that single call rather than synced one at a
-    time: two questions covering the same day would otherwise have the second
-    call's removal undo the first call's addition.
-
-    `track_scope_field_ids` limits which fields may write track statuses; None
-    means all of them. PATCH passes only the fields it patched, because track
-    status is last-write-wins with no idempotent diff to fall back on —
-    replaying an untouched field would re-fire a write the respondent didn't
-    make on this request. Availability deliberately has no such limit: its diff
-    is idempotent, and narrowing it would delete the shifts the unpatched
-    fields contribute."""
     membership = response.membership
     assert membership is not None
 
-    availability_shift_ids: set[int] = set()
-    availability_track_ids: set[int] = set()
-    # track_id -> {"status", "field_id"}. Later fields overwrite earlier ones,
-    # so document order decides which question wins when two name the same
-    # track — hence _active_fields' order_by. Whether that intent actually
-    # lands is then up to sync_track_statuses' transition rule.
-    intended_track_statuses: dict[int, dict] = {}
-
-    for field in active_fields:
-        value = answers_by_field.get(field.id)
-        selected = value if isinstance(value, list) else ([value] if value else [])
-        options_by_id = {opt["option_id"]: opt for opt in (field.config or {}).get("options", [])}
-
-        # Not an elif with the branches below: an availability field can opt
-        # into track statuses, so it feeds both this and the shift pool.
-        in_track_scope = track_scope_field_ids is None or field.id in track_scope_field_ids
-        if in_track_scope and track_status_enabled(field.field_key, field.config or {}):
-            for option_id in selected:
-                for assignment in option_track_assignments(options_by_id.get(option_id) or {}):
-                    intended_track_statuses[assignment["id"]] = {
-                        "status": assignment["status"],
-                        "field_id": field.id,
-                    }
-
-        if AVAILABILITY_FIELD_KEY_PATTERN.match(field.field_key):
-            # `selected` is the chosen option_id(s) — each option groups real
-            # TournamentShift ids (see validate_availability_options); expand
-            # and flatten before diffing, so overlapping shifts across multiple
-            # selected options (within or across fields) naturally dedupe
-            # via set union. Read through option_shift_ids, not off `value`:
-            # once the option also carries track statuses the ids move under
-            # a `shift_ids` key.
-            for option_id in selected:
-                availability_shift_ids.update(option_shift_ids(options_by_id.get(option_id) or {}))
-            # The track is what this question governs, independent of which
-            # shifts its options currently name — so regrouping an option
-            # can't strand a shift the member should have lost.
-            availability_track_ids.add(parse_availability_field_key(field.field_key))
-            continue
-
-        if LUNCH_FIELD_KEY_PATTERN.match(field.field_key):
-            lunch_track_id, category = parse_lunch_field_key(field.field_key)
-            sync_lunch(
-                db,
-                membership.id,
-                lunch_track_id,
-                category,
-                lunch_values_from_answer(field, value),
-            )
-            continue
-
-        if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field.field_key):
-            # A track has exactly one preference question (unlike
-            # availability's shared per-track pool), so this can sync straight
-            # from this field's answer with no cross-field union needed.
-            sync_event_preferences(
-                db,
-                membership.id,
-                parse_event_preference_field_key(field.field_key),
-                event_preference_items_from_answer(field, value),
-            )
-            continue
-
-    if availability_track_ids:
-        sync_availability(
-            db,
-            membership.id,
-            availability_shift_ids,
-            shift_ids_on_tracks(db, membership.tournament_id, availability_track_ids),
-        )
-
-    sync_track_statuses(db, membership.id, intended_track_statuses, response.id)
+    write_through_reserved_fields(
+        db, membership, active_fields, answers_by_field, response, track_scope_field_ids
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1347,6 +1350,7 @@ def list_form_responses(
         db.query(FormResponse)
         .options(
             selectinload(FormResponse.membership).selectinload(TournamentMembership.user),
+            selectinload(FormResponse.membership).selectinload(TournamentMembership.person),
             selectinload(FormResponse.user),
             selectinload(FormResponse.answers),
         )
@@ -1362,7 +1366,7 @@ def list_form_responses(
             FormResponseManagerRead(
                 **FormResponseRead.model_validate(response).model_dump(),
                 respondent=FormRespondentRead(
-                    user_id=user.id,
+                    user_id=response.membership.user_id if response.membership else user.id,
                     membership_id=response.membership_id,
                     first_name=user.first_name,
                     last_name=user.last_name,
@@ -1373,8 +1377,8 @@ def list_form_responses(
     return result
 
 
-def _respondent_user(response: FormResponse) -> User:
-    user = response.membership.user if response.membership else response.user
+def _respondent_user(response: FormResponse) -> User | PersonAsUser:
+    user = response.membership.member_user if response.membership else response.user
     assert user is not None
     return user
 

@@ -208,7 +208,7 @@ const memberFixed = (
 const FIXED: Record<string, FixedDef> = {
   first_name: memberFixed("First name", [], (r) => r.member.user.first_name ?? ""),
   last_name: memberFixed("Last name", [], (r) => r.member.user.last_name ?? ""),
-  email: memberFixed("Email", ["contact"], (r) => r.member.user.email),
+  email: memberFixed("Email", ["contact"], (r) => r.member.user.email ?? ""),
   phone: memberFixed("Phone", ["contact"], (r) => r.member.user.phone ?? ""),
   affiliation: memberFixed(
     "Affiliation",
@@ -275,7 +275,10 @@ const FIXED: Record<string, FixedDef> = {
     groups: ["assignments", "contact"],
     rowTypes: EVENT_ROWS,
     pairsWith: "members",
-    value: () => ofEvent((r) => ({ spread: r.members.map((m) => m.user.email) })),
+    value: () =>
+      ofEvent((r) => ({
+        spread: r.members.flatMap((m) => (m.user.email ? [m.user.email] : [])),
+      })),
   },
 };
 
@@ -365,6 +368,11 @@ function entityColumn(key: string, ctx: ExportContext): ExportColumn | null {
     return memberColumn(key, label, ["custom"], (r) => {
       const answer = (r.member.custom_responses ?? []).find((a) => a.field_key === fieldKey);
       if (!answer || answer.value === null || answer.value === undefined) return "";
+      // A grid's {row: option(s)}: one column per row, in the question's row order.
+      if (answer.rows && typeof answer.value === "object") {
+        const byRow = answer.value as Record<string, unknown>;
+        return { spread: answer.rows.map((row) => optionText(byRow[row.option_id])) };
+      }
       // Stored as {"1": option, "2": option}; one column per rank.
       if (answer.question_type === "ranked_choice" && typeof answer.value === "object") {
         const ranked = Object.entries(answer.value as Record<string, unknown>)

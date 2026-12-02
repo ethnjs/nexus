@@ -1,0 +1,694 @@
+"""Route tests for app/api/routes/form_imports.py. Google is faked through get_google_client."""
+
+import io
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+from openpyxl import Workbook
+from sqlalchemy import or_
+
+from app.api.routes.form_imports import get_google_client
+from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
+from app.core.tournament.permissions import MANAGE_FORMS
+from app.main import app
+from app.models.models import (
+    AuditLogEntry,
+    Form,
+    FormField,
+    FormResponse,
+    MembershipPerson,
+    TournamentForm,
+    TournamentMembership,
+    TournamentMembershipTrackStatus,
+    TournamentRole,
+    University,
+    User,
+)
+from app.services.google_import import GoogleForm, GoogleQuestion, SheetTab
+from tests.conftest import grant_role, login, primary_track_id
+
+CSV = (
+    b"Timestamp,Email Address,Name,Shirt,Avail [Sat],Avail [Sun]\n"
+    b"11/13/2026 14:02:33,ann@example.com,Ann Lee,M,AM,PM\n"
+    b"11/14/2026 09:00:00,bo@example.com,Bo Park,m,PM,\n"
+)
+
+
+class FakeGoogle:
+    def __init__(self):
+        self.read_tabs: list[str] = []
+        # Each file's share list; unlisted files are shared with the TD.
+        self.shared_with: dict[str, set[str]] = {}
+
+    def require_shared_with(self, file_id, email, what):
+        if email not in self.shared_with.get(file_id, {"td@test.com"}):
+            raise ImportSourceError(f"That {what} isn't shared with your NEXUS email, {email}.")
+
+    def sheet_tabs(self, spreadsheet_id):
+        return [SheetTab(gid=0, title="Notes"), SheetTab(gid=77, title="Form Responses 1")]
+
+    def sheet_table(self, spreadsheet_id, tab):
+        self.read_tabs.append(tab)
+        return SourceTable(
+            headers=["Email Address", "Shirt"],
+            rows=[[Cell("ann@example.com"), Cell("S")]],
+        )
+
+    def form(self, form_id):
+        return GoogleForm(
+            title="Interest",
+            description="Thanks for helping!",
+            questions=[GoogleQuestion(title="Shirt", kind="radio", options=["S", "M", "L"])],
+        )
+
+
+@pytest.fixture
+def google():
+    fake = FakeGoogle()
+    app.dependency_overrides[get_google_client] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(get_google_client, None)
+
+
+def _create(client, tournament, **data):
+    files = data.pop("files", {"file": ("people.csv", CSV, "text/csv")})
+    return client.post(
+        f"/tournaments/{tournament.id}/forms/imports/",
+        data={"name": "Interest import", **data},
+        files=files,
+    )
+
+
+def test_upload_creates_a_draft_import_form(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    res = _create(client, td_tournament)
+    assert res.status_code == 201
+    form = db.get(Form, res.json()["id"])
+    assert (form.kind, form.status) == ("import", "draft")
+    assert form.import_source["kind"] == "upload"
+    assert form.import_source["headers"] == [
+        "Timestamp",
+        "Email Address",
+        "Name",
+        "Shirt",
+        "Avail [Sat]",
+        "Avail [Sun]",
+    ]
+    assert db.query(TournamentForm).filter_by(form_id=form.id).one()
+    fields = db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
+    # Person columns become questions too, in column order, landing where they belong.
+    assert [(f.field_key, f.question_type, f.import_mapping.get("lands_in")) for f in fields] == [
+        ("account_timestamp", "short_text", "timestamp"),
+        ("account_email", "short_text", "email"),
+        ("account_full_name", "short_text", "full_name"),
+        ("shirt", "single_select_dropdown", None),
+        ("avail", "grid_single", None),
+    ]
+    assert fields[-1].import_mapping["shape"] == "grid"
+
+
+def test_needs_both_forms_and_members_permissions(client, db, td_user, td_tournament, other_user):
+    login(client, "td@test.com", "tdpass")
+    form, fields = _created(client, db, td_tournament)
+    grant_role(db, td_tournament, other_user, "Runner")
+    db.query(TournamentRole).filter_by(
+        tournament_id=td_tournament.id, label="Runner"
+    ).one().permissions = [MANAGE_FORMS]
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+    assert _create(client, td_tournament).status_code == 403
+    assert (
+        client.get(f"/tournaments/{td_tournament.id}/imports/service-account/").status_code == 403
+    )
+    assert client.get(f"/forms/{form.id}/import/").status_code == 403
+    # Saving without the mappings would clear them, so the builder's save is gated too.
+    put = client.put(f"/forms/{form.id}/fields/", json={"fields": [_entry(f) for f in fields]})
+    assert put.status_code == 403
+
+
+def test_email_column(client, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    no_email = {"file": ("people.csv", b"Contact,Shirt\nann@example.com,M\n", "text/csv")}
+    res = _create(client, td_tournament, files=no_email)
+    assert res.status_code == 422
+    assert "email" in res.json()["detail"]
+    assert _create(client, td_tournament, files=no_email, email_column="Contact").status_code == 201
+    assert _create(client, td_tournament, files=no_email, email_column="Nope").status_code == 422
+
+
+def test_google_sheet_with_form(client, db, td_user, td_tournament, google):
+    login(client, "td@test.com", "tdpass")
+    sheet = "https://docs.google.com/spreadsheets/d/abc123/edit#gid=77"
+    res = _create(
+        client,
+        td_tournament,
+        files={},
+        sheet_url=sheet,
+        form_url="https://docs.google.com/forms/d/form9/edit",
+    )
+    assert res.status_code == 201
+    assert google.read_tabs == ["Form Responses 1"]
+    form = db.get(Form, res.json()["id"])
+    assert form.import_source["spreadsheet_id"] == "abc123"
+    assert (form.title, form.description) == ("Interest", "Thanks for helping!")
+    assert form.import_source["google_form_id"] == "form9"
+    shirt = db.query(FormField).filter_by(form_id=form.id, label="Shirt").one()
+    # The form supplies every option, not just the ones answered.
+    assert [o["label"] for o in shirt.config["options"]] == ["S", "M", "L"]
+
+    respondent_link = _create(
+        client,
+        td_tournament,
+        files={},
+        sheet_url=sheet,
+        form_url="https://docs.google.com/forms/d/e/1FAIp/viewform",
+    )
+    assert respondent_link.status_code == 422
+    both = _create(client, td_tournament, sheet_url=sheet)
+    assert both.status_code == 422
+
+    # Picking another tab reads its headers.
+    google.read_tabs.clear()
+    form.import_source = {**form.import_source, "headers": []}
+    db.commit()
+    res = client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Notes"})
+    assert google.read_tabs == ["Notes"]
+    assert res.json()["source"]["headers"] == ["Email Address", "Shirt"]
+    missing = client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Gone"})
+    assert missing.status_code == 422
+
+
+def test_google_files_are_read_only_for_people_they_are_shared_with(
+    client, db, td_user, td_tournament, other_user, other_tournament, admin_user, google
+):
+    sheet = "https://docs.google.com/spreadsheets/d/abc123/edit"
+    google_form = "https://docs.google.com/forms/d/form9/edit"
+    login(client, "td@test.com", "tdpass")
+    form = db.get(Form, _create(client, td_tournament, files={}, sheet_url=sheet).json()["id"])
+
+    # Another tournament's TD with the link reads nothing, from the sheet or the form.
+    login(client, "other@test.com", "otherpass")
+    google.read_tabs.clear()
+    refused = _create(client, other_tournament, files={}, sheet_url=sheet)
+    assert refused.status_code == 422
+    assert "isn't shared with your NEXUS email" in refused.json()["detail"]
+    tabs = client.post(
+        f"/tournaments/{other_tournament.id}/imports/tabs/", data={"sheet_url": sheet}
+    )
+    assert tabs.status_code == 422
+    assert google.read_tabs == []
+    google.shared_with["abc123"] = {"td@test.com", "other@test.com"}
+    form_refused = _create(
+        client, other_tournament, files={}, sheet_url=sheet, form_url=google_form
+    )
+    assert form_refused.status_code == 422
+    assert "form isn't shared" in form_refused.json()["detail"]
+
+    # Unsharing stops a TD's own import from reading the sheet again.
+    login(client, "td@test.com", "tdpass")
+    google.shared_with["abc123"] = set()
+    google.read_tabs.clear()
+    assert client.post(f"/forms/{form.id}/import/", data={"dry_run": "true"}).status_code == 422
+    assert client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Notes"}).status_code == 422
+    assert google.read_tabs == []
+
+    # Site admins are exempt.
+    login(client, "admin@test.com", "adminpass")
+    assert _create(client, other_tournament, files={}, sheet_url=sheet).status_code == 201
+
+
+def test_tabs(client, td_user, td_tournament, google):
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/imports/tabs/"
+    sheet = client.post(
+        url, data={"sheet_url": "https://docs.google.com/spreadsheets/d/x/edit#gid=77"}
+    )
+    assert sheet.json() == {"tabs": ["Notes", "Form Responses 1"], "selected": "Form Responses 1"}
+
+    workbook = Workbook()
+    workbook.active.title = "Responses"
+    workbook.create_sheet("Other")
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    xlsx = client.post(
+        url, files={"file": ("people.xlsx", buffer.getvalue(), "application/octet-stream")}
+    )
+    assert xlsx.json() == {"tabs": ["Responses", "Other"], "selected": "Responses"}
+
+
+def _created(client, db, tournament):
+    """The form and its questions that land nowhere; see `_people` for the rest."""
+    form = db.get(Form, _create(client, tournament).json()["id"])
+    return form, [f for f in _fields(db, form) if not f.import_mapping.get("lands_in")]
+
+
+def _fields(db, form):
+    return db.query(FormField).filter_by(form_id=form.id).order_by(FormField.order).all()
+
+
+def _people(db, form):
+    """PUT entries for the questions that land in a destination, which an import needs."""
+    return [_entry(f) for f in _fields(db, form) if f.import_mapping.get("lands_in")]
+
+
+def _entry(field, **overrides):
+    entry = {
+        "id": field.id,
+        "label": field.label,
+        "question_type": field.question_type,
+        "config": field.config,
+        "import_mapping": field.import_mapping,
+    }
+    entry.update(overrides)
+    return entry
+
+
+def test_import_settings_read_and_update(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    form, fields = _created(client, db, td_tournament)
+
+    settings = client.get(f"/forms/{form.id}/import/").json()
+    shirt_mapping = settings["mappings"][fields[0].id]
+    assert (shirt_mapping["shape"], shirt_mapping["columns"][0]["header"]) == ("column", "Shirt")
+    landed = {m["lands_in"] for m in settings["mappings"].values()}
+    assert landed == {"email", "timestamp", "full_name", None}
+
+    assert client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "x"}).status_code == 422
+
+    standard = Form(
+        owner_type="tournament", tournament_id=td_tournament.id, name="Plain", created_by=td_user.id
+    )
+    db.add(standard)
+    db.commit()
+    assert client.get(f"/forms/{standard.id}/import/").status_code == 404
+
+
+def test_saving_fields_checks_and_keeps_mappings(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, grid) = _created(client, db, td_tournament)
+    people = _people(db, form)
+    url = f"/forms/{form.id}/fields/"
+
+    assert client.put(url, json={"fields": [_entry(shirt), _entry(grid)]}).status_code == 200
+    db.expire_all()
+    assert db.get(FormField, grid.id).import_mapping["shape"] == "grid"
+
+    unknown_row = {
+        **grid.import_mapping,
+        "columns": [{"header": "Avail [Sat]", "option_id": "nope"}],
+    }
+    text_with_grid_mapping = _entry(
+        shirt,
+        question_type="short_text",
+        config={"required": False, "max_length": 50},
+        import_mapping=grid.import_mapping,
+    )
+    grid_landing = {**grid.import_mapping, "lands_in": "major"}
+    twice = {"shape": "column", "columns": [{"header": "Shirt"}], "lands_in": "email"}
+    # The combined Affiliation can't sit beside the separate University.
+    combined = [
+        {**p, "import_mapping": {**p["import_mapping"], "lands_in": "affiliation"}}
+        if p["import_mapping"]["lands_in"] == "full_name"
+        else p
+        for p in people
+    ]
+    as_university = {"shape": "column", "columns": [{"header": "Shirt"}], "lands_in": "university"}
+    for bad in (
+        [*combined, _entry(shirt, import_mapping=as_university), _entry(grid)],
+        [_entry(shirt), _entry(grid, import_mapping=unknown_row)],
+        [text_with_grid_mapping, _entry(grid)],
+        # Only a column mapping lands, and each destination is one question's.
+        [_entry(shirt), _entry(grid, import_mapping=grid_landing)],
+        [*people, _entry(shirt, import_mapping=twice), _entry(grid)],
+    ):
+        assert client.put(url, json={"fields": bad}).status_code == 422
+
+    # The payload is the target state: a question sent without a mapping loses it.
+    client.put(url, json={"fields": [_entry(shirt, import_mapping=None), _entry(grid)]})
+    db.expire_all()
+    assert db.get(FormField, shirt.id).import_mapping is None
+
+
+def test_standard_forms_take_no_mapping(client, db, td_user, td_tournament):
+    form = Form(
+        owner_type="tournament", tournament_id=td_tournament.id, name="Plain", created_by=td_user.id
+    )
+    db.add(form)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    entry = {
+        "label": "Shirt",
+        "question_type": "short_text",
+        "config": {"required": False, "max_length": 50},
+        "import_mapping": {"shape": "column", "columns": [{"header": "Shirt"}]},
+    }
+    assert client.put(f"/forms/{form.id}/fields/", json={"fields": [entry]}).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# POST /forms/{form_id}/import/
+# ---------------------------------------------------------------------------
+
+HEADER = "Timestamp,Email Address,Name,Shirt,Avail [Sat],Avail [Sun]\n"
+
+
+def _run(client, form, rows, dry_run=False, filename="people.csv", **data):
+    return client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": str(dry_run).lower(), **data},
+        files={"file": (filename, (HEADER + "".join(rows)).encode(), "text/csv")},
+    )
+
+
+def _member(db, tournament, email):
+    """The membership for `email`: on its account, or entered for a pending member or guest."""
+    return (
+        db.query(TournamentMembership)
+        .outerjoin(User, User.id == TournamentMembership.user_id)
+        .outerjoin(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
+        .filter(
+            TournamentMembership.tournament_id == tournament.id,
+            or_(User.email == email, MembershipPerson.email == email),
+        )
+        .one()
+    )
+
+
+def _response(db, form, email):
+    membership = _member(db, form.tournament, email)
+    return db.query(FormResponse).filter_by(form_id=form.id, membership_id=membership.id).one()
+
+
+def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, other_user):
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, grid) = _created(client, db, td_tournament)
+    rows = [
+        "11/13/2026 14:02:33,ann@example.com,Ann Lee,M,AM,PM\n",
+        "11/14/2026 09:00:00,other@test.com,Zed Q,Purple,PM,\n",
+    ]
+
+    preview = _run(client, form, rows, dry_run=True).json()
+    assert (preview["imported"], preview["invited_users"], preview["existing_users"]) == (2, 1, 1)
+    assert preview["new_memberships"] == 2
+    assert [(p["row"], p["skipped"]) for p in preview["problems"]] == [(3, False)]
+    people = {p["row"]: p for p in preview["people"]}
+    assert (people[2]["name"], people[2]["new_account"], people[2]["guest"]) == (
+        "Ann Lee",
+        True,
+        False,
+    )
+    assert (people[3]["new_account"], people[3]["new_member"]) == (False, True)
+    # Previews are read before the rollback, so they show what the import writes: everyone is
+    # invited and shown as the sheet has them, never as an account that already existed.
+    ann_preview = preview["member_previews"]["2"]
+    assert (ann_preview["is_invited"], ann_preview["is_pending"]) == (True, True)
+    other_preview = preview["member_previews"]["3"]
+    assert (other_preview["is_pending"], other_preview["user"]["id"]) == (True, None)
+    assert (other_preview["user"]["first_name"], other_preview["user"]["email"]) == (
+        "Zed",
+        "other@test.com",
+    )
+    one = _run(client, form, rows, dry_run=True, preview_row="3").json()
+    assert set(one["member_previews"]) == {"3"}
+    db.expire_all()
+    assert db.query(User).filter_by(email="ann@example.com").first() is None
+
+    assert _run(client, form, rows).json() == {**preview, "dry_run": False, "member_previews": {}}
+    db.expire_all()
+    ann = db.query(User).filter_by(email="ann@example.com").one()
+    assert (ann.status, ann.hashed_password, ann.first_name, ann.last_name) == (
+        "invited",
+        None,
+        "Ann",
+        "Lee",
+    )
+    ann_membership = _member(db, td_tournament, "ann@example.com")
+    assert (ann_membership.source, ann_membership.user_id, ann_membership.accepted_at) == (
+        "import",
+        ann.id,
+        None,
+    )
+    response = _response(db, form, "ann@example.com")
+    tz = ZoneInfo(td_tournament.timezone)
+    assert response.submitted_at == datetime(2026, 11, 13, 14, 2, 33, tzinfo=tz)
+    answers = {a.field_id: a.value for a in response.answers}
+    assert answers[shirt.id]["label"] == "M"
+    # The bad Shirt cell drops only that answer; the grid still imports.
+    other_answers = {a.field_id for a in _response(db, form, "other@test.com").answers}
+    assert {shirt.id, grid.id} & other_answers == {grid.id}
+    # An account that existed is linked but never rewritten.
+    other_membership = _member(db, td_tournament, "other@test.com")
+    assert (other_membership.user_id, other_membership.person.first_name) == (other_user.id, "Zed")
+    assert other_user.first_name != "Zed"
+    entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
+    assert entry.extra_data["invited_user_ids"] == [ann.id]
+    # Invited marks only the account the import created; both are pending.
+    roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
+    assert {m["user"]["email"] for m in roster if m["is_invited"]} == {"ann@example.com"}
+    assert {m["user"]["email"] for m in roster if m["is_pending"]} == {
+        "ann@example.com",
+        "other@test.com",
+    }
+
+
+def test_reimport_replaces_entered_details_until_accepted(client, db, td_user, td_tournament):
+    university = University(name="Profile Test University", abbreviation="PTU")
+    db.add(university)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    header = b"Email,Name,University/Employer,Year in school,T-shirt size\n"
+    csv = (
+        header
+        + b"stu@example.com,Stu Dent,PTU,Sophomore,Large\n"
+        + b"td@test.com,Someone Else,Acme,Alumni,Huge\n"
+        + b"new@example.com,New Person,,,Huge\n"
+    )
+    form_id = _create(
+        client, td_tournament, files={"file": ("people.csv", csv, "text/csv")}
+    ).json()["id"]
+
+    def run(body):
+        return client.post(
+            f"/forms/{form_id}/import/",
+            data={"dry_run": "false"},
+            files={"file": ("people.csv", body, "text/csv")},
+        ).json()
+
+    report = run(csv)
+    assert report["imported"] == 3
+    # An unreadable profile cell matters only where it's written: not for td, who accepted.
+    assert [p["email"] for p in report["problems"]] == ["new@example.com"]
+    db.expire_all()
+    stu = _member(db, td_tournament, "stu@example.com")
+    assert (stu.person.university_id, stu.person.year_level, stu.person.shirt_size) == (
+        university.id,
+        2,
+        "L",
+    )
+    assert db.get(User, td_user.id).employer is None
+    assert _member(db, td_tournament, "td@test.com").person is None
+
+    run(header + b"stu@example.com,Stu Dent,PTU,Junior,\n")
+    db.expire_all()
+    stu = _member(db, td_tournament, "stu@example.com")
+    # The entered details follow the newest row; the invited account keeps its first profile.
+    assert (stu.person.year_level, stu.person.shirt_size) == (3, None)
+    assert db.query(User).filter_by(email="stu@example.com").one().year_level == 2
+
+
+def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_email):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
+    rows = [",,Pat Parent,M,,\n", ",other@test.com,Zed Q,M,,\n", ",,,M,,\n"]
+    report = client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": "false", "send_emails": "true"},
+        files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
+    ).json()
+    assert [(p["row"], p["email"], p["guest"]) for p in report["people"]] == [
+        (2, None, True),
+        (3, "other@test.com", True),
+    ]
+    assert [(p["row"], p["message"]) for p in report["problems"] if p["skipped"]] == [
+        (4, "no email and no name")
+    ]
+    # A guest's email never links them to its account, and guests aren't emailed.
+    assert report["existing_users"] == 0
+    assert mock_send_email.call_count == 0
+    db.expire_all()
+    pat = db.query(MembershipPerson).filter_by(first_name="Pat").one().membership
+    assert (pat.is_guest, pat.user_id, pat.accepted_at) == (True, None, None)
+    added = db.query(AuditLogEntry).filter_by(action="member_added").all()
+    assert {e.extra_data["guest"] for e in added} == {True}
+
+    # Re-importing matches a guest without an email by name, ignoring case.
+    again = _run(client, form, [",,pat parent,L,,\n"]).json()
+    assert (again["new_memberships"], again["overwritten_responses"]) == (0, 1)
+    # Two such guests with the name can't be told apart, so the row is skipped.
+    client.post(
+        f"/tournaments/{td_tournament.id}/members/",
+        json={"person": {"first_name": "Pat", "last_name": "Parent"}},
+    )
+    twice = _run(client, form, [",,Pat Parent,L,,\n"]).json()
+    assert [p["message"] for p in twice["problems"] if p["skipped"]] == [
+        "2 guests without an email have this name"
+    ]
+
+
+def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
+    db.add(User(email="gone@example.com", status="deactivated"))
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, _) = _created(client, db, td_tournament)
+    report = _run(
+        client,
+        form,
+        [
+            "11/13/2026 10:00:00,ann@example.com,Ann Lee,M,,\n",
+            "11/12/2026 10:00:00,ann@example.com,Ann Lee,m,,\n",
+            ",not-an-email,Nobody,M,,\n",
+            ",gone@example.com,Gone,M,,\n",
+        ],
+    ).json()
+    assert report["imported"] == 1
+    skipped = sorted(p["row"] for p in report["problems"] if p["skipped"])
+    assert skipped == [3, 4, 5]
+    db.expire_all()
+    # The newer row wins though it comes first.
+    assert _response(db, form, "ann@example.com").submitted_at.day == 13
+    assert db.query(User).filter_by(email="gone@example.com").one().status == "deactivated"
+
+
+def test_reimport_overwrites_people_in_the_file_and_keeps_the_rest(
+    client, db, td_user, td_tournament
+):
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, _) = _created(client, db, td_tournament)
+    _run(
+        client,
+        form,
+        [",ann@example.com,Ann Lee,M,,\n", ",bo@example.com,Bo Park,M,,\n"],
+    )
+    report = _run(client, form, [",ann@example.com,Ann Lee,,AM,\n"]).json()
+    assert (report["overwritten_responses"], report["new_memberships"]) == (1, 0)
+    db.expire_all()
+    assert shirt.id not in {a.field_id for a in _response(db, form, "ann@example.com").answers}
+    assert shirt.id in {a.field_id for a in _response(db, form, "bo@example.com").answers}
+
+
+def test_import_writes_through_track_status(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, grid) = _created(client, db, td_tournament)
+    track_id = primary_track_id(db, td_tournament.id)
+    attending = {
+        "field_key": "track_status_attending",
+        "label": "Attending?",
+        "question_type": "single_select_radio",
+        "config": {
+            "required": False,
+            "options": [
+                {
+                    "option_id": "yes",
+                    "label": "Yes",
+                    "value": [{"id": track_id, "status": "confirmed"}],
+                }
+            ],
+        },
+        "import_mapping": {"shape": "column", "columns": [{"header": "Avail [Sun]"}]},
+    }
+    res = client.put(
+        f"/forms/{form.id}/fields/",
+        json={"fields": [*_people(db, form), _entry(shirt), _entry(grid), attending]},
+    )
+    assert res.status_code == 200
+    _run(client, form, [",ann@example.com,Ann Lee,M,AM,Yes\n"])
+    db.expire_all()
+    ann = db.query(User).filter_by(email="ann@example.com").one()
+    membership = db.query(TournamentMembership).filter_by(user_id=ann.id).one()
+    status = db.query(TournamentMembershipTrackStatus).filter_by(membership_id=membership.id).one()
+    assert (status.track_id, status.status) == (track_id, "confirmed")
+
+
+def test_import_source_rejections(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    assert client.post(f"/forms/{form.id}/import/", data={"dry_run": "true"}).status_code == 422
+    assert _run(client, form, [], filename="people.xlsx").status_code == 422
+    no_email = client.post(
+        f"/forms/{form.id}/import/",
+        files={"file": ("people.csv", b"Name,Shirt\nAnn,M\n", "text/csv")},
+    )
+    assert no_email.status_code == 422
+    assert "Email Address" in no_email.json()["detail"]
+    # The failed run still read the source, so the builder sees its new columns.
+    db.expire_all()
+    assert db.get(Form, form.id).import_source["headers"] == ["Name", "Shirt"]
+
+    # Without a question landing in Account email, no row can be matched.
+    form = db.get(Form, form.id)
+    shirt, grid = (f for f in _fields(db, form) if not f.import_mapping.get("lands_in"))
+    client.put(f"/forms/{form.id}/fields/", json={"fields": [_entry(shirt), _entry(grid)]})
+    unmatched = _run(client, form, [",ann@example.com,Ann Lee,M,AM,PM\n"], dry_run=True)
+    assert unmatched.status_code == 422
+    assert "Account email" in unmatched.json()["detail"]
+
+
+def test_imported_answers_show_on_members_and_claim_emails(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, (shirt, _) = _created(client, db, td_tournament)
+    rows = [
+        ",ann@example.com,Ann Lee,M,,\n",
+        ",other@test.com,Zed Q,M,,\n",
+        ",td@test.com,T D,M,,\n",
+    ]
+
+    async def fail_for_other(to, *args):
+        if to == "other@test.com":
+            raise RuntimeError("provider down")
+
+    mock_send_email.side_effect = fail_for_other
+    res = client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": "false", "send_emails": "true"},
+        files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
+    )
+    assert (res.json()["sign_up_emails"], res.json()["sign_in_emails"]) == (1, 1)
+    # A new account is invited to sign up and an active one to sign in, each linked to their
+    # response; td@test.com was already in the tournament, so hears nothing.
+    sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
+    assert sent.keys() == {"ann@example.com", "other@test.com"}
+    assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
+    assert (
+        f"redirect=%2Fforms%2F{form.id}%2Fview#linked_email=other%40test.com"
+        in sent["other@test.com"]
+    )
+
+    db.expire_all()
+    ann = db.query(User).filter_by(email="ann@example.com").one()
+    membership = _member(db, td_tournament, "ann@example.com")
+    other_membership = _member(db, td_tournament, "other@test.com")
+    # Each person gets their own entries: an account only for the one the import created, and
+    # each email logged after sending, with whether it went out.
+    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
+    logged = {
+        (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))
+        for e in entries
+    }
+    assert logged == {
+        ("account_created", "user", ann.id, None, None),
+        ("member_added", "membership", membership.id, None, None),
+        ("member_added", "membership", other_membership.id, None, None),
+        ("import_email_sent", "membership", membership.id, "sign_up", "sent"),
+        ("import_email_sent", "membership", other_membership.id, "sign_in", "failed"),
+    }
+    custom = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()[
+        "custom_responses"
+    ]
+    shirt = next(a for a in custom if a["field_key"] == "shirt")
+    assert shirt["value"]["label"] == "M"
+    # The email, name and timestamp questions saved to the account, which already shows them.
+    assert {a["field_key"] for a in custom} == {"shirt"}

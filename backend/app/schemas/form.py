@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.form_import import ImportMapping
 from app.schemas.person import PersonNameRef, PersonRefResponse
 
 # ---------------------------------------------------------------------------
@@ -174,8 +175,9 @@ class MultiSelectCheckboxConfig(BaseModel):
 class RankedChoiceConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     required: bool
+    # When required: every rank must be filled, or else at least one.
+    require_all_ranks: bool = True
     ranks: int = Field(gt=0)
-    allow_duplicates: bool
     options: list[PlainOption]
 
     @field_validator("options")
@@ -198,6 +200,44 @@ class TextConfig(BaseModel):
     max_length: int = Field(gt=0)
 
 
+class GridChoice(BaseModel):
+    """A grid row or column. Shaped like an option so answers snapshot it the same way."""
+
+    model_config = ConfigDict(extra="forbid")
+    option_id: str = Field(min_length=1)
+    value: str
+    label: str = Field(min_length=1)
+    is_archived: bool = False
+
+
+def _unique_grid_choices(choices: list[GridChoice]) -> list[GridChoice]:
+    ids = [c.option_id for c in choices]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate option_id in grid rows or columns")
+    values = [c.value for c in choices]
+    if len(values) != len(set(values)):
+        raise ValueError("duplicate value in grid rows or columns")
+    return choices
+
+
+class MultipleGridConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # Every live row must be answered.
+    required: bool
+    rows: list[GridChoice] = Field(min_length=1)
+    columns: list[GridChoice] = Field(min_length=1)
+
+    @field_validator("rows", "columns")
+    @classmethod
+    def _unique(cls, choices: list[GridChoice]) -> list[GridChoice]:
+        return _unique_grid_choices(choices)
+
+
+class SingleGridConfig(MultipleGridConfig):
+    # Each column may be picked in at most one row, which is how a grid ranks.
+    one_per_column: bool = False
+
+
 QUESTION_TYPE_CONFIG_SCHEMAS: dict[str, type[BaseModel]] = {
     "acknowledgment": AcknowledgmentConfig,
     "single_select_radio": SingleSelectRadioConfig,
@@ -206,7 +246,11 @@ QUESTION_TYPE_CONFIG_SCHEMAS: dict[str, type[BaseModel]] = {
     "ranked_choice": RankedChoiceConfig,
     "short_text": TextConfig,
     "long_text": TextConfig,
+    "grid_single": SingleGridConfig,
+    "grid_multiple": MultipleGridConfig,
 }
+
+GRID_QUESTION_TYPES = {"grid_single", "grid_multiple"}
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +286,10 @@ class BulkFieldEntry(BaseModel):
     description: str | None = None
     question_type: str
     config: dict[str, Any] | None = None
+    # Import forms only. The payload is the target state, so leaving it out clears it. An
+    # option a mapping names must already have its option_id, so the client assigns ids to
+    # new options on an import form.
+    import_mapping: ImportMapping | None = None
 
 
 class BulkFieldsUpdate(BaseModel):
@@ -291,6 +339,7 @@ class FormRead(BaseModel):
     title: str | None = None
     description: str | None = None
     status: Literal["draft", "published", "archived"]
+    kind: Literal["standard", "import"] = "standard"
     owner_type: Literal["tournament", "chapter"]
     tournament_id: int | None = None
     # Null for a chapter form, which has no tournament to be archived.
@@ -320,6 +369,7 @@ class FormListRead(BaseModel):
     title: str | None = None
     description: str | None = None
     status: Literal["draft", "published", "archived"]
+    kind: Literal["standard", "import"] = "standard"
     owner_type: Literal["tournament", "chapter"]
     tournament_id: int | None = None
     chapter_id: int | None = None
@@ -377,6 +427,7 @@ class MemberFormRead(BaseModel):
     title: str | None = None
     description: str | None = None
     status: Literal["draft", "published", "archived"]
+    kind: Literal["standard", "import"] = "standard"
     is_onboarding: bool
     completed: bool
     eligible: bool
@@ -452,7 +503,8 @@ class FormRespondentRead(PersonNameRef):
     """Who submitted a response. Email rides along for the managers' search
     and follow-up — this only ever reaches people with manage access."""
 
-    email: str
+    # Null for a guest entered without one.
+    email: str | None
 
 
 class FormResponseManagerRead(FormResponseRead):

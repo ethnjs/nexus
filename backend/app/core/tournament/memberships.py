@@ -64,6 +64,7 @@ def resolve_person_refs(
         .options(
             selectinload(TournamentMembership.track_assignments),
             selectinload(TournamentMembership.user),
+            selectinload(TournamentMembership.person),
         )
         .filter(
             TournamentMembership.tournament_id == tournament_id,
@@ -71,17 +72,19 @@ def resolve_person_refs(
         )
         .all()
     )
-    resolved: dict[int | None, PersonRefResponse] = {
-        m.user_id: PersonRefResponse(
+    resolved: dict[int | None, PersonRefResponse] = {}
+    for m in memberships:
+        # A pending member is named as entered, not by their account.
+        who = m.member_user
+        assert who is not None
+        resolved[m.user_id] = PersonRefResponse(
             user_id=m.user_id,
             membership_id=m.id,
-            first_name=m.user.first_name,
-            last_name=m.user.last_name,
+            first_name=who.first_name,
+            last_name=who.last_name,
             # m.roles is the distinct TournamentRole list now, not join rows.
             roles=[PersonRoleRead(id=r.id, label=r.label) for r in m.roles],
         )
-        for m in memberships
-    }
     missing_ids = user_ids - resolved.keys()
     if missing_ids:
         users = db.query(User).filter(User.id.in_(missing_ids)).all()
@@ -110,12 +113,16 @@ def has_any_membership(user: User, tournament_id: int, db: Session) -> bool:
 def gate_age_flags(membership: TournamentMembership | None, data: dict) -> dict:
     """Drops `is_over_18`/`is_over_21` from a serialized membership response
     dict unless the tournament collects that specific flag AND this
-    membership has consented (`age_disclosure == "consented"`). Omitted
+    membership has consented (`age_consented_at`). Omitted
     entirely rather than sent as `null` — a careless frontend reading
     `null` as "under 18" would be exactly backwards. Applies identically
     regardless of viewer permission: manage_members does not override a
-    member's withheld consent (see TASK.md 2.5)."""
-    consented = membership is not None and membership.age_disclosure == "consented"
+    member's withheld consent, and a pending member's flags stay hidden even after consent."""
+    consented = (
+        membership is not None
+        and membership.age_consented_at is not None
+        and not membership.is_pending
+    )
     tournament = membership.tournament if membership is not None else None
     if not (consented and tournament is not None and tournament.collect_is_over_18):
         data.pop("is_over_18", None)
@@ -389,7 +396,8 @@ def get_custom_form_answers_bulk(
     """
     from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
     from app.models.models import Form, FormAnswer, FormField, FormResponse
-    from app.schemas.tournament.membership import MembershipCustomAnswerRead
+    from app.schemas.form import GRID_QUESTION_TYPES
+    from app.schemas.tournament.membership import GridRowRead, MembershipCustomAnswerRead
 
     if not membership_ids:
         return {}
@@ -402,7 +410,7 @@ def get_custom_form_answers_bulk(
         .filter(
             FormResponse.membership_id.in_(membership_ids),
             Form.tournament_id == tournament_id,
-            Form.status == "published",
+            Form.answers_show_on_members(),
         )
         .order_by(FormAnswer.answered_at)
         .all()
@@ -411,7 +419,9 @@ def get_custom_form_answers_bulk(
     by_membership: dict[int, dict[str, MembershipCustomAnswerRead]] = {}
     for answer, field, form, membership_id in rows:
         assert membership_id is not None
-        if any(pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS):
+        if field.saves_to_account or any(
+            pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
+        ):
             continue
         by_membership.setdefault(membership_id, {})[field.field_key] = MembershipCustomAnswerRead(
             form_title=form.title or form.name,
@@ -419,6 +429,12 @@ def get_custom_form_answers_bulk(
             field_key=field.field_key,
             question_type=field.question_type,
             value=answer.value,
+            rows=[
+                GridRowRead(option_id=row["option_id"], label=row["label"])
+                for row in (field.config or {})["rows"]
+            ]
+            if field.question_type in GRID_QUESTION_TYPES
+            else None,
         )
     return {membership_id: list(latest.values()) for membership_id, latest in by_membership.items()}
 

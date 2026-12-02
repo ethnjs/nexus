@@ -17,13 +17,12 @@ from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.api.routes.sheets import get_forms_service, get_sheets_service
 from app.core import auth
 from app.core.auth import hash_password
 from app.core.tournament.permissions import DEFAULT_ROLES
-from app.db.session import Base, get_db
+from app.db.session import Base, get_db, get_session_factory
 from app.models import models  # noqa: F401
 from app.models.models import (
     Event,
@@ -37,16 +36,7 @@ from app.models.models import (
     TournamentTrackAssignment,
     User,
 )
-from app.schemas.sheet_config import (
-    FormQuestionOption,
-    MappedHeader,
-    ParseRule,
-    SheetHeadersResponse,
-    SheetValidateResponse,
-)
 from app.services.discord.rest import DiscordRest
-from app.services.forms_service import FormsService
-from app.services.sheets_service import SheetsService
 from tests.discord_fake import FakeDiscord
 
 TEST_DATABASE_URL = os.environ.get(
@@ -375,30 +365,29 @@ def event(event_factory, event_category):
 
 
 # ---------------------------------------------------------------------------
-# Service mocks
-# ---------------------------------------------------------------------------
-
-
-@pytest.fixture(scope="function")
-def mock_sheets_service() -> MagicMock:
-    return _make_mock_sheets_service()
-
-
-@pytest.fixture(scope="function")
-def mock_forms_service() -> MagicMock:
-    return _make_mock_forms_service()
-
-
-# ---------------------------------------------------------------------------
 # Test client
 # ---------------------------------------------------------------------------
 
 
 @pytest.fixture(autouse=True)
 def mock_send_email(monkeypatch):
-    """Patches `_send`, which every email sender goes through, so tests never send real email."""
+    """Patches `_send` and `_send_batch`, which every email sender goes through, so tests never
+    send real email. A batch calls the `_send` mock once per message, and an email whose call
+    raises counts as failed, so tests check and fail bulk sends the same way as single ones."""
     mock = AsyncMock()
+
+    async def send_batch(messages):
+        sent = []
+        for message in messages:
+            try:
+                await mock(*message)
+                sent.append(True)
+            except Exception:
+                sent.append(False)
+        return sent
+
     monkeypatch.setattr("app.services.email_service._send", mock)
+    monkeypatch.setattr("app.services.email_service._send_batch", send_batch)
     return mock
 
 
@@ -428,7 +417,7 @@ def mock_discord_http(monkeypatch):
 
 
 @pytest.fixture(scope="function")
-def client(db, mock_sheets_service, mock_forms_service):
+def client(db):
     from app.main import app
 
     def override_get_db():
@@ -440,8 +429,10 @@ def client(db, mock_sheets_service, mock_forms_service):
             db.expire_all()
 
     app.dependency_overrides[get_db] = override_get_db
-    app.dependency_overrides[get_sheets_service] = lambda: mock_sheets_service
-    app.dependency_overrides[get_forms_service] = lambda: mock_forms_service
+    # Background work's sessions join the test's transaction too, so it rolls back with the rest.
+    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
+        bind=db.bind, join_transaction_mode="create_savepoint"
+    )
 
     with TestClient(app, raise_server_exceptions=True) as c:
         yield c
@@ -511,92 +502,3 @@ def login(client: TestClient, email: str, password: str):
     # So tests that count sends see only their own.
     email_service._send.reset_mock()  # ty: ignore[unresolved-attribute]
     return verify
-
-
-# ---------------------------------------------------------------------------
-# Sheets mock factory
-# ---------------------------------------------------------------------------
-
-
-def _make_mock_sheets_service() -> MagicMock:
-    mock = MagicMock(spec=SheetsService)
-    mock.extract_spreadsheet_id.return_value = "fake_spreadsheet_id"
-
-    mock.validate_sheet_url.return_value = SheetValidateResponse(
-        spreadsheet_id="fake_spreadsheet_id",
-        spreadsheet_title="2025 Volunteer Interest Form (Responses)",
-        sheet_names=["Form Responses 1", "Sheet2"],
-    )
-
-    mock.get_headers.return_value = SheetHeadersResponse(
-        sheet_name="Form Responses 1",
-        sheet_type="volunteers",
-        mappings=[
-            MappedHeader(header="Timestamp", field="__ignore__", type="ignore"),
-            MappedHeader(header="Email Address", field="email", type="string"),
-            MappedHeader(header="First Name", field="first_name", type="string"),
-            MappedHeader(header="Last Name", field="last_name", type="string"),
-            MappedHeader(header="Phone Number", field="phone", type="string"),
-            MappedHeader(header="T-Shirt Size", field="shirt_size", type="string"),
-            MappedHeader(
-                header="Availability [8:00 AM - 10:00 AM]",
-                field="availability",
-                type="matrix_row",
-                row_key="8:00 AM - 10:00 AM",
-                rules=[ParseRule(condition="always", action="parse_time_range")],
-            ),
-        ],
-    )
-
-    mock.get_rows.return_value = []
-    return mock
-
-
-# ---------------------------------------------------------------------------
-# Forms mock factory
-# Returns plain dicts matching the real FormsService.get_form_questions shape.
-# ---------------------------------------------------------------------------
-
-
-def _make_mock_forms_service() -> MagicMock:
-    mock = MagicMock(spec=FormsService)
-    mock.extract_form_id.return_value = "fake_form_id_abc123"
-    mock.get_form_questions.return_value = [
-        {
-            "question_id": "q001",
-            "title": "Email Address",
-            "google_type": "TEXT",
-            "nexus_type": "string",
-            "options": None,
-            "grid_rows": None,
-            "grid_columns": None,
-        },
-        {
-            "question_id": "q002",
-            "title": "Which events are you interested in supervising?",
-            "google_type": "CHECKBOX",
-            "nexus_type": "multi_select",
-            "options": [
-                FormQuestionOption(
-                    raw="Anatomy and Physiology - Study the human body",
-                    alias="Anatomy and Physiology",
-                ),
-                FormQuestionOption(
-                    raw="Chemistry Lab - Hands-on laboratory skills",
-                    alias="Chemistry Lab",
-                ),
-            ],
-            "grid_rows": None,
-            "grid_columns": None,
-        },
-        {
-            "question_id": "q003",
-            "title": "Availability",
-            "google_type": "GRID",
-            "nexus_type": "matrix_row",
-            "options": None,
-            "grid_rows": ["8:00 AM - 10:00 AM", "10:00 AM - 12:00 PM"],
-            "grid_columns": ["Available", "Maybe"],
-        },
-    ]
-    return mock

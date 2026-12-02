@@ -22,6 +22,14 @@ export const ALL_AUDIT_ACTIONS = [
   "discord_server_linked",
   "discord_server_unlinked",
   "discord_settings_updated",
+  "form_imported",
+  "account_created",
+  "member_added",
+  "membership_accepted",
+  "membership_declined",
+  "member_details_updated",
+  "member_switched",
+  "import_email_sent",
   "data_exported",
 ] as const;
 
@@ -43,6 +51,14 @@ export const ACTION_LABELS: Record<string, string> = {
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
+  form_imported: "Form imported",
+  account_created: "Account created",
+  member_added: "Member added",
+  membership_accepted: "Membership accepted",
+  membership_declined: "Membership declined",
+  member_details_updated: "Member details edited",
+  member_switched: "Member switched",
+  import_email_sent: "Import email sent",
   data_exported: "Data exported",
 };
 
@@ -305,6 +321,39 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 
 // One renderer per action, working off the extra_data shapes confirmed
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
+/** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
+// Entries logged before they recorded who it was have neither key.
+function switchedPerson(e: Record<string, unknown>, fallback: string): string {
+  return "name" in e || "email" in e ? personOf(e) : fallback;
+}
+
+const PERSON_FIELD_LABELS: Record<string, string> = {
+  first_name: "First name",
+  last_name: "Last name",
+  email: "Email",
+  phone: "Phone",
+  pronouns: "Pronouns",
+  student_status: "Student status",
+  university: "University",
+  employer: "Employer",
+  year_level: "Year level",
+  major: "Major",
+  graduation_year: "Projected graduation year",
+  shirt_size: "Shirt size",
+  dietary_restriction: "Dietary restriction",
+  competition_experience: "Competition experience",
+  volunteer_experience: "Volunteer experience",
+};
+
+function shownValue(value: unknown): string {
+  return value === null || value === undefined || value === "" ? "—" : String(value);
+}
+
+function personOf(e: Record<string, unknown>): string {
+  if (!e.email) return (e.name as string) || "someone";
+  return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
+}
+
 // extra_data is untyped JSON from the backend — cast per-field rather than
 // validating strictly, same pragmatic trust already given elsewhere in
 // this codebase to backend-shaped response data.
@@ -531,6 +580,60 @@ const DESCRIBERS: Record<
       ),
     };
   },
+
+  form_imported: (e) => {
+    const invited = (e.invited_user_ids as number[]).length;
+    const emailed = (e.emailed as string[]).length;
+    const details = [
+      invited > 0 ? `${invited} invited` : null,
+      emailed > 0 ? `${emailed} emailed` : null,
+    ].filter(Boolean);
+    return {
+      summary: `Imported ${e.imported as number} of ${e.rows as number} rows into ${e.form_name as string}${details.length ? ` (${details.join(", ")})` : ""}`,
+    };
+  },
+
+  account_created: (e) => ({
+    summary: `Created an account for ${personOf(e)} by importing ${e.form_name as string}`,
+  }),
+
+  member_added: (e) => ({
+    summary:
+      e.source === "manual"
+        ? `Added ${personOf(e)} as a guest`
+        : `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
+  }),
+
+  membership_accepted: () => ({
+    summary: "Accepted the invitation to join, so staff now see their own profile",
+  }),
+
+  member_details_updated: (e) => {
+    const changes = e.changes as { field: string; old: unknown; new: unknown }[];
+    const count = changes.length;
+    return {
+      summary: `Edited ${count} ${count === 1 ? "detail" : "details"} entered for ${switchedPerson(e, "a guest")}`,
+      details: changes.map(
+        (c) =>
+          `${PERSON_FIELD_LABELS[c.field] ?? c.field}: ${shownValue(c.old)} → ${shownValue(c.new)}`,
+      ),
+    };
+  },
+
+  member_switched: (e) => ({
+    summary:
+      e.to === "guest"
+        ? `Made ${switchedPerson(e, "a member")} a guest`
+        : `Asked ${switchedPerson(e, "a guest")} to make an account and accept${e.emailed ? ", by email" : ""}`,
+  }),
+
+  membership_declined: () => ({
+    summary: "Declined the invitation to join and left the tournament",
+  }),
+
+  import_email_sent: (e) => ({
+    summary: `Emailed ${personOf(e)} to ${e.kind === "sign_up" ? "sign up" : "sign in"} after importing ${e.form_name as string}${e.status === "failed" ? " (failed)" : ""}`,
+  }),
 
   data_exported: (e) => {
     const fields = (e.fields as MembershipField[]).map((f) => EXPORT_FIELD_LABELS[f] ?? f);

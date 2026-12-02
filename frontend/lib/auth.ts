@@ -21,6 +21,20 @@ export function discordLinkErrorMessage(code: string | null): string | null {
   return DISCORD_LINK_ERRORS[code] ?? "Something went wrong linking Discord. Try again.";
 }
 
+/** The address an invitation email linked with, from the URL fragment, which browsers never send
+ *  to a server. Removes it from the address bar and history. */
+export function takeLinkedEmail(): string | null {
+  const email = new URLSearchParams(window.location.hash.slice(1)).get("linked_email");
+  if (email) {
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+  }
+  return email;
+}
+
 export function validateEmail(email: string): string | null {
   if (!email) return "Cannot be empty.";
   if (!email.includes("@")) return "An email address must have an @-sign.";

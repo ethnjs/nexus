@@ -25,14 +25,17 @@ export function ProfileQuestion({
 
   return (
     <div>
+      {/* Styled like Input's label, so a question reads the same as the fields beside it. */}
       <div
         style={{
           display: "block",
-          marginBottom: "10px",
+          marginBottom: "6px",
           fontFamily: "var(--font-sans)",
-          fontSize: "13px",
+          fontSize: "11px",
           fontWeight: 600,
-          color: "var(--color-text-secondary)",
+          textTransform: "uppercase",
+          letterSpacing: "0.07em",
+          color: "var(--color-text-tertiary)",
         }}
       >
         {question}

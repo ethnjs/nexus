@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { newOption } from "@/components/forms/builder/OptionsEditor";
 import { newEntityOption } from "@/components/forms/tournament/EntityOptionsEditor";
 import { TrackPicker } from "@/components/tournament/TrackPicker";
@@ -78,6 +78,80 @@ function carryOptions(
           ? option.value
           : option.label,
   }));
+}
+
+/** What a field becomes when its preset changes to `kind`, or to none. Keeps the option rows
+ *  (see carryOptions), and fills in the track when the tournament has only one to choose. */
+export function presetKindUpdates(
+  field: EditableField,
+  kind: PresetKind | null,
+  tracks: TournamentTrack[],
+): Partial<EditableField> {
+  if (kind === null) {
+    // Clearing is just another kind change: keep the rows, drop back to
+    // freeform values, and only seed a starter row if there was nothing
+    // to keep. track_status_enabled and show_shift_times go with the
+    // preset: both are availability-only, and the backend rejects
+    // track_status_enabled on any other key.
+    const options = carryOptions(field, null, field.question_type);
+    return {
+      field_key: slugifyFieldKey(toPlainText(field.label)),
+      // Re-derived, not kept: an entity value (an id list) just became the
+      // row's label, so the custom-value list it came from is gone.
+      customValuesEnabled: hasCustomValues(options),
+      config: {
+        ...sanitizeConfigForType(field.config, field.question_type),
+        track_status_enabled: undefined,
+        show_shift_times: undefined,
+        // Only when the type actually takes options: the text config
+        // schemas are extra="forbid", so even an empty array 422s the save.
+        ...(OPTION_BEARING_TYPES.includes(field.question_type) ? { options } : {}),
+      },
+    };
+  }
+  const meta = PRESETS[kind];
+  const questionType = meta.allowedQuestionTypes.includes(field.question_type)
+    ? field.question_type
+    : meta.defaultQuestionType;
+  // A tournament with exactly one track has nothing to actually choose, so
+  // it's filled in immediately rather than leaving a "pick the one option
+  // you have" control behind. Availability is the exception: only a
+  // competition day can hold shifts, so a sole *cosmetic* track is not an
+  // answer for it.
+  const soleTrack = soleTrackOf(tracks);
+  const soleAvailabilityTrack = soleTrack?.is_primary ? soleTrack : undefined;
+  const fieldKey =
+    kind === "availability"
+      ? buildAvailabilityFieldKey(soleAvailabilityTrack?.id ?? null)
+      : kind === "lunch"
+        ? buildLunchFieldKey(soleTrack?.id ?? null, "")
+        : kind === "event_preference"
+          ? buildEventPreferenceFieldKey(soleTrack?.id ?? null)
+          : "track_status_";
+  // Seeds one starter row for the option-bearing types — entity-shaped (an
+  // empty id array to fill in via the picker) for availability/
+  // event_preference, plain freeform for lunch — rather than leaving the TD
+  // looking at an empty list with nothing to click but "Add option."
+  // Lunch also allows short_text/long_text, which take no options at all;
+  // carryOptions returns [] for those, and it must not reach the config
+  // since TextConfig is extra="forbid" and rejects even an empty array.
+  const options = carryOptions(field, kind, questionType);
+  return {
+    field_key: fieldKey,
+    question_type: questionType,
+    customValuesEnabled: hasCustomValues(options),
+    config: {
+      ...sanitizeConfigForType(field.config, questionType),
+      required: kind === "track_status" ? true : (field.config?.required ?? false),
+      // Only availability opts into track statuses via this flag; every
+      // other kind (track_status included — its key alone enables them)
+      // must not carry it over.
+      track_status_enabled:
+        kind === "availability" ? field.config?.track_status_enabled : undefined,
+      show_shift_times: kind === "availability" ? field.config?.show_shift_times : undefined,
+      ...(OPTION_BEARING_TYPES.includes(questionType) ? { options } : {}),
+    },
+  };
 }
 
 const SAME_FORM_DUPLICATE_MESSAGE: Record<PresetKind, string> = {
@@ -191,72 +265,7 @@ export function PresetPopover({
   }, [saveAttempt]);
 
   function applyPresetKind(kind: PresetKind | null) {
-    if (kind === null) {
-      // Clearing is just another kind change: keep the rows, drop back to
-      // freeform values, and only seed a starter row if there was nothing
-      // to keep. track_status_enabled and show_shift_times go with the
-      // preset: both are availability-only, and the backend rejects
-      // track_status_enabled on any other key.
-      const options = carryOptions(field, null, field.question_type);
-      onFieldChange({
-        field_key: slugifyFieldKey(toPlainText(field.label)),
-        // Re-derived, not kept: an entity value (an id list) just became the
-        // row's label, so the custom-value list it came from is gone.
-        customValuesEnabled: hasCustomValues(options),
-        config: {
-          ...sanitizeConfigForType(field.config, field.question_type),
-          track_status_enabled: undefined,
-          show_shift_times: undefined,
-          // Only when the type actually takes options: the text config
-          // schemas are extra="forbid", so even an empty array 422s the save.
-          ...(OPTION_BEARING_TYPES.includes(field.question_type) ? { options } : {}),
-        },
-      });
-      return;
-    }
-    const meta = PRESETS[kind];
-    const questionType = meta.allowedQuestionTypes.includes(field.question_type)
-      ? field.question_type
-      : meta.defaultQuestionType;
-    // A tournament with exactly one track has nothing to actually choose, so
-    // it's filled in immediately rather than leaving a "pick the one option
-    // you have" control behind. Availability is the exception: only a
-    // competition day can hold shifts, so a sole *cosmetic* track is not an
-    // answer for it.
-    const soleTrack = soleTrackOf(tracks);
-    const soleAvailabilityTrack = soleTrack?.is_primary ? soleTrack : undefined;
-    const fieldKey =
-      kind === "availability"
-        ? buildAvailabilityFieldKey(soleAvailabilityTrack?.id ?? null)
-        : kind === "lunch"
-          ? buildLunchFieldKey(soleTrack?.id ?? null, "")
-          : kind === "event_preference"
-            ? buildEventPreferenceFieldKey(soleTrack?.id ?? null)
-            : "track_status_";
-    // Seeds one starter row for the option-bearing types — entity-shaped (an
-    // empty id array to fill in via the picker) for availability/
-    // event_preference, plain freeform for lunch — rather than leaving the TD
-    // looking at an empty list with nothing to click but "Add option."
-    // Lunch also allows short_text/long_text, which take no options at all;
-    // carryOptions returns [] for those, and it must not reach the config
-    // since TextConfig is extra="forbid" and rejects even an empty array.
-    const options = carryOptions(field, kind, questionType);
-    onFieldChange({
-      field_key: fieldKey,
-      question_type: questionType,
-      customValuesEnabled: hasCustomValues(options),
-      config: {
-        ...sanitizeConfigForType(field.config, questionType),
-        required: kind === "track_status" ? true : (field.config?.required ?? false),
-        // Only availability opts into track statuses via this flag; every
-        // other kind (track_status included — its key alone enables them)
-        // must not carry it over.
-        track_status_enabled:
-          kind === "availability" ? field.config?.track_status_enabled : undefined,
-        show_shift_times: kind === "availability" ? field.config?.show_shift_times : undefined,
-        ...(OPTION_BEARING_TYPES.includes(questionType) ? { options } : {}),
-      },
-    });
+    onFieldChange(presetKindUpdates(field, kind, tracks));
   }
 
   return (
@@ -333,84 +342,112 @@ export function PresetPopover({
               {duplicateError}
             </p>
           )}
-          {presetKind === "availability" && (
-            <>
-              <AvailabilityParams
-                field={field}
-                onFieldChange={onFieldChange}
-                tracks={tracks}
-                showErrors={!!incompleteError}
-              />
-              <SwitchRow label="Show shift times">
-                <Switch
-                  checked={field.config?.show_shift_times !== false}
-                  onChange={(checked) =>
-                    onFieldChange({ config: { ...field.config, show_shift_times: checked } })
-                  }
-                />
-              </SwitchRow>
-              <SwitchRow label="Also update track status">
-                <Switch
-                  checked={!!field.config?.track_status_enabled}
-                  onChange={(checked) =>
-                    onFieldChange({
-                      config: {
-                        ...field.config,
-                        track_status_enabled: checked,
-                        options: field.config?.options?.map((option) => {
-                          if (checked && Array.isArray(option.value)) {
-                            const shiftIds = option.value.every(
-                              (value) => typeof value === "number",
-                            )
-                              ? (option.value as number[])
-                              : [];
-                            return {
-                              ...option,
-                              value: { shift_ids: shiftIds, track_statuses: [] },
-                            };
-                          }
-                          if (
-                            !checked &&
-                            typeof option.value === "object" &&
-                            !Array.isArray(option.value)
-                          ) {
-                            return { ...option, value: option.value.shift_ids ?? [] };
-                          }
-                          return option;
-                        }),
-                      },
-                    })
-                  }
-                />
-              </SwitchRow>
-            </>
-          )}
-          {presetKind === "event_preference" && (
-            <EventPreferenceParams
+          {presetKind && (
+            <PresetParams
               field={field}
               onFieldChange={onFieldChange}
               tracks={tracks}
-              showErrors={!!incompleteError}
-            />
-          )}
-          {presetKind === "lunch" && (
-            <LunchParams
-              field={field}
-              onFieldChange={onFieldChange}
-              tracks={tracks}
-              showErrors={!!incompleteError}
-            />
-          )}
-          {presetKind === "track_status" && (
-            <TrackStatusParams
-              field={field}
-              onFieldChange={onFieldChange}
               showErrors={!!incompleteError}
             />
           )}
         </div>
       )}
     </FormPopover>
+  );
+}
+
+/** The settings a preset takes (its track, key and switches), for whichever preset the field has. */
+// The params' field background: the default gray in the preset popover, white where they sit
+// on a gray section (an import question's source section).
+const ParamsVariant = createContext<"primary" | "secondary">("primary");
+
+export function PresetParams({
+  field,
+  onFieldChange,
+  tracks,
+  showErrors,
+  variant = "primary",
+}: {
+  field: EditableField;
+  onFieldChange: (updates: Partial<EditableField>) => void;
+  tracks: TournamentTrack[];
+  showErrors: boolean;
+  /** The params' field background; see ParamsVariant. */
+  variant?: "primary" | "secondary";
+}) {
+  const presetKind = activePresetKind(field.field_key);
+  return (
+    <ParamsVariant.Provider value={variant}>
+      {presetKind === "availability" && (
+        <>
+          <AvailabilityParams
+            field={field}
+            onFieldChange={onFieldChange}
+            tracks={tracks}
+            showErrors={showErrors}
+          />
+          <SwitchRow label="Show shift times">
+            <Switch
+              checked={field.config?.show_shift_times !== false}
+              onChange={(checked) =>
+                onFieldChange({ config: { ...field.config, show_shift_times: checked } })
+              }
+            />
+          </SwitchRow>
+          <SwitchRow label="Also update track status">
+            <Switch
+              checked={!!field.config?.track_status_enabled}
+              onChange={(checked) =>
+                onFieldChange({
+                  config: {
+                    ...field.config,
+                    track_status_enabled: checked,
+                    options: field.config?.options?.map((option) => {
+                      if (checked && Array.isArray(option.value)) {
+                        const shiftIds = option.value.every((value) => typeof value === "number")
+                          ? (option.value as number[])
+                          : [];
+                        return {
+                          ...option,
+                          value: { shift_ids: shiftIds, track_statuses: [] },
+                        };
+                      }
+                      if (
+                        !checked &&
+                        typeof option.value === "object" &&
+                        !Array.isArray(option.value)
+                      ) {
+                        return { ...option, value: option.value.shift_ids ?? [] };
+                      }
+                      return option;
+                    }),
+                  },
+                })
+              }
+            />
+          </SwitchRow>
+        </>
+      )}
+      {presetKind === "event_preference" && (
+        <EventPreferenceParams
+          field={field}
+          onFieldChange={onFieldChange}
+          tracks={tracks}
+          showErrors={showErrors}
+        />
+      )}
+      {presetKind === "lunch" && (
+        <LunchParams
+          field={field}
+          onFieldChange={onFieldChange}
+          tracks={tracks}
+          showErrors={showErrors}
+        />
+      )}
+      {presetKind === "track_status" && (
+        <TrackStatusParams field={field} onFieldChange={onFieldChange} showErrors={showErrors} />
+      )}
+    </ParamsVariant.Provider>
   );
 }
 
@@ -423,6 +460,7 @@ function TrackStatusParams({
   onFieldChange: (updates: Partial<EditableField>) => void;
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const { suffix: parsedSuffix } = parseTrackStatusFieldKey(field.field_key);
   const [suffix, setSuffix] = useState(parsedSuffix);
   function handleChange(value: string) {
@@ -431,6 +469,7 @@ function TrackStatusParams({
   }
   return (
     <Input
+      variant={variant}
       label="Key"
       required
       placeholder="e.g. volunteer interest"
@@ -459,6 +498,7 @@ function AvailabilityParams({
   tracks: TournamentTrack[];
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const parsed = parseAvailabilityFieldKey(field.field_key);
   const [suffix, setSuffixState] = useState(parsed.suffix);
   // Competition days only: a cosmetic track has no shifts, so an
@@ -485,6 +525,7 @@ function AvailabilityParams({
         soleReason="Only one competition day track"
       />
       <Input
+        variant={variant}
         label="Key (optional)"
         placeholder="e.g. confirmation"
         value={suffix}
@@ -516,9 +557,11 @@ function PresetTrackPicker({
   showErrors: boolean;
   soleReason: string;
 }) {
+  const variant = useContext(ParamsVariant);
   if (isSimpleMode(allTracks) && value !== null) return null;
   return (
     <TrackPicker
+      variant={variant}
       label="Track"
       required
       size="sm"
@@ -577,6 +620,7 @@ function LunchParams({
   tracks: TournamentTrack[];
   showErrors: boolean;
 }) {
+  const variant = useContext(ParamsVariant);
   const parsed = parseLunchFieldKey(field.field_key);
   const [trackId, setTrackIdState] = useState(parsed.trackId);
   const [category, setCategoryState] = useState(parsed.category);
@@ -602,6 +646,7 @@ function LunchParams({
         soleReason="Only one track"
       />
       <Input
+        variant={variant}
         font="sans"
         label="Category"
         required

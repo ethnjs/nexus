@@ -1,4 +1,4 @@
-import type { FormStatus } from "@/lib/api";
+import type { FormKind, FormStatus } from "@/lib/api";
 
 export const FORM_ARCHIVED_REASON = "This form is archived — restore it to draft to edit it.";
 
@@ -15,46 +15,48 @@ export interface FormActionOption {
   disabledReason?: string;
 }
 
+type StatusForm = { status: FormStatus; kind: FormKind; response_count: number };
+
 /** Every status move a form offers right now, primary first — shared by the
  *  builder's StatusControl and the forms table so the two can't drift.
  *  Mirrors the backend: an archived form goes back to draft before it can be
- *  republished, and a form with responses can be archived but never deleted.
+ *  republished, a form with responses can be archived but never deleted, and
+ *  an import form is never published.
  *  `lockedReason` (an archived tournament) disables every move with that reason. */
-export function formStatusActions(
-  form: { status: FormStatus; response_count: number },
-  lockedReason?: string,
-): FormActionOption[] {
+export function formStatusActions(form: StatusForm, lockedReason?: string): FormActionOption[] {
   const options = statusMoves(form);
   return lockedReason
     ? options.map((option) => ({ ...option, disabledReason: lockedReason }))
     : options;
 }
 
-function statusMoves(form: { status: FormStatus; response_count: number }): FormActionOption[] {
-  const primary: FormActionOption =
-    form.status === "draft"
-      ? {
-          action: "publish",
-          label: "Publish",
-          subtitle: "Start accepting responses",
-          target: "published",
-        }
-      : form.status === "published"
+function statusMoves(form: StatusForm): FormActionOption[] {
+  const primary: FormActionOption | null =
+    form.kind === "import" && form.status === "draft"
+      ? null
+      : form.status === "draft"
         ? {
-            action: "unpublish",
-            label: "Unpublish",
-            subtitle: "Stop accepting responses, back to draft",
-            target: "draft",
+            action: "publish",
+            label: "Publish",
+            subtitle: "Start accepting responses",
+            target: "published",
           }
-        : {
-            action: "restore",
-            label: "Restore to draft",
-            subtitle: "Unarchive it for review",
-            target: "draft",
-          };
+        : form.status === "published"
+          ? {
+              action: "unpublish",
+              label: "Unpublish",
+              subtitle: "Stop accepting responses, back to draft",
+              target: "draft",
+            }
+          : {
+              action: "restore",
+              label: "Restore to draft",
+              subtitle: "Unarchive it for review",
+              target: "draft",
+            };
 
   return [
-    primary,
+    ...(primary ? [primary] : []),
     ...(form.status !== "archived"
       ? [
           {

@@ -1,7 +1,17 @@
 "use client";
 
+import {
+  closestCenter,
+  DndContext,
+  type DragEndEvent,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import { arrayMove } from "@dnd-kit/sortable";
 import { type ReactNode, useState } from "react";
 import { type EditableOption, OptionsEditor } from "@/components/forms/builder/OptionsEditor";
+import { type GridAnswer, GridQuestion } from "@/components/forms/GridQuestion";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ButtonGroup } from "@/components/ui/ButtonGroup";
@@ -19,11 +29,17 @@ import type {
   FormFieldConfig,
   FormFieldOption,
   FormQuestionType,
+  ImportMapping,
   ResolvedShiftOption,
 } from "@/lib/api";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { type ExtendableField, useFieldExtension } from "@/lib/forms/builderAddon";
-import { BRANCHING_TYPES, OPTION_BEARING_TYPES, OTHER_TYPES } from "@/lib/forms/fieldTypes";
+import {
+  BRANCHING_TYPES,
+  GRID_TYPES,
+  OPTION_BEARING_TYPES,
+  OTHER_TYPES,
+} from "@/lib/forms/fieldTypes";
 import {
   isOtherAnswer,
   OTHER_LABEL,
@@ -43,6 +59,7 @@ export interface QuestionFieldData {
   question_type: FormQuestionType;
   config: FormFieldConfig | null;
   field_key?: string;
+  import_mapping?: ImportMapping | null;
 }
 
 type FieldUpdate = Partial<QuestionFieldData>;
@@ -314,6 +331,18 @@ function QuestionBody({
   ) {
     return (
       <div style={{ display: "flex", alignItems: "center", gap: "4px", flex: 1, minWidth: 0 }}>
+        <span
+          style={{
+            flexShrink: 0,
+            marginRight: "4px",
+            fontFamily: "var(--font-sans)",
+            // The option labels' size (RadioList/CheckboxList below).
+            fontSize: "16px",
+            color: "var(--color-text-primary)",
+          }}
+        >
+          {OTHER_LABEL}:
+        </span>
         <div style={{ flex: 1 }}>
           <Input
             font="sans"
@@ -325,7 +354,7 @@ function QuestionBody({
               e.preventDefault();
               onAddAnother();
             }}
-            placeholder={OTHER_LABEL}
+            placeholder="Your answer"
             maxLength={OTHER_TEXT_MAX_LENGTH}
             locked={!editable}
             autoFocus={autoFocus}
@@ -641,9 +670,36 @@ function QuestionBody({
           ranks={ranks}
           value={interactive ? ((value as Record<string, string> | undefined) ?? {}) : {}}
           onChange={(next) => editable && onChange?.(next)}
-          allowDuplicates={!!config.allow_duplicates}
           locked={!editable}
           error={error}
+        />
+      );
+    }
+
+    case "grid_single":
+    case "grid_multiple": {
+      const answer = interactive ? ((value as GridAnswer | undefined) ?? {}) : {};
+      // A read-only answer keeps the archived rows and columns it used; filling hides them.
+      const showsPast = interactive && !editable;
+      const usedColumns = new Set(Object.values(answer).flat());
+      const rows = (config.rows ?? []).filter(
+        (row) => !row.is_archived || (showsPast && row.option_id in answer),
+      );
+      const columns = (config.columns ?? []).filter(
+        (column) => !column.is_archived || (showsPast && usedColumns.has(column.option_id)),
+      );
+      return (
+        <GridQuestion
+          rows={rows}
+          columns={columns}
+          multiple={field.question_type === "grid_multiple"}
+          onePerColumn={!!config.one_per_column}
+          value={answer}
+          onChange={onChange}
+          editable={!!editable}
+          removedIds={
+            new Set([...rows, ...columns].filter((c) => c.is_archived).map((c) => c.option_id))
+          }
         />
       );
     }
@@ -694,6 +750,7 @@ function QuestionEditBody({
     field_key: field.field_key ?? "",
     question_type: field.question_type,
     config: field.config,
+    import_mapping: field.import_mapping,
   };
   const extension = useFieldExtension(extendable);
   const AddonOptionsEditor = extension.OptionsEditor;
@@ -720,6 +777,19 @@ function QuestionEditBody({
   const setOptions = (options: EditableOption[]) =>
     onFieldChange({ config: { ...field.config, options } });
 
+  if (GRID_TYPES.includes(field.question_type)) {
+    return (
+      <GridEditBody
+        field={field}
+        onFieldChange={onFieldChange}
+        customValuesEnabled={customValuesEnabled}
+        errors={errors}
+        allowArchive={allowArchive}
+        labelsLockedReason={extension.labelsLockedReason}
+      />
+    );
+  }
+
   if (OPTION_BEARING_TYPES.includes(field.question_type)) {
     return (
       <>
@@ -733,6 +803,7 @@ function QuestionEditBody({
             errors={errors}
             allowArchive={allowArchive}
             onOpenAddon={onOpenAddon}
+            labelsLockedReason={extension.labelsLockedReason}
           />
         ) : (
           <OptionsEditor
@@ -747,12 +818,11 @@ function QuestionEditBody({
             allowOther={
               OTHER_TYPES.includes(field.question_type) && extension.allowsOther !== false
             }
+            labelsLockedReason={extension.labelsLockedReason}
           />
         )}
         {/* Ranks applies to ranked_choice whichever editor renders the rows —
-            the rank mechanics are a property of the question type. An add-on
-            can hide the duplicate-ranks toggle where duplicates can never be
-            allowed (hidden rather than shown disabled). */}
+            the rank mechanics are a property of the question type. */}
         {field.question_type === "ranked_choice" &&
           (() => {
             const options = liveOptions;
@@ -765,9 +835,7 @@ function QuestionEditBody({
                 ? "Can't exceed the number of options."
                 : undefined;
             return (
-              <div
-                style={{ marginTop: "12px", display: "flex", alignItems: "flex-end", gap: "20px" }}
-              >
+              <div style={{ marginTop: "12px", display: "flex", gap: "12px" }}>
                 <div style={{ width: "100px" }}>
                   <Input
                     font="sans"
@@ -788,29 +856,22 @@ function QuestionEditBody({
                     fullWidth
                   />
                 </div>
-                {!extension.hideAllowDuplicates && (
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      paddingBottom: "9px",
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontFamily: "var(--font-sans)",
-                        fontSize: "13px",
-                        color: "var(--color-text-secondary)",
-                      }}
-                    >
-                      Allow duplicate ranks
-                    </span>
-                    <Switch
-                      checked={!!field.config?.allow_duplicates}
-                      onChange={(checked) =>
-                        onFieldChange({ config: { ...field.config, allow_duplicates: checked } })
+                {field.config?.required && (
+                  <div style={{ width: "140px" }}>
+                    <Dropdown
+                      label="Required"
+                      value={field.config.require_all_ranks === false ? "one" : "all"}
+                      onChange={(v) =>
+                        onFieldChange({
+                          config: { ...field.config, require_all_ranks: v === "all" },
+                        })
                       }
+                      options={[
+                        { value: "all", label: "All ranks" },
+                        { value: "one", label: "At least one" },
+                      ]}
+                      size="sm"
+                      fullWidth
                     />
                   </div>
                 )}
@@ -824,10 +885,134 @@ function QuestionEditBody({
   return <QuestionBody field={field} interactive={false} />;
 }
 
+const sectionLabelStyle = {
+  fontFamily: "var(--font-sans)",
+  fontSize: "11px",
+  fontWeight: 600,
+  textTransform: "uppercase",
+  letterSpacing: "0.07em",
+  color: "var(--color-text-tertiary)",
+  marginBottom: "6px",
+} as const;
+
+function GridEditBody({
+  field,
+  onFieldChange,
+  customValuesEnabled,
+  errors,
+  allowArchive,
+  labelsLockedReason,
+}: {
+  field: QuestionFieldData;
+  onFieldChange: (updates: FieldUpdate) => void;
+  customValuesEnabled?: boolean;
+  errors: string[];
+  allowArchive: boolean;
+  labelsLockedReason?: string;
+}) {
+  const multiple = field.question_type === "grid_multiple";
+  const lists = [
+    { key: "rows", noun: "row", title: "Rows", bullet: "number" },
+    { key: "columns", noun: "column", title: "Columns", bullet: multiple ? "checkbox" : "radio" },
+  ] as const;
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+
+  // One drag context over both lists, so a row can become a column and back. A list keeps at
+  // least one entry, and archived entries stay where they are.
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id || labelsLockedReason) return;
+    const lists = {
+      rows: (field.config?.rows ?? []) as EditableOption[],
+      columns: (field.config?.columns ?? []) as EditableOption[],
+    };
+    const find = (id: unknown) =>
+      (["rows", "columns"] as const).find((key) => lists[key].some((o) => o.clientKey === id));
+    const from = find(active.id);
+    const to = find(over.id);
+    if (!from || !to) return;
+    const moving = lists[from].find((o) => o.clientKey === active.id);
+    if (!moving) return;
+    if (from === to) {
+      const live = lists[from].filter((o) => !o.is_archived);
+      const oldIndex = live.findIndex((o) => o.clientKey === active.id);
+      const newIndex = live.findIndex((o) => o.clientKey === over.id);
+      const moved = arrayMove(live, oldIndex, newIndex);
+      onFieldChange({
+        config: {
+          ...field.config,
+          [from]: [...moved, ...lists[from].filter((o) => o.is_archived)],
+        },
+      });
+      return;
+    }
+    if (lists[from].filter((o) => !o.is_archived).length <= 1) return;
+    const target = [...lists[to]];
+    target.splice(
+      target.findIndex((o) => o.clientKey === over.id),
+      0,
+      moving,
+    );
+    onFieldChange({
+      config: {
+        ...field.config,
+        [from]: lists[from].filter((o) => o.clientKey !== active.id),
+        [to]: target,
+      },
+    });
+  }
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "24px" }}>
+          {lists.map((list) => (
+            <div key={list.key} style={{ flex: "1 1 260px", minWidth: 0 }}>
+              <div style={sectionLabelStyle}>{list.title}</div>
+              <OptionsEditor
+                options={(field.config?.[list.key] as EditableOption[] | undefined) ?? []}
+                onChange={(choices) =>
+                  onFieldChange({ config: { ...field.config, [list.key]: choices } })
+                }
+                questionType={field.question_type}
+                noun={list.noun}
+                bulletType={list.bullet}
+                syncValueWithLabel={!customValuesEnabled}
+                allowArchive={allowArchive}
+                errors={errors}
+                labelsLockedReason={labelsLockedReason}
+                sharedDnd
+              />
+            </div>
+          ))}
+        </div>
+      </DndContext>
+      {!multiple && (
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <span
+            style={{
+              fontFamily: "var(--font-sans)",
+              fontSize: "13px",
+              color: "var(--color-text-secondary)",
+            }}
+          >
+            Limit to one response per column
+          </span>
+          <Switch
+            checked={!!field.config?.one_per_column}
+            onChange={(checked) =>
+              onFieldChange({ config: { ...field.config, one_per_column: checked } })
+            }
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Acknowledgment's edit body — the one piece of its config with no default
 // on the backend (AcknowledgmentConfig.confirm_label has no fallback, unlike
 // every other type-specific config key here), so it needs a real editor
-// rather than silently defaulting at save time like ranks/allow_duplicates.
+// rather than silently defaulting at save time like ranks.
 function AcknowledgmentBody({
   field,
   onFieldChange,

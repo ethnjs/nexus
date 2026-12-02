@@ -63,6 +63,8 @@ interface EntityOptionsEditorProps {
       preset popover, which is where the missing track is both reported and
       fixed — so the pickers don't restate the error in a second place. */
   onRequireTrack?: () => void;
+  /** Fixes the rows (see OptionsEditor); only each row's pickers stay editable. */
+  labelsLockedReason?: string;
 }
 
 const STATUS_OPTIONS: { value: TrackStatus; label: string }[] = [
@@ -143,6 +145,7 @@ export function EntityOptionsEditor({
   trackStatusEnabled = false,
   allowArchive = false,
   onRequireTrack,
+  labelsLockedReason,
 }: EntityOptionsEditorProps) {
   const isEntity = fieldKey !== "track_status";
   const hasTracks = fieldKey === "track_status" || trackStatusEnabled;
@@ -297,6 +300,7 @@ export function EntityOptionsEditor({
         displayStyle={displayStyle}
         branchTargets={branchTargets}
         errors={errors}
+        labelsLockedReason={labelsLockedReason}
         renderExtra={(option) => (
           <>
             {isEntity && (
@@ -335,7 +339,7 @@ export function EntityOptionsEditor({
           </>
         )}
       />
-      {fieldKey === "event_preference" && loaded.length > 0 && (
+      {fieldKey === "event_preference" && loaded.length > 0 && !labelsLockedReason && (
         <Button
           type="button"
           variant="secondary"

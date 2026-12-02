@@ -1,5 +1,5 @@
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
 
@@ -39,6 +39,12 @@ class Base(DeclarativeBase):
     """All SQLAlchemy models inherit from this."""
 
     pass
+
+
+def get_session_factory() -> sessionmaker[Session]:
+    """FastAPI dependency for work that outlives the request, such as a background task, which
+    can't use the request's session: it's closed by the time the task runs."""
+    return SessionLocal
 
 
 def get_db():

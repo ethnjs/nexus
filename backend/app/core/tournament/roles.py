@@ -140,7 +140,12 @@ def validate_member_target(
             status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
         )
 
-    target_rank = get_highest_rank(membership.user, tournament.id, db)
+    # A guest has no account to look up, but can still hold roles.
+    target_rank = (
+        get_highest_rank(membership.user, tournament.id, db)
+        if membership.user is not None
+        else min((role.rank for role in membership.held_roles), default=None)
+    )
     if target_rank is not None and target_rank < actor_rank:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

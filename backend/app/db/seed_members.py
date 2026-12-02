@@ -304,6 +304,14 @@ def pick_answer(rng: random.Random, field):
         return True
     if field.question_type in ("short_text", "long_text"):
         return rng.choice(["No notes", "Happy to help wherever needed", "Parking question"])
+    if field.question_type in ("grid_single", "grid_multiple"):
+        rows = [r["option_id"] for r in config["rows"] if not r.get("is_archived")]
+        columns = [c["option_id"] for c in config["columns"] if not c.get("is_archived")]
+        if field.question_type == "grid_multiple":
+            return {r: rng.sample(columns, rng.randint(1, len(columns))) for r in rows}
+        if config.get("one_per_column"):
+            return dict(zip(rows, rng.sample(columns, min(len(rows), len(columns))), strict=False))
+        return {r: rng.choice(columns) for r in rows}
 
     options = [o for o in config.get("options", []) if not o.get("is_archived")]
     if not options:
@@ -723,8 +731,7 @@ def main(argv: list[str] | None = None) -> int:
             # Same rule as redeeming a join code: consent is only recorded
             # when the tournament collects an age flag.
             if args.age_consent and collects_age_flag:
-                membership.age_disclosure = "consented"
-                membership.age_disclosure_at = datetime.now(UTC)
+                membership.age_consented_at = datetime.now(UTC)
 
             submitted = []
             if forms:

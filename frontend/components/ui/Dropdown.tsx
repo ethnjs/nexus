@@ -125,6 +125,8 @@ type DropdownProps = SelectionProps & {
   emptyMessage?: string;
   /** Shows a search field at the top of the panel that filters options by label/subtitle. */
   searchable?: boolean;
+  /** The panel matches the trigger's width and wraps long options, instead of growing to fit. */
+  wrapOptions?: boolean;
   /** Trailing action row rendered below the options, e.g. "+ New tournament". */
   footerLabel?: string;
   footerIcon?: ReactNode;
@@ -174,6 +176,7 @@ export function Dropdown(props: DropdownProps) {
     id,
     emptyMessage,
     searchable = false,
+    wrapOptions = false,
     footerLabel,
     footerIcon,
     onFooterClick,
@@ -509,6 +512,7 @@ export function Dropdown(props: DropdownProps) {
             }}
             size={size}
             matchWidth
+            wrap={wrapOptions}
             emptyMessage={emptyMessage}
             header={
               searchable ? (

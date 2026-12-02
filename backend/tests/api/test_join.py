@@ -5,11 +5,13 @@ redemption depending on which target it points to."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import null
 from sqlalchemy.exc import IntegrityError
 
 from app.models.models import (
     ChapterMembership,
     JoinCode,
+    MembershipPerson,
     TournamentMembership,
     TournamentRole,
     TournamentTrackAssignment,
@@ -141,6 +143,39 @@ def test_join_tournament_grants_invite_roles_tournament_wide(
     ]
 
 
+def test_joining_accepts_the_invitation_waiting_for_you(
+    client, td_user, td_tournament, other_user, db
+):
+    """Someone an import invited joins by code: the waiting membership is accepted, keeping
+    what it holds, rather than a second one made."""
+    waiting = TournamentMembership(
+        user_id=other_user.id, tournament_id=td_tournament.id, source="import", accepted_at=null()
+    )
+    db.add(waiting)
+    db.add(
+        MembershipPerson(membership=waiting, tournament_id=td_tournament.id, email="other@test.com")
+    )
+    volunteer = (
+        db.query(TournamentRole).filter_by(tournament_id=td_tournament.id, label="Volunteer").one()
+    )
+    make_tournament_join_code(db, td_tournament.id, td_user.id, code="WAITING1", roles=[volunteer])
+    login(client, "other@test.com", "otherpass")
+
+    joined = client.post("/join/?code=WAITING1")
+    assert (joined.status_code, joined.json()["membership_id"]) == (201, waiting.id)
+    db.expire_all()
+    linked = db.get(TournamentMembership, waiting.id)
+    assert (linked.user_id, linked.accepted_at is not None, linked.person) == (
+        other_user.id,
+        True,
+        None,
+    )
+    assert [r.label for r in linked.held_roles] == ["Volunteer"]
+    assert db.query(TournamentMembership).filter_by(tournament_id=td_tournament.id).count() == 2
+    # Now accepted, joining again is refused like any member.
+    assert client.post("/join/?code=WAITING1").status_code == 409
+
+
 def test_join_tournament_rejects_deactivated_code(client, td_user, td_tournament, other_user, db):
     make_tournament_join_code(db, td_tournament.id, td_user.id, code="INACTIVE", is_active=False)
     login(client, "other@test.com", "otherpass")
@@ -235,8 +270,7 @@ def test_join_tournament_succeeds_with_consent_and_sets_timestamp(
         )
         .first()
     )
-    assert membership.age_disclosure == "consented"
-    assert membership.age_disclosure_at is not None
+    assert membership.age_consented_at is not None
 
 
 def test_join_tournament_ignores_consent_field_when_not_collecting(
@@ -259,7 +293,7 @@ def test_join_tournament_ignores_consent_field_when_not_collecting(
         )
         .first()
     )
-    assert membership.age_disclosure is None
+    assert membership.age_consented_at is None
 
 
 # ---------------------------------------------------------------------------

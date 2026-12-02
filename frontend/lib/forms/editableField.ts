@@ -1,4 +1,4 @@
-import type { EditableOption } from "@/components/forms/builder/OptionsEditor";
+import { type EditableOption, newOption } from "@/components/forms/builder/OptionsEditor";
 import type {
   FormField,
   FormFieldConfig,
@@ -7,7 +7,13 @@ import type {
   FormQuestionType,
 } from "@/lib/api";
 import { effectiveFieldKey } from "@/lib/forms/fieldKeys";
-import { BRANCHING_TYPES, OPTION_BEARING_TYPES, OTHER_TYPES } from "@/lib/forms/fieldTypes";
+import {
+  BRANCHING_TYPES,
+  GRID_TYPES,
+  OPTION_BEARING_TYPES,
+  OTHER_TYPES,
+  sanitizeConfigForType,
+} from "@/lib/forms/fieldTypes";
 
 // A field being edited in the builder — same shape as FormField, but `id`
 // is null for a not-yet-saved field (PUT .../fields/ creates it on Save,
@@ -27,6 +33,8 @@ export type EditableField = Omit<FormField, "id"> & {
   showDescription: boolean;
   branchingEnabled: boolean;
   customValuesEnabled: boolean;
+  /** Draft-only: config a type switch dropped, kept so switching back restores it. Never saved. */
+  stashedConfig?: FormFieldConfig;
 };
 
 type StagedOption = FormFieldOption & { clientKey?: string };
@@ -55,16 +63,74 @@ export function cleanOption(option: StagedOption, questionType: FormQuestionType
 // options fetched from the server have a real option_id (usable as the key)
 // but no clientKey, which OptionsEditor's rows and dnd-kit both need.
 export function withOptionClientKeys(field: FormField): FormField {
-  if (!field.config?.options?.length) return field;
+  if (!field.config) return field;
+  const keyed = (options: FormFieldOption[]) =>
+    options.map((opt) => ({ ...opt, clientKey: opt.option_id }) as EditableOption);
+  const { options, rows, columns } = field.config;
   return {
     ...field,
     config: {
       ...field.config,
-      options: field.config.options.map(
-        (opt) => ({ ...opt, clientKey: opt.option_id }) as EditableOption,
-      ),
+      ...(options ? { options: keyed(options) } : {}),
+      ...(rows ? { rows: keyed(rows) } : {}),
+      ...(columns ? { columns: keyed(columns) } : {}),
     },
   };
+}
+
+// A grid row or column, with only the keys GridChoice declares.
+function cleanGridChoice(choice: StagedOption): FormFieldOption {
+  return {
+    option_id: choice.option_id,
+    value: choice.value,
+    label: choice.label,
+    ...(choice.is_archived !== undefined ? { is_archived: choice.is_archived } : {}),
+  };
+}
+
+/** What a field becomes when its type changes. Nothing the TD wrote is lost: config the new
+ *  type can't hold waits in `stashedConfig` for a switch back, and choices carry across where
+ *  the types share them (options and a grid's columns, the first option and a confirmation). */
+export function switchQuestionType(
+  field: EditableField,
+  to: FormQuestionType,
+  starterOption: () => EditableOption,
+): Partial<EditableField> {
+  const from = field.question_type;
+  const held: FormFieldConfig = { ...field.stashedConfig, ...field.config };
+  const config = sanitizeConfigForType(held, to);
+  const choices = ((field.config?.options ?? []) as EditableOption[]).filter(
+    (o) => !o.is_archived && !o.is_other,
+  );
+  const columns = ((field.config?.columns ?? []) as EditableOption[]).filter((o) => !o.is_archived);
+  const asText = (o: EditableOption): EditableOption => ({
+    ...o,
+    value: typeof o.value === "string" ? o.value : o.label,
+  });
+
+  if (GRID_TYPES.includes(to) && OPTION_BEARING_TYPES.includes(from) && choices.length)
+    config.columns = choices.map(asText);
+  if (OPTION_BEARING_TYPES.includes(to) && GRID_TYPES.includes(from) && columns.length)
+    config.options = columns.map(asText);
+  if (to === "acknowledgment" && !config.confirm_label && choices.length)
+    config.confirm_label = choices[0].label;
+  if (OPTION_BEARING_TYPES.includes(to) && from === "acknowledgment" && field.config?.confirm_label)
+    config.options ??= [
+      { ...starterOption(), label: field.config.confirm_label, value: field.config.confirm_label },
+    ];
+
+  // Per-option keys too: a radio's branch keys on a checkbox option 422 the save.
+  if (config.options)
+    config.options = config.options
+      .filter((option) => !option.is_other || OTHER_TYPES.includes(to))
+      .map((option) => cleanOption(option, to));
+  if (OPTION_BEARING_TYPES.includes(to) && !config.options?.length)
+    config.options = [starterOption()];
+  if (GRID_TYPES.includes(to)) {
+    if (!config.rows?.length) config.rows = [newOption()];
+    if (!config.columns?.length) config.columns = [newOption()];
+  }
+  return { question_type: to, config, stashedConfig: held };
 }
 
 export function newField(order: number): EditableField {
@@ -91,7 +157,7 @@ export function newField(order: number): EditableField {
 // client-only clientKey off every option (the backend's option schemas use
 // extra='forbid' — an unrecognized key would 422 the whole batch) and fills
 // in the handful of config keys that are Pydantic-required but have no
-// corresponding builder control yet (ranks/allow_duplicates/max_length
+// corresponding builder control yet (ranks/max_length
 // default silently; confirm_label doesn't — an empty one is caught by
 // useFormValidation before a save is ever attempted). max_length in
 // particular can go missing when a field switches types and back — e.g.
@@ -105,6 +171,13 @@ export function toFieldInput(field: EditableField): FormFieldInput {
   // batch. Enforced here as well as at each staging site so no editing path
   // can produce a payload the server refuses.
   if (!OPTION_BEARING_TYPES.includes(field.question_type)) delete config.options;
+  if (GRID_TYPES.includes(field.question_type)) {
+    config.rows = (config.rows ?? []).map(cleanGridChoice);
+    config.columns = (config.columns ?? []).map(cleanGridChoice);
+  } else {
+    delete config.rows;
+    delete config.columns;
+  }
   // Last line of defence: whatever path staged the options, only schema keys
   // (and never clientKey) leave the browser.
   if (config.options) {
@@ -116,7 +189,6 @@ export function toFieldInput(field: EditableField): FormFieldInput {
   }
   if (field.question_type === "ranked_choice") {
     if (config.ranks === undefined) config.ranks = 1;
-    if (config.allow_duplicates === undefined) config.allow_duplicates = false;
   }
   if (
     (field.question_type === "short_text" || field.question_type === "long_text") &&
@@ -137,5 +209,9 @@ export function toFieldInput(field: EditableField): FormFieldInput {
     description: field.showDescription ? field.description : null,
     question_type: field.question_type,
     config,
+    // A shape picked before any column is set saves as no mapping.
+    ...(field.import_mapping !== undefined
+      ? { import_mapping: field.import_mapping?.columns.length ? field.import_mapping : null }
+      : {}),
   };
 }

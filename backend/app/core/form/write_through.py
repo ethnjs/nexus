@@ -18,8 +18,14 @@ from app.core.form.validation import (
     AVAILABILITY_FIELD_KEY_PATTERN,
     EVENT_PREFERENCE_FIELD_KEY_PATTERN,
     LUNCH_FIELD_KEY_PATTERN,
+    option_shift_ids,
+    option_track_assignments,
+    track_status_enabled,
 )
 from app.models.models import (
+    FormField,
+    FormResponse,
+    TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipEventPreference,
     TournamentMembershipLunch,
@@ -328,3 +334,99 @@ def sync_track_statuses(
             row.source_field_id = write.get("field_id")
 
     db.flush()
+
+
+def write_through_reserved_fields(
+    db: Session,
+    membership: TournamentMembership,
+    active_fields: list[FormField],
+    answers_by_field: dict[str, object],
+    response: FormResponse,
+    track_scope_field_ids: set[str] | None = None,
+) -> None:
+    """Syncs a tournament form's reserved answers (`availability_{track_id}`, `lunch_{track_id}_*`,
+    `event_preference_{track_id}`, `track_status_*`) into their tables; see
+    backend/docs/form-question-types-reference.md. Every active field is synced, answered or not,
+    so a blank one clears what it synced before.
+
+    Availability is one pool per member across all forms, so a submission changes only the
+    shifts on the tracks its questions cover, in one call: syncing two questions on the same
+    track one at a time would have the second undo the first.
+
+    `track_scope_field_ids` limits which fields may write track statuses (None means all).
+    PATCH passes only the fields it patched, because a track status write is last-write-wins and
+    replaying an untouched field would redo a write the respondent didn't make. Availability has
+    no such limit: its sync is idempotent, and narrowing it would drop the unpatched fields'
+    shifts."""
+    availability_shift_ids: set[int] = set()
+    availability_track_ids: set[int] = set()
+    # track_id -> {"status", "field_id"}. Later fields overwrite earlier ones,
+    # so document order decides which question wins when two name the same
+    # track — hence _active_fields' order_by. Whether that intent actually
+    # lands is then up to sync_track_statuses' transition rule.
+    intended_track_statuses: dict[int, dict] = {}
+
+    for field in active_fields:
+        value = answers_by_field.get(field.id)
+        selected = value if isinstance(value, list) else ([value] if value else [])
+        options_by_id = {opt["option_id"]: opt for opt in (field.config or {}).get("options", [])}
+
+        # Not an elif with the branches below: an availability field can opt
+        # into track statuses, so it feeds both this and the shift pool.
+        in_track_scope = track_scope_field_ids is None or field.id in track_scope_field_ids
+        if in_track_scope and track_status_enabled(field.field_key, field.config or {}):
+            for option_id in selected:
+                for assignment in option_track_assignments(options_by_id.get(option_id) or {}):
+                    intended_track_statuses[assignment["id"]] = {
+                        "status": assignment["status"],
+                        "field_id": field.id,
+                    }
+
+        if AVAILABILITY_FIELD_KEY_PATTERN.match(field.field_key):
+            # `selected` is the chosen option_id(s) — each option groups real
+            # TournamentShift ids (see validate_availability_options); expand
+            # and flatten before diffing, so overlapping shifts across multiple
+            # selected options (within or across fields) naturally dedupe
+            # via set union. Read through option_shift_ids, not off `value`:
+            # once the option also carries track statuses the ids move under
+            # a `shift_ids` key.
+            for option_id in selected:
+                availability_shift_ids.update(option_shift_ids(options_by_id.get(option_id) or {}))
+            # The track is what this question governs, independent of which
+            # shifts its options currently name — so regrouping an option
+            # can't strand a shift the member should have lost.
+            availability_track_ids.add(parse_availability_field_key(field.field_key))
+            continue
+
+        if LUNCH_FIELD_KEY_PATTERN.match(field.field_key):
+            lunch_track_id, category = parse_lunch_field_key(field.field_key)
+            sync_lunch(
+                db,
+                membership.id,
+                lunch_track_id,
+                category,
+                lunch_values_from_answer(field, value),
+            )
+            continue
+
+        if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field.field_key):
+            # A track has exactly one preference question (unlike
+            # availability's shared per-track pool), so this can sync straight
+            # from this field's answer with no cross-field union needed.
+            sync_event_preferences(
+                db,
+                membership.id,
+                parse_event_preference_field_key(field.field_key),
+                event_preference_items_from_answer(field, value),
+            )
+            continue
+
+    if availability_track_ids:
+        sync_availability(
+            db,
+            membership.id,
+            availability_shift_ids,
+            shift_ids_on_tracks(db, membership.tournament_id, availability_track_ids),
+        )
+
+    sync_track_statuses(db, membership.id, intended_track_statuses, response.id)

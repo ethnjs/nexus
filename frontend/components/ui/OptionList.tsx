@@ -149,6 +149,9 @@ interface OptionListProps {
   matchWidth?: boolean;
   /** Exactly this wide, instead of sized by the rows. */
   width?: number;
+  /** Exactly as wide as the anchor, wrapping long rows — for labels that could run off the
+   *  screen, like a spreadsheet's question-length column headers. */
+  wrap?: boolean;
   /** Which edge of the anchor the panel lines up with. */
   align?: "left" | "right";
   /** Re-measured on scroll and on any layout change, since a fixed box
@@ -182,6 +185,7 @@ export function OptionList({
   size = "sm",
   matchWidth = false,
   width,
+  wrap = false,
   align = "left",
   followAnchor = true,
   reasonAs = "inline",
@@ -315,7 +319,9 @@ export function OptionList({
         maxHeight: `${pos.maxHeight}px`,
         ...(width !== undefined
           ? { width: `${width}px` }
-          : { minWidth: matchWidth ? pos.width : 160 }),
+          : wrap
+            ? { width: pos.width }
+            : { minWidth: matchWidth ? pos.width : 160 }),
         display: "flex",
         flexDirection: "column",
         padding: "4px",
@@ -436,7 +442,7 @@ export function OptionList({
                   opacity: opt.disabled ? 0.6 : 1,
                   userSelect: "none",
                   // A panel sized by its rows can't wrap them; a fixed-width one must.
-                  whiteSpace: width !== undefined ? "normal" : "nowrap",
+                  whiteSpace: width !== undefined || wrap ? "normal" : "nowrap",
                   transition: "background 80ms ease",
                   borderTop: opt.muted && i > 0 ? "1px solid var(--color-border)" : undefined,
                 }}
