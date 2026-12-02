@@ -101,12 +101,20 @@ def _sheet_url(spreadsheet_id: str) -> str:
     return f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/edit"
 
 
+def require_shared(google: GoogleImportClient, file_id: str, user: User, what: str) -> None:
+    """Every Google file is read for someone it's shared with, so a link alone can't be used to
+    read a sheet shared with the service account for another tournament. Site admins are exempt."""
+    if user.role != "admin":
+        google.require_shared_with(file_id, user.email, what)
+
+
 def read_sheet(
-    google: GoogleImportClient, sheet_url: str, tab: str | None
+    google: GoogleImportClient, sheet_url: str, tab: str | None, user: User
 ) -> tuple[str, str, SourceTable]:
     """The spreadsheet id, the tab read (the named one, else the one the link points at, else
     the first) and its table."""
     spreadsheet_id, gid = parse_spreadsheet_url(sheet_url)
+    require_shared(google, spreadsheet_id, user, "sheet")
     tabs = google.sheet_tabs(spreadsheet_id)
     if not tabs:
         raise ImportSourceError("That spreadsheet has no tabs.")
@@ -161,7 +169,7 @@ def list_import_tabs(
     file: Annotated[UploadFile | None, File()] = None,
     sheet_url: Annotated[str | None, Form()] = None,
     google: GoogleImportClient = Depends(get_google_client),
-    _: User = Depends(require_import_access),
+    current_user: User = Depends(require_import_access),
 ):
     """The tabs of a Google Sheet or the sheets of an XLSX upload, to pick which to import. A CSV
     has none."""
@@ -174,6 +182,7 @@ def list_import_tabs(
         if sheet_url is None:
             raise ImportSourceError("Send a file or a Google Sheets link.")
         spreadsheet_id, gid = parse_spreadsheet_url(sheet_url)
+        require_shared(google, spreadsheet_id, current_user, "sheet")
         tabs = google.sheet_tabs(spreadsheet_id)
         selected = next((t.title for t in tabs if t.gid == gid), tabs[0].title if tabs else None)
         return ImportTabsRead(tabs=[t.title for t in tabs], selected=selected)
@@ -224,7 +233,7 @@ def create_import_form(
                 source["sheet_tab"] = tab
         else:
             assert sheet_url is not None
-            spreadsheet_id, tab, table = read_sheet(google, sheet_url, tab)
+            spreadsheet_id, tab, table = read_sheet(google, sheet_url, tab, current_user)
             source: dict = {
                 "kind": "google_sheet",
                 "spreadsheet_id": spreadsheet_id,
@@ -234,6 +243,7 @@ def create_import_form(
         google_form = None
         if form_url:
             source["google_form_id"] = parse_form_url(form_url)
+            require_shared(google, source["google_form_id"], current_user, "form")
             google_form = google.form(source["google_form_id"])
     except ImportSourceError as e:
         raise _unprocessable(e) from e
@@ -340,6 +350,7 @@ def update_import_settings(
     db: Session = Depends(get_db),
     form: FormModel = Depends(require_import_form),
     google: GoogleImportClient = Depends(get_google_client),
+    current_user: User = Depends(get_current_user),
 ):
     """Changes which tab or sheet is read, or whether rows become guests instead of pending
     members. A Google Sheet's new tab is read for its headers; an XLSX's are read at its next
@@ -360,7 +371,7 @@ def update_import_settings(
             assert source.spreadsheet_id is not None
             try:
                 _, _, table = read_sheet(
-                    google, _sheet_url(source.spreadsheet_id), payload.sheet_tab
+                    google, _sheet_url(source.spreadsheet_id), payload.sheet_tab, current_user
                 )
             except ImportSourceError as e:
                 raise _unprocessable(e) from e
@@ -497,6 +508,7 @@ def import_rows(
             table = read_upload(filename, read_upload_bytes(file), source.sheet_tab)
         else:
             assert source.spreadsheet_id is not None and source.sheet_tab is not None
+            require_shared(google, source.spreadsheet_id, current_user, "sheet")
             table = google.sheet_table(source.spreadsheet_id, source.sheet_tab)
     except ImportSourceError as e:
         raise _unprocessable(e) from e

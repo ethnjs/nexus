@@ -17,7 +17,8 @@ An import brings a tournament's existing volunteer data (a Google Form's respons
 - Only the headers are kept, on `ImportSource.headers`, for the builder's column pickers. Every read of the source refreshes them, even a dry run or a run that fails, and picking a Google Sheet's tab reads that tab's.
 - Uploads are multipart and capped at 4 MB, under Vercel's request limit, since they pass through the frontend's proxy. A source may have up to 5,000 rows and 200 columns.
 - Blank headers become "Column C" and repeated ones "Phone (2)", so every column has a unique name for mappings to use.
-- Google access is one service account with read-only Sheets and Forms scopes. A TD shares the sheet and form with its email (`GET /tournaments/{id}/imports/service-account/`). Credentials come from `GOOGLE_SERVICE_ACCOUNT_JSON`, or the file at `google_service_account_file` locally.
+- Google access is one service account with read-only Sheets, Forms and Drive metadata scopes. A TD shares the sheet and form with its email as an editor (`GET /tournaments/{id}/imports/service-account/`). Credentials come from `GOOGLE_SERVICE_ACCOUNT_JSON`, or the file at `google_service_account_file` locally.
+- Because every tournament reads through that one account, each Google read first checks the file's share list (`require_shared` in `form_imports.py`): the requesting user's NEXUS email must be on it by name. Domain, group and anyone-with-the-link shares don't count, and site admins skip the check. Google shows the share list only to an editor, which is why the account must be one; its scopes stay read-only.
 - A Google Form is read by its edit link; the respondent link's id is one the API can't open. The API exposes neither which tab holds the responses nor a grid's "limit to one response per column", so the TD picks the tab and sets that in the builder.
 
 ## Inference
