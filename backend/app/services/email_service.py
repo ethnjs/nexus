@@ -3,8 +3,9 @@ import logging
 import random
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from html import escape
-from typing import Concatenate
+from typing import Concatenate, Literal
 from urllib.parse import urlencode
 
 import resend
@@ -181,9 +182,17 @@ def _cta_url(path: str, token: str | None = None) -> str:
 # Sending
 # ---------------------------------------------------------------------------
 
-# Resend's limit is per second and shared by the whole team, so an invite email
-# batch or concurrent workers can briefly exceed it.
+# Resend's limit is per second and shared by the whole team, so concurrent workers can briefly
+# exceed it. Bulk sends go through its batch endpoint to stay under it.
 _RATE_LIMIT_ATTEMPTS = 4
+# The most emails Resend takes in one batch request.
+_BATCH_SIZE = 100
+_FROM = "NEXUS <verify@nexus.socalscioly.org>"
+
+_PERMISSIVE: resend.Batch.SendOptions = {"batch_validation": "permissive"}
+
+# to, subject, text, html
+type _Message = tuple[str, str, str, str]
 
 
 def _retry_delay(error: RateLimitError, attempt: int) -> float:
@@ -210,16 +219,15 @@ def _log_email(reason: str, to: str, subject: str, text: str) -> None:
     )
 
 
-async def _send(to: str, subject: str, text: str, html: str) -> None:
-    """Sends through Resend, retrying rate-limited attempts. Outside production, mail to
-    @nexus.dev is logged in full instead. Without an API key (never the case in production,
-    which Settings refuses to start) it logs instead of sending."""
+def _logged_instead(to: str, subject: str, text: str) -> bool:
+    """Logs the email instead of sending it, and returns True, for @nexus.dev outside production
+    or when there's no API key (never the case in production, which Settings refuses to start)."""
     settings = get_settings()
 
     # Seeded and scripted accounts use @nexus.dev, a real domain someone else owns.
     if settings.app_env != "production" and to.lower().endswith("@nexus.dev"):
         _log_email("@nexus.dev outside production", to, subject, text)
-        return
+        return True
 
     if not settings.resend_api_key:
         if settings.app_env == "development":
@@ -227,31 +235,75 @@ async def _send(to: str, subject: str, text: str, html: str) -> None:
         else:
             # Preview logs are shared, so the body (with its tokens) stays out of them.
             logger.warning("RESEND_API_KEY not set, skipping email to %s: %s", to, subject)
-        return
+        return True
+    return False
 
-    resend.api_key = settings.resend_api_key
 
-    params: resend.Emails.SendParams = {
-        "from": "NEXUS <verify@nexus.socalscioly.org>",
-        "to": to,
-        "subject": subject,
-        "text": text,
-        "html": html,
-    }
+def _params(to: str, subject: str, text: str, html: str) -> resend.Emails.SendParams:
+    return {"from": _FROM, "to": to, "subject": subject, "text": text, "html": html}
 
-    for attempt in range(1, _RATE_LIMIT_ATTEMPTS + 1):
+
+async def _retrying_rate_limits[T](call: Callable[[], Awaitable[T]]) -> T:
+    attempt = 1
+    while True:
         try:
-            await resend.Emails.send_async(params)
-            return
+            return await call()
         except RateLimitError as e:
             # Quota errors share the 429 status but won't clear within seconds.
             if e.error_type != "rate_limit_exceeded" or attempt == _RATE_LIMIT_ATTEMPTS:
                 raise
             await asyncio.sleep(_retry_delay(e, attempt))
+            attempt += 1
+
+
+async def _send(to: str, subject: str, text: str, html: str) -> None:
+    """Sends through Resend, retrying rate-limited attempts, unless `_logged_instead`."""
+    if _logged_instead(to, subject, text):
+        return
+    resend.api_key = get_settings().resend_api_key
+    params = _params(to, subject, text, html)
+    await _retrying_rate_limits(partial(resend.Emails.send_async, params))
+
+
+async def _send_batch(messages: list[_Message]) -> list[bool]:
+    """Sends each message as `_send` would, through Resend's batch endpoint, so a large send
+    stays under its rate limit. Returns whether each one went out, and logs each failure."""
+    sent = [True] * len(messages)
+    queued = [
+        i
+        for i, (to, subject, text, _) in enumerate(messages)
+        if not _logged_instead(to, subject, text)
+    ]
+    if queued:
+        resend.api_key = get_settings().resend_api_key
+    for start in range(0, len(queued), _BATCH_SIZE):
+        chunk = queued[start : start + _BATCH_SIZE]
+        params = [_params(*messages[i]) for i in chunk]
+        try:
+            # Permissive: Resend sends the valid emails and reports the rest by index.
+            response = await _retrying_rate_limits(
+                partial(resend.Batch.send_async, params, _PERMISSIVE)
+            )
+        except Exception:
+            logger.exception("Batch email failed for %d recipients", len(chunk))
+            for i in chunk:
+                sent[i] = False
+            continue
+        for error in response.get("errors", []):
+            i = chunk[error["index"]]
+            sent[i] = False
+            logger.error("Email rejected: %s to %s", error["message"], messages[i][0])
+    return sent
 
 
 async def _send_email(to: str, email: _Email) -> None:
     await _send(to, email.subject, _render_text(email), _render_html(email))
+
+
+async def _send_emails(emails: list[tuple[str, _Email]]) -> list[bool]:
+    return await _send_batch(
+        [(to, e.subject, _render_text(e), _render_html(e)) for to, e in emails]
+    )
 
 
 def send_in_background[**P](
@@ -466,22 +518,23 @@ async def send_password_changed_notice(to: str) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _invite_email(tournament_name: str, join_url: str, role_labels: list[str]) -> _Email:
+    roles = f" as {', '.join(role_labels)}" if role_labels else ""
+    invitation = f"You've been invited to join {tournament_name} on NEXUS{roles}."
+    return _Email(
+        subject=f"You're invited to join {tournament_name}",
+        heading=f"You're invited to join {tournament_name}",
+        paragraphs=[invitation, "Use the link below to join."],
+        cta_label="Join tournament",
+        cta_url=join_url,
+        footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT} to stop receiving invites.",
+    )
+
+
 async def send_invite_email(
     to: str, tournament_name: str, join_url: str, role_labels: list[str]
 ) -> None:
-    roles = f" as {', '.join(role_labels)}" if role_labels else ""
-    invitation = f"You've been invited to join {tournament_name} on NEXUS{roles}."
-    await _send_email(
-        to,
-        _Email(
-            subject=f"You're invited to join {tournament_name}",
-            heading=f"You're invited to join {tournament_name}",
-            paragraphs=[invitation, "Use the link below to join."],
-            cta_label="Join tournament",
-            cta_url=join_url,
-            footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT} to stop receiving invites.",
-        ),
-    )
+    await _send_email(to, _invite_email(tournament_name, join_url, role_labels))
 
 
 def _invitation_email(
@@ -499,12 +552,12 @@ def _invitation_email(
     )
 
 
-async def send_invitation_sign_up_email(to: str, tournament_name: str, redirect: str) -> None:
-    """To someone an import or staff invited to a tournament, whose account waits for them to
-    claim it. The link lands them on `redirect` after signing up."""
-    await _send_email(
-        to,
-        _invitation_email(
+type InvitationKind = Literal["sign_up", "sign_in"]
+
+
+def _invitation(to: str, tournament_name: str, redirect: str, kind: InvitationKind) -> _Email:
+    if kind == "sign_up":
+        return _invitation_email(
             to,
             tournament_name,
             redirect,
@@ -512,36 +565,44 @@ async def send_invitation_sign_up_email(to: str, tournament_name: str, redirect:
             "volunteer management system for Science Olympiad.",
             "Create account",
             "/sign-up",
-        ),
+        )
+    return _invitation_email(
+        to,
+        tournament_name,
+        redirect,
+        "Sign in to NEXUS to accept the invitation.",
+        "Sign in",
+        "/sign-in",
     )
+
+
+async def send_invitation_sign_up_email(to: str, tournament_name: str, redirect: str) -> None:
+    """To someone an import or staff invited to a tournament, whose account waits for them to
+    claim it. The link lands them on `redirect` after signing up."""
+    await _send_email(to, _invitation(to, tournament_name, redirect, "sign_up"))
 
 
 async def send_invitation_sign_in_email(to: str, tournament_name: str, redirect: str) -> None:
     """To someone with an active account whom an import or staff invited to a tournament. The
     link lands them on `redirect` after signing in."""
-    await _send_email(
-        to,
-        _invitation_email(
-            to,
-            tournament_name,
-            redirect,
-            "Sign in to NEXUS to accept the invitation.",
-            "Sign in",
-            "/sign-in",
-        ),
+    await _send_email(to, _invitation(to, tournament_name, redirect, "sign_in"))
+
+
+async def send_invitation_emails(
+    invitations: list[tuple[str, InvitationKind]], tournament_name: str, redirect: str
+) -> list[bool]:
+    """Sends each (address, kind) the sign-up or sign-in invitation above, as one batch.
+    Returns whether each went out."""
+    return await _send_emails(
+        [(to, _invitation(to, tournament_name, redirect, kind)) for to, kind in invitations]
     )
 
 
 async def send_invite_emails(
     to_emails: list[str], tournament_name: str, join_url: str, role_labels: list[str]
 ) -> list[str]:
-    """Sends one invite per address in parallel (not BCC) and returns the addresses that failed."""
-    results = await asyncio.gather(
-        *(send_invite_email(email, tournament_name, join_url, role_labels) for email in to_emails),
-        return_exceptions=True,
-    )
-    return [
-        email
-        for email, result in zip(to_emails, results, strict=True)
-        if isinstance(result, Exception)
-    ]
+    """Sends one invite per address (not BCC), as one batch, and returns the addresses that
+    failed."""
+    email = _invite_email(tournament_name, join_url, role_labels)
+    sent = await _send_emails([(to, email) for to in to_emails])
+    return [to for to, ok in zip(to_emails, sent, strict=True) if not ok]

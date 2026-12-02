@@ -375,9 +375,23 @@ def event(event_factory, event_category):
 
 @pytest.fixture(autouse=True)
 def mock_send_email(monkeypatch):
-    """Patches `_send`, which every email sender goes through, so tests never send real email."""
+    """Patches `_send` and `_send_batch`, which every email sender goes through, so tests never
+    send real email. A batch calls the `_send` mock once per message, and an email whose call
+    raises counts as failed, so tests check and fail bulk sends the same way as single ones."""
     mock = AsyncMock()
+
+    async def send_batch(messages):
+        sent = []
+        for message in messages:
+            try:
+                await mock(*message)
+                sent.append(True)
+            except Exception:
+                sent.append(False)
+        return sent
+
     monkeypatch.setattr("app.services.email_service._send", mock)
+    monkeypatch.setattr("app.services.email_service._send_batch", send_batch)
     return mock
 
 
