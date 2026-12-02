@@ -47,6 +47,7 @@ def use_settings(monkeypatch):
             "email_from_address": "NEXUS Test <test@nexus.example>",
             "ses_max_send_rate": 1000,
             "ses_max_attempts": 4,
+            "api_key": "test-key",
             **overrides,
         }
         settings = Settings(_env_file=None, **values)
@@ -297,6 +298,7 @@ async def test_nexus_dev_sent_in_production(use_settings, ses_factory):
         app_env="production",
         ses_configuration_set="nexus-events",
         ses_sns_topic_arn="arn:aws:sns:us-west-2:123:ses-events",
+        oauth_state_secret="secret",
     )
 
     await email_service._send("user1@nexus.dev", "Subject", "Text", "<p></p>")
