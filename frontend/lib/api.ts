@@ -1364,8 +1364,7 @@ export interface MembershipFull extends MembershipBase {
   source?: MembershipSource;
   /** An import created the account and its owner hasn't claimed it. */
   is_invited: boolean;
-  /** An import attached their existing account and they haven't accepted, so their contact
-   *  info, profile, age flags and notes are absent. */
+  /** Invited and hasn't accepted: `user` is the details entered for them, not their account. */
   is_pending: boolean;
   /** Added by staff with no account, and never asked to make one. */
   is_guest: boolean;
@@ -1466,8 +1465,8 @@ export interface MembershipMe extends MembershipBase {
   needs_age_consent: boolean;
   // True while they owe an onboarding step and hold no tournament permission.
   needs_onboarding: boolean;
-  // An import added their existing account and they haven't accepted; drives the blocking
-  // accept-or-leave modal, which comes before the age prompt.
+  // Invited and hasn't accepted; drives the blocking accept-or-leave modal, which comes before
+  // the age prompt.
   needs_acceptance: boolean;
 }
 
@@ -2506,8 +2505,7 @@ export interface ImportReport {
   sign_in_emails: number;
   problems: ImportProblem[];
   people: ImportPerson[];
-  /** A dry run's members-panel reads by email, for a sample of people or the one asked for. */
-  /** By row number. */
+  /** A dry run's members-panel reads by row number, for a sample of people or the one asked for. */
   member_previews: Record<number, MembershipFull>;
 }
 

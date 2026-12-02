@@ -45,7 +45,8 @@ const CLASHES: Partial<Record<ImportDestination, ImportDestination[]>> = {
   employer: ["affiliation"],
 };
 
-// Filled only on accounts the import creates; email and the submitted time apply to every row.
+// The details entered for people who haven't accepted; email and the submitted time apply to
+// every row.
 const PROFILE = new Set<ImportDestination>(
   ACCOUNT.map(([key]) => key).filter((key) => key !== "email" && key !== "timestamp"),
 );
@@ -201,7 +202,7 @@ export function SavesTo({
             presetKind
               ? "Set by the preset"
               : landsIn
-                ? "Saved to the account, so it shows on no member record"
+                ? "Saved to the person's details, so it isn't shown as an answer"
                 : undefined
           }
           variant="secondary"
@@ -211,8 +212,9 @@ export function SavesTo({
       </div>
       {landsIn && PROFILE.has(landsIn) && (
         <p style={noteStyle}>
-          Fills only accounts this import creates, and importing again won&rsquo;t change them.
-          Check the dry run before importing.
+          Fills the details of people who haven&rsquo;t accepted yet, and importing again replaces
+          them. Once someone accepts, their own profile is shown. Check the dry run before
+          importing.
         </p>
       )}
       {sharedKey && (

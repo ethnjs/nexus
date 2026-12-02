@@ -4,8 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MappingShape = Literal["column", "grid", "ranked_rows", "ranked_cells"]
 
-# Where a question's cells land besides its answers: the account they match or invite, the
-# response's submitted time, or a profile column of an account the import creates.
+# Where a question's cells land besides its answers: the email that matches or invites someone,
+# the response's submitted time, or a detail entered for a pending member or guest.
 Destination = Literal[
     "email",
     "timestamp",
@@ -71,7 +71,8 @@ class ImportMapping(BaseModel):
 
 class ImportIdentity(BaseModel):
     """The source column each destination reads, gathered from the questions' mappings: email
-    matches an account, and the profile columns fill in only the Users an import creates."""
+    matches someone, and the profile columns fill in the details entered for pending members and
+    guests (and a new invited User's profile)."""
 
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=1)

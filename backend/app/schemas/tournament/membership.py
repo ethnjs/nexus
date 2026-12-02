@@ -71,10 +71,8 @@ class GuestCreate(BaseModel):
 
 
 class MembershipCoordinatorUpdate(BaseModel):
-    """manage_members override: day-of notes, and for a guest or pending member what's entered
-    for them and which of the two they are."""
-
-    model_config = ConfigDict(extra="forbid")
+    """manage_members override: day-of notes, a guest's details, and switching a guest or
+    pending member between the two."""
 
     notes: str | None = None
     person: MembershipPersonWrite | None = None
@@ -355,7 +353,7 @@ class MembershipFullResponse(MembershipBaseResponse):
     tournament_id: int
     source: str
     is_invited: bool = False
-    # Imported onto an existing account and not yet accepted: the profile groups are absent.
+    # Invited and not yet accepted: `user` is the details entered for them.
     is_pending: bool = False
     is_guest: bool = False
     # A guest whose entered email is a member's account email here: likely one person twice.

@@ -99,11 +99,11 @@ export function AcceptInvitationModal({
     <Modal title={`Join ${name}?`} onClose={() => {}} closeOnOverlayClick={false} width={440}>
       <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         <p style={bodyStyle}>
-          {name} invited you to volunteer. So far its staff see only the details they entered for
-          you.
+          {name} invited you to volunteer. Right now, tournament staff only see the details they
+          entered for you.
         </p>
         <p style={bodyStyle}>
-          If you accept, they&apos;ll also see your contact info and NEXUS profile
+          If you accept, they&apos;ll also see your NEXUS profile
           {collectsAge
             ? `, and ${thresholdCopy(tournament)}. They only see the answer; your date of birth is never shared.`
             : "."}
