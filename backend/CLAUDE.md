@@ -66,6 +66,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 
 - Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production`, or `test`.
 - A setting a deploy can't run without gets a check in `require_deployed_settings` (`core/config.py`), not in `main.py`, so the Procfile's migrate step and scripts refuse it too. Invalid settings make `get_settings()` log one `ERROR` line per problem and exit, never echoing a value.
+- Log with `logging.getLogger(__name__)`, not `print()`. The root logger goes through `core/log_handler.py`, uvicorn's format; `app`, `discord`, and alembic's migration steps log at INFO, and other libraries at WARNING.
 - Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` daily at 00:05 UTC) and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests

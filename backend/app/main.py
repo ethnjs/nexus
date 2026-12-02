@@ -85,13 +85,15 @@ _quiet_reconnects = QuietReconnects()
 
 
 def _configure_logging() -> None:
-    """uvicorn configures only its own loggers; this surfaces the app's and discord.py's."""
-    for name in ("app", "discord"):
-        logger = logging.getLogger(name)
-        logger.setLevel(logging.INFO)
-        if log_handler not in logger.handlers:
-            logger.addHandler(log_handler)
-        logger.propagate = False
+    """uvicorn configures only its own loggers. This sends the rest through the same format: the
+    app's, discord.py's, and alembic's migration steps at INFO, and every other library's warnings."""
+    root = logging.getLogger()
+    if log_handler not in root.handlers:
+        root.addHandler(log_handler)
+    for name in ("app", "discord", "alembic.runtime.migration"):
+        logging.getLogger(name).setLevel(logging.INFO)
+    # SQL_ECHO gives SQLAlchemy its own handler; without this, each statement would print twice.
+    logging.getLogger("sqlalchemy.engine.Engine").propagate = False
     client = logging.getLogger("discord.client")
     if _quiet_reconnects not in client.filters:
         client.addFilter(_quiet_reconnects)
@@ -101,19 +103,21 @@ def _configure_logging() -> None:
 async def lifespan(app: FastAPI):
     import os
 
+    testing = os.environ.get("PYTEST_CURRENT_TEST") is not None
+    if not testing:
+        _configure_logging()
     if not get_settings().login_codes_required:
         logging.getLogger(__name__).warning(
             "LOGIN_CODES_REQUIRED is false: sign-in and sensitive actions skip email codes"
         )
 
     leader = None
-    if os.environ.get("PYTEST_CURRENT_TEST") is None:
+    if not testing:
         from app.core.discord.leader import start_leader
         from app.db.seed_canon_events import seed_events_and_categories
         from app.db.seed_universities import seed_universities
         from app.db.session import SessionLocal
 
-        _configure_logging()
         is_dev = get_settings().app_env in ("development", "preview")
         # Production migrates in the Procfile before uvicorn starts.
         if is_dev:

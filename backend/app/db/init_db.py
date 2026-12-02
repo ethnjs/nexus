@@ -7,6 +7,7 @@ Run directly to bring the schema up to date:
 Or called automatically from app startup lifespan.
 """
 
+import logging
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from app.core.config import get_settings
 from app.models import models  # noqa: F401 — must import so Base sees the models
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # backend/ — where alembic.ini and the alembic/ directory live.
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -43,7 +45,7 @@ def init_db() -> None:
     cfg = Config(str(BACKEND_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
     command.upgrade(cfg, "head")
-    print("Database migrated to head.")
+    logger.info("Database migrated to head.")
 
 
 def seed_dev_data(db: Session) -> None:
@@ -70,7 +72,7 @@ def seed_dev_data(db: Session) -> None:
     }
     missing = [w for w in wanted if w[0] not in existing]
     if not missing:
-        print("Dev seed already exists, skipping.")
+        logger.info("Dev seed already exists, skipping.")
         return
 
     db.add_all(
@@ -87,12 +89,13 @@ def seed_dev_data(db: Session) -> None:
     db.commit()
 
     for email, password, *_, role in missing:
-        print(f"Seeded: {email} / {password}  (role={role})")
+        logger.info("Seeded: %s / %s  (role=%s)", email, password, role)
 
 
 if __name__ == "__main__":
     from app.db.session import SessionLocal
 
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     init_db()
 
     if settings.app_env in ("development", "preview"):
