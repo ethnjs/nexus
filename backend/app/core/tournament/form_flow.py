@@ -59,10 +59,13 @@ def member_form_flow(db: Session, membership: TournamentMembership) -> MemberFor
     ]
     on_path = {step.form_id for step in path}
 
-    assert membership.user is not None
-    exempt = exempt_from_onboarding(
-        membership, get_user_permissions(membership.user, membership.tournament_id, db)
+    # A guest or a not-yet-linked invited member has no account, so holds no permission.
+    permissions = (
+        get_user_permissions(membership.user, membership.tournament_id, db)
+        if membership.user is not None
+        else set()
     )
+    exempt = exempt_from_onboarding(membership, permissions)
     owes_step = any(step.status == "published" and not step.completed for step in path)
 
     def step(row: TournamentForm, applies: bool) -> FlowStep:
