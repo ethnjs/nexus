@@ -3,6 +3,8 @@
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import null
+
 from app.core.tournament.audit import (
     OWNERSHIP_TRANSFERRED,
     TOURNAMENT_ARCHIVED,
@@ -1052,16 +1054,29 @@ def test_transfer_ownership_rejected_on_archived_tournament(
     assert response.status_code == 403
 
 
-def test_transfer_ownership_requires_new_owner_membership(
-    client, td_user, td_tournament, other_user
+def test_transfer_ownership_requires_an_accepted_new_owner(
+    client, td_user, td_tournament, other_user, db
 ):
-    """Can't hand a tournament to someone who isn't in it."""
+    """Can't hand a tournament to someone who isn't in it, or who was invited and hasn't
+    accepted."""
     login(client, "td@test.com", "tdpass")
-    response = client.post(
-        f"/tournaments/{td_tournament.id}/transfer-ownership/",
-        json={"new_owner_id": other_user.id},
+    url = f"/tournaments/{td_tournament.id}/transfer-ownership/"
+    assert client.post(url, json={"new_owner_id": other_user.id}).status_code == 400
+
+    db.add(
+        TournamentMembership(
+            tournament_id=td_tournament.id,
+            user_id=other_user.id,
+            source="import",
+            accepted_at=null(),
+        )
     )
+    db.commit()
+    response = client.post(url, json={"new_owner_id": other_user.id})
     assert response.status_code == 400
+    assert "accepted" in response.json()["detail"]
+    db.refresh(td_tournament)
+    assert td_tournament.owner_id == td_user.id
 
 
 def test_transfer_ownership_non_owner_member_forbidden(client, td_user, other_tournament, db):
