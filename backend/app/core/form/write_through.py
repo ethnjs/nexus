@@ -344,32 +344,20 @@ def write_through_reserved_fields(
     response: FormResponse,
     track_scope_field_ids: set[str] | None = None,
 ) -> None:
-    """Syncs `availability_{date}`/`lunch_{date}_{category}`/`track_status_*`/
-    `event_preference_{suffix}` answers into their structural tables —
-    tournament-owned forms only (see backend/docs/form-question-types-reference.md). Runs
-    over every active field, not just answered ones, so a reserved field left
-    blank clears any previously-synced rows rather than leaving them stale.
+    """Syncs a tournament form's reserved answers (`availability_{track_id}`, `lunch_{track_id}_*`,
+    `event_preference_{track_id}`, `track_status_*`) into their tables; see
+    backend/docs/form-question-types-reference.md. Every active field is synced, answered or not,
+    so a blank one clears what it synced before.
 
-    Availability write-through is scoped by *day*, not by form or field. Every
-    `availability_*` field across every form feeds one centralized
-    TournamentMembershipAvailability pool, so a submission may only touch the
-    shifts belonging to the days it actually asked about — otherwise answering
-    a Sunday form would wipe the Saturday availability a different form
-    collected. The days covered here are unioned and handed to
-    sync_availability as the boundary of what it may change; everything
-    outside is left alone.
+    Availability is one pool per member across all forms, so a submission changes only the
+    shifts on the tracks its questions cover, in one call: syncing two questions on the same
+    track one at a time would have the second undo the first.
 
-    Fields are unioned before that single call rather than synced one at a
-    time: two questions covering the same day would otherwise have the second
-    call's removal undo the first call's addition.
-
-    `track_scope_field_ids` limits which fields may write track statuses; None
-    means all of them. PATCH passes only the fields it patched, because track
-    status is last-write-wins with no idempotent diff to fall back on —
-    replaying an untouched field would re-fire a write the respondent didn't
-    make on this request. Availability deliberately has no such limit: its diff
-    is idempotent, and narrowing it would delete the shifts the unpatched
-    fields contribute."""
+    `track_scope_field_ids` limits which fields may write track statuses (None means all).
+    PATCH passes only the fields it patched, because a track status write is last-write-wins and
+    replaying an untouched field would redo a write the respondent didn't make. Availability has
+    no such limit: its sync is idempotent, and narrowing it would drop the unpatched fields'
+    shifts."""
     availability_shift_ids: set[int] = set()
     availability_track_ids: set[int] = set()
     # track_id -> {"status", "field_id"}. Later fields overwrite earlier ones,
