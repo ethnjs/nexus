@@ -1,7 +1,5 @@
-import asyncio
-import logging
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import (
     APIRouter,
@@ -60,18 +58,13 @@ from app.schemas.form_import import (
     ImportSettingsUpdate,
     ImportSource,
 )
-from app.services.email_service import (
-    send_invitation_sign_in_email,
-    send_invitation_sign_up_email,
-)
+from app.services.email_service import InvitationKind, send_invitation_emails
 from app.services.google_import import (
     GoogleImportClient,
     parse_form_url,
     parse_spreadsheet_url,
     service_account_email,
 )
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["imports"])
 
@@ -414,7 +407,7 @@ class _ImportEmail:
     email: str
     name: str
     # sign_up for an unclaimed account, sign_in for an active one.
-    kind: Literal["sign_up", "sign_in"]
+    kind: InvitationKind
     membership_id: int
 
 
@@ -429,18 +422,13 @@ async def _send_import_emails(
 ) -> None:
     """Sends each person the import added their email, then logs one `import_email_sent` entry
     per person saying whether it went out. Runs after the response, in its own session."""
-    senders = {"sign_up": send_invitation_sign_up_email, "sign_in": send_invitation_sign_in_email}
-    results = await asyncio.gather(
-        *(senders[e.kind](e.email, tournament_name, f"/forms/{form_id}/view") for e in emails),
-        return_exceptions=True,
+    sent = await send_invitation_emails(
+        [(e.email, e.kind) for e in emails], tournament_name, f"/forms/{form_id}/view"
     )
-    for e, r in zip(emails, results, strict=True):
-        if isinstance(r, Exception):
-            logger.error("Import email failed: %s to %s", e.kind, e.email, exc_info=r)
 
     def log() -> None:
         with session_factory() as db:
-            for e, r in zip(emails, results, strict=True):
+            for e, ok in zip(emails, sent, strict=True):
                 log_action(
                     db,
                     tournament_id,
@@ -452,7 +440,7 @@ async def _send_import_emails(
                         "email": e.email,
                         "name": e.name,
                         "kind": e.kind,
-                        "status": "failed" if isinstance(r, Exception) else "sent",
+                        "status": "sent" if ok else "failed",
                         "form_id": form_id,
                         "form_name": form_name,
                     },
