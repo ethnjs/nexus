@@ -1595,8 +1595,10 @@ export const membersApi = {
   // consent=false removes the caller from the tournament; the response has id=null.
   setAgeDisclosure: (tournamentId: number, consent: boolean) =>
     api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/age-disclosure/`, { consent }),
-  acceptMe: (tournamentId: number) =>
-    api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/accept/`, {}),
+  acceptMe: (tournamentId: number, ageDisclosureConsent = false) =>
+    api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/accept/`, {
+      age_disclosure_consent: ageDisclosureConsent,
+    }),
   leaveMe: (tournamentId: number) => api.delete<void>(`/tournaments/${tournamentId}/members/me/`),
   addGuest: (tournamentId: number, person: MembershipPersonWrite) =>
     api.post<MembershipFull>(`/tournaments/${tournamentId}/members/`, { person }),

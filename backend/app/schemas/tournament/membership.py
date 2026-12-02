@@ -20,6 +20,13 @@ class AgeDisclosureRequest(BaseModel):
     consent: bool
 
 
+class AcceptInvitationRequest(BaseModel):
+    """POST .../members/me/accept/. Accepting a tournament that collects an age flag needs
+    `age_disclosure_consent`, as joining by code does."""
+
+    age_disclosure_consent: bool = False
+
+
 class MembershipPersonWrite(BaseModel):
     """What staff enter for a guest or pending member, replacing it whole."""
 

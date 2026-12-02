@@ -2876,13 +2876,16 @@ def test_invited_member_accepts(client, db, td_user, td_tournament, other_user, 
     )
     assert td_tournament.id in {t["id"] for t in client.get("/tournaments/me/").json()}
 
-    accepted = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    accept_url = f"/tournaments/{td_tournament.id}/members/me/accept/"
+    # The tournament collects age, so accepting needs consent to share it.
+    assert client.post(accept_url, json={}).status_code == 403
+    accepted = client.post(accept_url, json={"age_disclosure_consent": True})
     assert (accepted.json()["needs_acceptance"], accepted.json()["needs_age_consent"]) == (
         False,
         False,
     )
     # Accepting again changes nothing and logs nothing.
-    client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    client.post(accept_url, json={})
     entries = db.query(AuditLogEntry).filter_by(action="membership_accepted").all()
     assert [(e.actor_id, e.target_id) for e in entries] == [(other_user.id, membership.id)]
     db.expire_all()

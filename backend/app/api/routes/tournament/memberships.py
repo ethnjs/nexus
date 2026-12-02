@@ -85,6 +85,7 @@ from app.models.models import (
 from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.member_summary import MemberSummaryResponse
 from app.schemas.tournament.membership import (
+    AcceptInvitationRequest,
     AgeDisclosureRequest,
     GuestCreate,
     MembershipAvailabilityRead,
@@ -386,12 +387,14 @@ def set_my_age_disclosure(
 @router.post("/me/accept/", response_model=MembershipMeResponse)
 def accept_my_membership(
     tournament_id: int,
+    payload: AcceptInvitationRequest,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """Accept an invitation to the tournament. The details entered for you are replaced by your
     own profile, which the tournament's staff then see, with your age group when the tournament
-    collects it. Accepting a membership that isn't pending changes nothing."""
+    collects it, which needs `age_disclosure_consent`. Accepting a membership that isn't pending
+    changes nothing."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -405,9 +408,18 @@ def accept_my_membership(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
     if membership.is_pending:
+        collects_age = tournament.collect_is_over_18 or tournament.collect_is_over_21
+        if collects_age and not payload.age_disclosure_consent:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "age_disclosure_required",
+                    "message": "This tournament requires age disclosure consent to join.",
+                },
+            )
         now = datetime.now(UTC)
         membership.accepted_at = now
-        if tournament.collect_is_over_18 or tournament.collect_is_over_21:
+        if collects_age:
             membership.age_consented_at = now
         membership.person = None
         log_action(
