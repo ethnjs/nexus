@@ -5,7 +5,8 @@ import styles from "./Settings.module.css";
 interface SettingsRowProps {
   label: ReactNode;
   helper?: ReactNode;
-  children: ReactNode;
+  /** Omit for a row with nothing to control; it then renders no control column. */
+  children?: ReactNode;
   last?: boolean;
   /** Right-aligns a small control such as a switch or button; it moves left when the row stacks on a phone. */
   alignEnd?: boolean;
@@ -27,12 +28,14 @@ export function SettingsRow({
         {helper && <div className={styles.rowHelper}>{helper}</div>}
       </div>
       {/* Label and control stack on a phone — see Settings.module.css. */}
-      <div
-        className={alignEnd ? `${styles.rowControl} ${styles.rowControlEnd}` : styles.rowControl}
-        style={contentStyle}
-      >
-        {children}
-      </div>
+      {children !== undefined && (
+        <div
+          className={alignEnd ? `${styles.rowControl} ${styles.rowControlEnd}` : styles.rowControl}
+          style={contentStyle}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }

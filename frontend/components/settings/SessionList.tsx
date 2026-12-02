@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SettingsRow } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -64,86 +65,82 @@ export function SessionList() {
   return (
     <div>
       {sessions.map((s, i) => (
-        <div
+        <SettingsRow
           key={s.id}
-          style={{
-            padding: "16px 0",
-            borderBottom: i === sessions.length - 1 ? "none" : "1px solid var(--color-border)",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          label={
+            <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              {parseUserAgent(s.user_agent)}
+              {s.is_current && (
+                <span
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 600,
+                    lineHeight: "normal",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    color: "var(--color-text-secondary)",
+                    background: "var(--color-accent-subtle)",
+                    padding: "2px 7px",
+                    borderRadius: "var(--radius-sm)",
+                  }}
+                >
+                  This device
+                </span>
+              )}
+            </span>
+          }
+          helper={
             <span
               style={{
-                fontFamily: "var(--font-sans)",
-                fontSize: "14px",
-                fontWeight: 500,
-                color: "var(--color-text-primary)",
+                display: "flex",
+                flexWrap: "wrap",
+                columnGap: "16px",
+                fontFamily: "var(--font-mono)",
               }}
             >
-              {parseUserAgent(s.user_agent)}
+              <span>{s.ip_address ?? "Unknown IP"}</span>
+              <span>Active {formatRelativeTime(s.last_active_at)}</span>
             </span>
-            {s.is_current && (
-              <span
-                style={{
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "10px",
-                  fontWeight: 600,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.05em",
-                  color: "var(--color-text-secondary)",
-                  background: "var(--color-accent-subtle)",
-                  padding: "2px 7px",
-                  borderRadius: "var(--radius-sm)",
-                }}
-              >
-                This device
-              </span>
-            )}
-          </div>
-          <div
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: "12px",
-              color: "var(--color-text-tertiary)",
-              marginTop: "3px",
-            }}
-          >
-            {s.ip_address ?? "Unknown IP"} · Active {formatRelativeTime(s.last_active_at)}
-          </div>
-        </div>
+          }
+          last={i === sessions.length - 1}
+        />
       ))}
 
-      {otherCount > 0 && (
-        <div style={{ marginTop: "20px" }}>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={handleLogoutOthers}
-            loading={loggingOut}
-          >
-            Log out everywhere else
-          </Button>
-          <p
-            style={{
-              fontFamily: "var(--font-sans)",
-              fontSize: "12px",
-              color: "var(--color-text-tertiary)",
-              marginTop: "8px",
-            }}
-          >
-            Signs out every other session — this device stays logged in.
-          </p>
-        </div>
-      )}
+      {(otherCount > 0 || logoutSuccess || logoutError) && (
+        <div style={{ paddingBottom: "20px" }}>
+          {otherCount > 0 && (
+            <div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleLogoutOthers}
+                loading={loggingOut}
+              >
+                Log out everywhere else
+              </Button>
+              <p
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "12px",
+                  color: "var(--color-text-tertiary)",
+                  marginTop: "8px",
+                }}
+              >
+                Signs out every other session — this device stays logged in.
+              </p>
+            </div>
+          )}
 
-      {logoutSuccess && (
-        <div style={{ marginTop: "12px" }}>
-          <Banner variant="success" message="Logged out of all other sessions." />
-        </div>
-      )}
-      {logoutError && (
-        <div style={{ marginTop: "12px" }}>
-          <Banner variant="error" message={logoutError} />
+          {logoutSuccess && (
+            <div style={{ marginTop: "12px" }}>
+              <Banner variant="success" message="Logged out of all other sessions." />
+            </div>
+          )}
+          {logoutError && (
+            <div style={{ marginTop: "12px" }}>
+              <Banner variant="error" message={logoutError} />
+            </div>
+          )}
         </div>
       )}
     </div>
