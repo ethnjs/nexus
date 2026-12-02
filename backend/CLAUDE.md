@@ -41,7 +41,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 - A session is created only after an emailed code is entered at `/auth/code/verify/`; `/auth/login/` and `/auth/register/` just start the challenge (`app/core/email_codes.py`). A new sign-in method calls `start_challenge(db, "sign_in", ...)` the same way. `LOGIN_CODES_REQUIRED=false` is the outage switch that skips codes.
 - Sensitive routes depend on `require_recent_code`, which returns 403 `step_up_required` unless the session entered a code in the last 10 minutes.
 - Use `get_current_user` / `get_current_session` as dependencies. `require_admin` is for site-wide admin routes only.
-- Every router also requires the `X-API-Key` header, which the frontend proxy attaches. The check is skipped in `development` and `test` when `API_KEY` is empty.
+- Every router also requires the `X-API-Key` header, which the frontend proxy attaches. The check is skipped in `development` and `test` when `API_KEY` is empty; `preview` and `production` refuse to start without one.
 
 ## Tournament permissions (`app/core/tournament/permissions.py`)
 
@@ -64,7 +64,8 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 
 ## Config and startup
 
-- Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production` or `test`.
+- Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production`, or `test`.
+- A setting a deploy can't run without gets a check in `require_deployed_settings` (`core/config.py`), not in `main.py`, so the Procfile's migrate step and scripts refuse it too. Invalid settings make `get_settings()` log one `ERROR` line per problem and exit, never echoing a value.
 - Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` daily at 00:05 UTC) and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests

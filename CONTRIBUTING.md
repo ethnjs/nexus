@@ -46,7 +46,7 @@ Leave the `GOOGLE_OAUTH_*` variables blank and the button reports that Google si
 - `http://localhost:3000/api/proxy/auth/oauth/google/callback`
 - `https://nexus.socalscioly.org/api/proxy/auth/oauth/google/callback`
 
-Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `OAUTH_STATE_SECRET` (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). Production refuses to start on the dev default secret. Google sign-in still asks for the code emailed to the account, and connecting or disconnecting Google in Settings → Security asks for a fresh one. While the client's consent screen is in Testing, only the Google accounts listed as test users can sign in.
+Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `OAUTH_STATE_SECRET` (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). Production refuses to start with it blank or on the dev default. Google sign-in still asks for the code emailed to the account, and connecting or disconnecting Google in Settings → Security asks for a fresh one. While the client's consent screen is in Testing, only the Google accounts listed as test users can sign in.
 
 ### 3. Frontend
 
@@ -57,7 +57,7 @@ pnpm install
 pnpm dev
 ```
 
-No `.env.local` is needed. The browser talks to the Next.js route `/api/proxy`, which forwards to the backend and attaches `API_KEY` as the `X-API-Key` header. Set `API_URL` in `frontend/.env.local` to target a backend on another port or URL. Both are server-only variables. Leave `API_KEY` unset in both apps locally: the backend skips the check in development when its own `API_KEY` is empty.
+No `.env.local` is needed. The browser talks to the Next.js route `/api/proxy`, which forwards to the backend and attaches `API_KEY` as the `X-API-Key` header. Set `API_URL` in `frontend/.env.local` to target a backend on another port or URL. Both are server-only variables. Leave `API_KEY` unset in both apps locally: the backend skips the check in development when its own `API_KEY` is empty. To run the backend with `APP_ENV=preview`, set the same `API_KEY` in both; preview refuses to start without one.
 
 ### 4. Git hooks
 

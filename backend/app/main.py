@@ -6,7 +6,6 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
-from uvicorn.logging import DefaultFormatter
 
 from app.api.routes import (
     auth,
@@ -43,17 +42,13 @@ from app.api.routes.tournament import setup_checklist as tournament_setup_checkl
 from app.api.routes.tournament import shifts as tournament_shifts
 from app.api.routes.tournament import tracks as tournament_tracks
 from app.api.routes.tournament import zones as tournament_zones
-from app.core.config import DEV_OAUTH_STATE_SECRET, get_settings
+from app.core.config import get_settings
+from app.core.log_handler import log_handler
 from app.core.security import verify_api_key
 from app.db.init_db import init_db, seed_dev_data
 
 settings = get_settings()
 DEV_DOCS = settings.app_env in ("development", "preview")
-
-if settings.app_env == "production" and settings.oauth_state_secret == DEV_OAUTH_STATE_SECRET:
-    raise RuntimeError("OAUTH_STATE_SECRET must be set in production")
-if settings.app_env == "production" and settings.discord_dev_guild_id:
-    raise RuntimeError("DISCORD_DEV_GUILD_ID is for development only; unset it in production")
 
 
 def _read_app_version() -> str:
@@ -64,9 +59,6 @@ def _read_app_version() -> str:
     except OSError:
         return "0.0.0-unknown"
 
-
-_log_handler = logging.StreamHandler()
-_log_handler.setFormatter(DefaultFormatter("%(levelprefix)s [%(name)s] %(message)s"))
 
 # What discord.py's Client.connect logs, with the traceback, before retrying a dropped gateway.
 DISCORD_RECONNECT = "Attempting a reconnect in %.2fs"
@@ -97,8 +89,8 @@ def _configure_logging() -> None:
     for name in ("app", "discord"):
         logger = logging.getLogger(name)
         logger.setLevel(logging.INFO)
-        if _log_handler not in logger.handlers:
-            logger.addHandler(_log_handler)
+        if log_handler not in logger.handlers:
+            logger.addHandler(log_handler)
         logger.propagate = False
     client = logging.getLogger("discord.client")
     if _quiet_reconnects not in client.filters:
