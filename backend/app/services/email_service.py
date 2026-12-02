@@ -540,14 +540,16 @@ async def send_invite_email(
 def _invitation_email(
     to: str, tournament_name: str, redirect: str, paragraph: str, cta_label: str, path: str
 ) -> _Email:
-    # The link fills in their email and lands them on `redirect` afterwards.
-    query = urlencode({"email": to, "redirect": redirect})
+    # The link fills in their email and lands them on `redirect` afterwards. The email goes in
+    # the fragment, which browsers never send to a server, to keep it out of request logs.
+    query = urlencode({"redirect": redirect})
+    fragment = urlencode({"linked_email": to})
     return _Email(
         subject=f"You've been invited to join {tournament_name}",
         heading=f"You've been invited to join {tournament_name}",
         paragraphs=[paragraph],
         cta_label=cta_label,
-        cta_url=f"{_cta_url(path)}?{query}",
+        cta_url=f"{_cta_url(path)}?{query}#{fragment}",
         footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT}.",
     )
 
