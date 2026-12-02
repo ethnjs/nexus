@@ -10,8 +10,12 @@ Run directly:
     python -m app.db.seed_universities
 """
 
+import logging
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 # name -> (abbreviation, location)
 UNIVERSITIES = {
@@ -47,11 +51,12 @@ def seed_universities(db: Session) -> None:
     db.execute(stmt)
     db.commit()
 
-    print(f"Seeded/verified {len(UNIVERSITIES)} universities.")
+    logger.info("Seeded/verified %d universities.", len(UNIVERSITIES))
 
 
 if __name__ == "__main__":
     from app.db.session import SessionLocal
 
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     with SessionLocal() as db:
         seed_universities(db)
