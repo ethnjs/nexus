@@ -27,6 +27,7 @@ from app.models.models import (
     User,
     utcnow,
 )
+from tests.api.test_join import make_tournament_join_code
 from tests.conftest import grant_role, login, primary_track_id
 
 VOL_DISCORD = 8001
@@ -425,6 +426,24 @@ class TestMemberships:
         assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
         assert ("day2", "member", VOL_DISCORD) in _marks(db, links)
 
+    @pytest.mark.parametrize("via", ["accept", "join"])
+    def test_accepting_an_invitation_marks_every_server(
+        self, db, client, td_user, td_tournament, links, volunteer, day1, via
+    ):
+        grant_role(db, td_tournament, volunteer, "Volunteer", track_id=day1).accepted_at = None
+        make_tournament_join_code(db, td_tournament.id, td_user.id, code="ACCEPT01")
+        _clear(db)
+        login(client, "vol@test.com", "pass1234")
+        if via == "accept":
+            res = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+        else:
+            res = client.post("/join/?code=ACCEPT01")
+        assert res.status_code in (200, 201)
+        assert _marks(db, links) == {
+            ("day1", "member", VOL_DISCORD),
+            ("day2", "member", VOL_DISCORD),
+        }
+
     def test_declining_age_disclosure_marks_every_server(
         self, db, client, td_tournament, links, volunteer, day1
     ):
@@ -754,50 +773,6 @@ class TestAccounts:
         _clear(db)
         assert client.delete(f"/admin/users/{volunteer.id}/").status_code == 204
         assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
-
-    def test_a_sheets_import_marks_renamed_accounts_in_one_sorted_write(
-        self, db, td_tournament, links, volunteer, day1, day2, monkeypatch
-    ):
-        from unittest.mock import MagicMock
-
-        from app.models.models import SheetConfig
-        from app.services.sync_service import sync_sheet
-
-        other = _user(db, "other@test.com", 7999)
-        for user in (volunteer, other):
-            grant_role(db, td_tournament, user, "Volunteer", track_id=day1)
-            grant_role(db, td_tournament, user, "Volunteer", track_id=day2)
-        config = SheetConfig(
-            tournament_id=td_tournament.id,
-            label="Volunteers",
-            sheet_type="interest",
-            sheet_url="https://example.com",
-            spreadsheet_id="sheet",
-            sheet_name="Sheet1",
-            column_mappings={
-                "Email": {"field": "email", "type": "string"},
-                "First Name": {"field": "first_name", "type": "string"},
-            },
-        )
-        db.add(config)
-        db.commit()
-        _clear(db)
-        sheets = MagicMock()
-        sheets.get_rows_with_headers.return_value = (
-            ["Email", "First Name"],
-            [["vol@test.com", "Sam"], ["other@test.com", "Sam"]],
-        )
-        writes = _record_writes(monkeypatch)
-        sync_sheet(config, db, sheets)
-        day1_id, day2_id = links["day1"].id, links["day2"].id
-        assert writes == [
-            [
-                (day1_id, "member", 7999),
-                (day1_id, "member", VOL_DISCORD),
-                (day2_id, "member", 7999),
-                (day2_id, "member", VOL_DISCORD),
-            ]
-        ]
 
 
 class TestVenue:

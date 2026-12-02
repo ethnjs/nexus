@@ -73,7 +73,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 ## Eligibility (the gate)
 
-A Discord member is eligible in a server linked to track T when their account is linked to an **active** NEXUS user who owns the tournament, or holds any assignment on T or any tournament-wide one. The tournament mustn't be archived and T mustn't be pending deletion. Bots are never touched, and site admins get no special treatment. `desired_members` in `eligibility.py` computes this, with each member's nickname, for a whole server in a few batched queries.
+A Discord member is eligible in a server linked to track T when their account is linked to an **active** NEXUS user who owns the tournament, or holds any assignment on T or any tournament-wide one through an accepted membership. A pending member (see `guests-and-pending-members.md`) is ineligible until they accept, so their account's name never reaches the server before staff may see it; accepting and joining by code write member marks. The tournament mustn't be archived and T mustn't be pending deletion. Bots are never touched, and site admins get no special treatment. `desired_members` in `eligibility.py` computes this, with each member's nickname, for a whole server in a few batched queries.
 
 ## Roles
 
@@ -188,7 +188,7 @@ lobot sees its own changes too; repeated marks merge. The gateway is a convenien
 
 - Replies are ephemeral and work only in servers. Anything slower than Discord's 3 seconds is deferred and finished by editing the reply through the interaction token, which lasts 15 minutes and is never logged.
 - **Commands** are registered by the leader at startup with a bulk overwrite, only when the definitions changed (Discord allows 200 creates per server per day). `/sync`, `/setup`, `/reset`, and `/delete-archived` set `default_member_permissions` to Manage Channels to hide them from ordinary members; the NEXUS `manage_discord` check is the real gate.
-- **`/whoami`** counts only what eligibility counts, so an inactive account shows none. **`/sync`** writes a full mark and replies with the last failure or warning.
+- **`/whoami`** counts only what eligibility counts, so an inactive account shows none, and a pending member is told to accept their invitation instead. **`/sync`** writes a full mark and replies with the last failure or warning.
 - **The Verify button** (`custom_id` `nexus:verify:<Verified role id>`): already holding Verified, per the click payload, is answered without a database query; then a 10-second per-worker cooldown; then unlinked (instructions and the link button), inactive account, ineligible (no kick), or eligible (a member mark).
 - `/link` and `/whoami` work for unverified members in `#verify` because slash commands need Use Application Commands, which `@everyone` keeps and which is separate from Send Messages.
 - **Commands named in lobot's messages are clickable** (`</name:id>`, `mention()` in `services/discord/commands.py`). Ids differ per application and, in dev, per server, so each process looks them up in the background after its first interaction (`_load_command_ids`), never inside Discord's 3 seconds; until then, and for 5 minutes after a failed lookup, they're plain `/name`. Only Discord renders these, so text NEXUS's own pages show (build errors, sync warnings) keeps plain command names.
