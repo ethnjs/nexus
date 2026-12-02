@@ -2326,6 +2326,23 @@ export interface TournamentOnboardingProgress {
   onboarded_at: string | null;
 }
 
+export interface AdminForm {
+  id: string;
+  name: string;
+  status: FormStatus;
+  kind: FormKind;
+  is_onboarding: boolean;
+  tournament_id: number;
+  tournament_name: string;
+  /** null while the tournament has no dates. */
+  tournament_year: number | null;
+}
+
+export const adminFormsApi = {
+  // GET /admin/forms/ — every tournament's forms, most recently edited first
+  list: () => api.get<AdminForm[]>("/admin/forms/"),
+};
+
 export const formsApi = {
   listForTournament: (tournamentId: number) =>
     api.get<FormListItem[]>(`/tournaments/${tournamentId}/forms/`),
