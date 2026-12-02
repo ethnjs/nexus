@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Lets a phone on the LAN load dev resources (HMR, /_next/*); without it the page never hydrates.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],
   // lib/og.tsx reads these with a runtime path, which file tracing can't follow.
   outputFileTracingIncludes: {
     "/join/og-image": [
