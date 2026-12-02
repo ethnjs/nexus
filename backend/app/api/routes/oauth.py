@@ -67,38 +67,47 @@ def _error_path(intent: str | None, code: str) -> str:
 # The Google routes are async, unlike the rest, because authlib's Starlette client is; their
 # database work runs in threads.
 @router.get("/auth/oauth/google/start/")
-async def google_start(
-    request: Request,
-    intent: str = "login",
-    redirect: str | None = None,
-    access_token: str | None = Cookie(default=None),
-    db: Session = Depends(get_db),
-):
-    if intent not in ("login", "link"):
-        intent = "login"
+async def google_start(request: Request, redirect: str | None = None):
     if not is_google_configured():
         return RedirectResponse(
-            frontend_redirect("/sign-in?error=google_unavailable"), status_code=302
+            frontend_redirect(_error_path("login", "google_unavailable")), status_code=302
         )
-
-    if intent == "link":
-        session_row = (
-            await asyncio.to_thread(get_active_session, db, access_token) if access_token else None
-        )
-        if session_row is None:
-            return RedirectResponse(
-                frontend_redirect("/sign-in?redirect=/settings/security"),
-                status_code=302,
-            )
-        request.session["oauth_link_user_id"] = session_row.user_id
-
-    request.session["oauth_intent"] = intent
+    request.session["oauth_intent"] = "login"
     request.session["oauth_redirect"] = safe_redirect_path(redirect)
     return await get_google_oauth().google.authorize_redirect(
         request,
         google_redirect_uri(),
         prompt="select_account",
     )
+
+
+@router.post(
+    "/auth/oauth/google/start/",
+    response_model=AuthorizeUrlResponse,
+    responses={
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+        503: {"description": "Google sign-in isn't configured"},
+    },
+)
+async def google_link_start(
+    request: Request,
+    session_row: UserSession = Depends(require_recent_code),
+):
+    """
+    Starts linking a Google account to the signed-in user: send the browser to the returned
+    Google URL. Google returns to Security settings with `?linked=google` or `?error=`.
+    """
+    if not is_google_configured():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Google sign-in isn't available right now."
+        )
+    redirect_uri = google_redirect_uri()
+    google = get_google_oauth().google
+    authorization = await google.create_authorization_url(redirect_uri, prompt="select_account")
+    request.session.clear()
+    request.session.update({"oauth_intent": "link", "oauth_link_user_id": session_row.user_id})
+    await google.save_authorize_data(request, redirect_uri=redirect_uri, **authorization)
+    return {"url": authorization["url"]}
 
 
 @router.get("/auth/oauth/google/callback/")
