@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, log_action
-from app.core.tournament.memberships import get_own_membership
+from app.core.tournament.memberships import get_membership_by_user
 from app.db.session import get_db
 from app.models.models import (
     ChapterMembership,
@@ -149,7 +149,7 @@ def _redeem_tournament_code(
     the pending one an import made for the caller and adds the roles to it. Per-track
     participation comes from form write-through."""
     assert join_code.tournament_id is not None
-    existing = get_own_membership(db, join_code.tournament_id, current_user)
+    existing = get_membership_by_user(db, join_code.tournament_id, current_user.id)
     if existing and not existing.is_pending:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Already a member of this tournament"
@@ -172,7 +172,6 @@ def _redeem_tournament_code(
     if existing is not None:
         # Joining is accepting: the import's membership keeps its responses and data.
         membership = existing
-        membership.user_id = current_user.id
         membership.accepted_at = now
         # Detached rather than deleted outright: the add below would cascade onto a deleted row.
         membership.person = None

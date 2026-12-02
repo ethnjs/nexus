@@ -400,7 +400,7 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     )
     assert (people[3]["new_account"], people[3]["new_member"]) == (False, True)
     # Previews are read before the rollback, so they show what the import writes: everyone is
-    # invited and shown as the sheet has them, and an account that existed isn't linked.
+    # invited and shown as the sheet has them, never as an account that already existed.
     ann_preview = preview["member_previews"]["2"]
     assert (ann_preview["is_invited"], ann_preview["is_pending"]) == (True, True)
     other_preview = preview["member_previews"]["3"]
@@ -437,9 +437,9 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     # The bad Shirt cell drops only that answer; the grid still imports.
     other_answers = {a.field_id for a in _response(db, form, "other@test.com").answers}
     assert {shirt.id, grid.id} & other_answers == {grid.id}
-    # An account that existed is neither linked nor rewritten until its owner accepts.
+    # An account that existed is linked but never rewritten.
     other_membership = _member(db, td_tournament, "other@test.com")
-    assert (other_membership.user_id, other_membership.person.first_name) == (None, "Zed")
+    assert (other_membership.user_id, other_membership.person.first_name) == (other_user.id, "Zed")
     assert other_user.first_name != "Zed"
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
     assert entry.extra_data["invited_user_ids"] == [ann.id]

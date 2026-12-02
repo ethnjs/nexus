@@ -146,11 +146,10 @@ def test_join_tournament_grants_invite_roles_tournament_wide(
 def test_joining_accepts_the_invitation_waiting_for_you(
     client, td_user, td_tournament, other_user, db
 ):
-    """Someone an import invited joins by code: the waiting membership is linked and accepted,
-    keeping what it holds, rather than a second one made."""
-    other_user.email_verified = True
+    """Someone an import invited joins by code: the waiting membership is accepted, keeping
+    what it holds, rather than a second one made."""
     waiting = TournamentMembership(
-        tournament_id=td_tournament.id, source="import", accepted_at=null()
+        user_id=other_user.id, tournament_id=td_tournament.id, source="import", accepted_at=null()
     )
     db.add(waiting)
     db.add(

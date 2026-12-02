@@ -291,10 +291,10 @@ def run_import(
                 report.invited_users += 1
                 result.invited_user_ids.append(user.id)
                 result.user_id_by_row[row.number] = user.id
-            # The account this import just made is linked now; one that existed links when its
-            # owner accepts. null(), not None, which accepted_at's default would replace.
+            # Linked now, but staff see only the entered details until its owner accepts.
+            # null(), not None, which accepted_at's default would replace.
             membership = TournamentMembership(
-                user_id=user.id if new_account else None,
+                user_id=user.id,
                 tournament_id=form.tournament_id,
                 source="import",
                 accepted_at=null(),

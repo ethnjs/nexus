@@ -22,6 +22,7 @@ from app.models.models import (
     TournamentMembershipLunch,
     TournamentRole,
     TournamentTrackAssignment,
+    University,
     User,
 )
 from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
@@ -2823,13 +2824,12 @@ def test_age_disclosure_not_found_without_membership(client, td_tournament, td_u
 
 
 def _pending_member(db, tournament, user):
-    """`user`, whose account existed before an import invited them: not linked yet, with what the
-    import entered, and found by their verified email."""
+    """`user`, whose account existed before an import invited them, with what the import
+    entered."""
     tournament.collect_is_over_18 = True
     user.pronouns = "they/them"
     user.date_of_birth = date(1990, 1, 1)
-    user.email_verified = True
-    membership = _make_membership(db, tournament.id, None, source="import", accepted_at=null())
+    membership = _make_membership(db, tournament.id, user.id, source="import", accepted_at=null())
     db.add(
         MembershipPerson(
             membership=membership,
@@ -2843,9 +2843,7 @@ def _pending_member(db, tournament, user):
     return membership
 
 
-def test_invited_member_accepts_by_verified_email(
-    client, db, td_user, td_tournament, other_user, other_tournament
-):
+def test_invited_member_accepts(client, db, td_user, td_tournament, other_user, other_tournament):
     membership = _pending_member(db, td_tournament, other_user)
     detail_url = f"/tournaments/{td_tournament.id}/members/{membership.id}/"
 
@@ -2861,14 +2859,15 @@ def test_invited_member_accepts_by_verified_email(
     assert "is_over_18" not in detail
     # Only a guest's details are staff's to edit.
     assert client.patch(detail_url, json={"person": {"first_name": "X"}}).status_code == 409
+    # Nor can staff find them by their account's name.
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    found = client.get(members_url, params={"q": "User"}).json()
+    assert membership.id not in {m["id"] for m in found}
+    assert [m["id"] for m in client.get(members_url, params={"q": "Entered"}).json()] == [
+        membership.id
+    ]
 
     login(client, "other@test.com", "otherpass")
-    # An unverified account can't claim someone's invitation by having their email.
-    other_user.email_verified = False
-    db.commit()
-    assert client.get(f"/tournaments/{td_tournament.id}/members/me/").json()["id"] is None
-    other_user.email_verified = True
-    db.commit()
     me = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
     assert (me["id"], me["needs_acceptance"], me["needs_age_consent"]) == (
         membership.id,
@@ -2887,8 +2886,7 @@ def test_invited_member_accepts_by_verified_email(
     entries = db.query(AuditLogEntry).filter_by(action="membership_accepted").all()
     assert [(e.actor_id, e.target_id) for e in entries] == [(other_user.id, membership.id)]
     db.expire_all()
-    linked = db.get(TournamentMembership, membership.id)
-    assert (linked.user_id, linked.person) == (other_user.id, None)
+    assert db.get(TournamentMembership, membership.id).person is None
 
     # Their own profile replaces the entered details.
     login(client, "td@test.com", "tdpass")
@@ -2940,10 +2938,29 @@ def test_staff_add_edit_and_switch_a_guest(
     assert guest["user"]["phone"] == "5551234567"
     url = f"{members_url}{guest['id']}/"
 
-    edited = client.patch(url, json={"person": {"first_name": "Pat", "last_name": "Parent"}})
+    ucla = University(name="University of California, Los Angeles", abbreviation="UCLA")
+    db.add(ucla)
+    db.commit()
+    edited = client.patch(
+        url,
+        json={
+            "person": {
+                "first_name": "Pat",
+                "last_name": "Parent",
+                "student_status": "Undergraduate",
+                "university_id": ucla.id,
+            }
+        },
+    )
     assert edited.json()["user"]["last_name"] == "Parent"
     changes = db.query(AuditLogEntry).filter_by(action="member_details_updated").one()
-    assert {c["field"] for c in changes.extra_data["changes"]} == {"last_name", "phone"}
+    assert changes.extra_data["name"] == "Pat Parent"
+    assert sorted((c["field"], c["old"], c["new"]) for c in changes.extra_data["changes"]) == [
+        ("last_name", None, "Parent"),
+        ("phone", "5551234567", None),
+        ("student_status", None, "Undergraduate"),
+        ("university", None, "University of California, Los Angeles"),
+    ]
 
     # Inviting them needs an email, which gets an invited account made and linked.
     assert client.patch(url, json={"is_guest": False}).status_code == 422
@@ -2959,13 +2976,20 @@ def test_staff_add_edit_and_switch_a_guest(
     assert mock_send_email.call_args.args[0] == "pat@example.com"
     assert "/sign-up?" in mock_send_email.call_args.args[2]
 
-    # Back to a guest lets the invited account go.
+    # Back to a guest unlinks the invited account, and inviting them again links it again.
     back = client.patch(url, json={"is_guest": True}).json()
     assert (back["is_guest"], back["user"]["id"]) == (True, None)
+    again = client.patch(url, json={"is_guest": False}).json()
+    assert (again["is_pending"], again["is_invited"]) == (True, True)
+    assert db.get(TournamentMembership, guest["id"]).user_id == invited.id
     switches = db.query(AuditLogEntry).filter_by(action="member_switched").all()
-    assert [(e.extra_data["to"], e.extra_data["emailed"]) for e in switches] == [
-        ("pending", True),
-        ("guest", False),
+    assert [
+        (e.extra_data["name"], e.extra_data["email"], e.extra_data["to"], e.extra_data["emailed"])
+        for e in switches
+    ] == [
+        ("Pat", "pat@example.com", "pending", True),
+        ("Pat", "pat@example.com", "guest", False),
+        ("Pat", "pat@example.com", "pending", False),
     ]
     # An accepted member can't become a guest.
     td_row = next(m for m in client.get(members_url).json() if m["user"]["id"] == td_user.id)

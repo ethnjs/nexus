@@ -1016,7 +1016,12 @@ def apply_member_search(
     if q:
         like = f"%{q}%"
         query = (
-            query.outerjoin(User, User.id == TournamentMembership.user_id)
+            # A pending member's account isn't searched: staff see only what was entered.
+            query.outerjoin(
+                User,
+                (User.id == TournamentMembership.user_id)
+                & TournamentMembership.accepted_at.is_not(None),
+            )
             .outerjoin(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
             .filter(
                 or_(
