@@ -25,6 +25,10 @@
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 -2px 6px rgba(0, 0, 0, 0.1));
   font-family: var(--font-sans);
   font-size: 12px;
+  /* The bubble renders inside its trigger, so it would otherwise pick up a label's casing and weight. */
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
   display: flex;
   align-items: center;
   gap: 6px;
