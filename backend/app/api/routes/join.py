@@ -174,8 +174,8 @@ def _redeem_tournament_code(
         membership = existing
         membership.user_id = current_user.id
         membership.accepted_at = now
-        if membership.person is not None:
-            db.delete(membership.person)
+        # Detached rather than deleted outright: the add below would cascade onto a deleted row.
+        membership.person = None
         log_action(
             db,
             join_code.tournament_id,
