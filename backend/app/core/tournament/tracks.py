@@ -224,20 +224,22 @@ def sole_live_track(db: Session, tournament_id: int) -> TournamentTrack | None:
     return live[0] if len(live) == 1 else None
 
 
-def attach_trackless_events(db: Session, tournament_id: int) -> None:
+def attach_trackless_events(db: Session, tournament_id: int) -> int | None:
     """Puts every event on no track onto a single-track tournament's one track.
 
     That tournament's UI has no track controls, so an event left on no track
     there (say, its only track was deleted) could never be placed or staffed.
-    Does not commit."""
+    Returns that track's id if any event moved onto it. Does not commit."""
     track = sole_live_track(db, tournament_id)
     if track is None:
-        return
+        return None
     trackless = db.query(TournamentEvent.id).filter(
         TournamentEvent.tournament_id == tournament_id, ~TournamentEvent.track_details.any()
     )
-    for (event_id,) in trackless:
+    event_ids = [event_id for (event_id,) in trackless]
+    for event_id in event_ids:
         db.add(TournamentEventTrack(tournament_event_id=event_id, track_id=track.id))
+    return track.id if event_ids else None
 
 
 def sync_sole_track_name(db: Session, tournament) -> None:
