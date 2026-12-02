@@ -126,7 +126,7 @@ export function AdminUserPanel({
             <CompetitionExperienceSection user={user} />
           </ProfileCard>
           <ProfileCard>
-            <VolunteerExperienceSection user={user} />
+            <VolunteerExperienceSection user={user} includeUpcoming />
           </ProfileCard>
           <ProfileCard>
             <LogisticsSection user={user} />

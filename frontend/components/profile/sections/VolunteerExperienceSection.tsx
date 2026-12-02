@@ -28,18 +28,23 @@ interface VolunteerExperienceSectionProps {
   user: VolunteerExperienceSectionUser;
   mode?: ExperienceTableMode;
   events?: CanonicalEvent[];
+  /** Also list NEXUS tournaments that haven't ended. Admin only: to anyone else they aren't experience yet. */
+  includeUpcoming?: boolean;
   onAdd?: (row: VolunteerExperienceDraft) => Promise<VolunteerExperienceDraft>;
   onUpdate?: (id: number, row: VolunteerExperienceDraft) => Promise<VolunteerExperienceDraft>;
   onDelete?: (id: number) => Promise<void>;
 }
 
-/** One row per tournament that has ended, its roles and events listed together. */
-export function membershipRows(memberships: UserTournamentMembership[]): VolunteerMembershipRow[] {
+/** One row per tournament that has ended (or every one, with `includeUpcoming`), its roles and events listed together. */
+export function membershipRows(
+  memberships: UserTournamentMembership[],
+  includeUpcoming = false,
+): VolunteerMembershipRow[] {
   const joined = (values: (string | null)[]) =>
     [...new Set(values.filter((v): v is string => !!v))].join(", ");
   const today = todayLocalDateString();
   return memberships
-    .filter((m) => m.end_date !== null && m.end_date < today)
+    .filter((m) => includeUpcoming || (m.end_date !== null && m.end_date < today))
     .map((m) => ({
       key: `m-${m.tournament_id}`,
       year: m.year === null ? "" : String(m.year),
@@ -53,6 +58,7 @@ export function VolunteerExperienceSection({
   user,
   mode = "view",
   events = [],
+  includeUpcoming = false,
   onAdd,
   onUpdate,
   onDelete,
@@ -60,7 +66,7 @@ export function VolunteerExperienceSection({
   const rows: VolunteerExperienceDraft[] = user.volunteer_experience.map((exp) =>
     volunteerExperienceToDraft(exp as Parameters<typeof volunteerExperienceToDraft>[0]),
   );
-  const fromMemberships = membershipRows(user.tournament_memberships ?? []);
+  const fromMemberships = membershipRows(user.tournament_memberships ?? [], includeUpcoming);
   const saidNone = user.has_volunteer_experience === false;
 
   // The panel renders every section, so "they answered: none" and "they never
