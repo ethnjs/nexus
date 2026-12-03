@@ -372,7 +372,7 @@ def fit_to_server(snapshot: Snapshot, live: Live) -> Snapshot:
         for c in snapshot.layout.channels
         if c.key in snapshot.channel_ids
     }
-    # The layout already counts a place's #general in its first category.
+    # The layout already counts a place's own channel in its first category.
     generals = {
         snapshot.channel_ids[g.key]: g.category_key
         for g in snapshot.layout.general_channels
@@ -1371,7 +1371,7 @@ class _Planner:
         self, name: str, type: int, parent: str, overwrites: OverwriteSpec, *, in_place: bool
     ) -> LiveChannel | None:
         """The one unmanaged channel of this name and type, or of several, the one in its
-        category: every place has a #general. The sync takes it only where a create would put it
+        category. The sync takes it only where a create would put it
         and with the overwrites a create would give it, as when a create timed out after Discord
         made it."""
         managed = set(self.s.channel_ids.values())

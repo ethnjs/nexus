@@ -70,7 +70,7 @@ const BUILD_POLL_MS = 3000;
 // Matches STALE_BUILD_MINUTES in backend/app/core/discord/build.py.
 const BUILD_STALE_MS = 2 * 60_000;
 const GROUPING_HELPER =
-  "Each building, zone, event category, or format gets a category of its events' channels, with a #general for everyone with an event there.";
+  "Each building, zone, event category, or format gets a category of its events' channels, with a channel named for it for everyone with an event there.";
 
 export default function DiscordSettingsPage() {
   return (
@@ -226,7 +226,7 @@ function layoutChangeCopy(change: Partial<DiscordLinkSettings>) {
   ).label.toLowerCase();
   return {
     title: `Group channels by ${place}?`,
-    description: `Within a few seconds, lobot will move every event channel into a category for its ${place}, each with its own #general. Old categories left empty will be deleted.`,
+    description: `Within a few seconds, lobot will move every event channel into a category for its ${place}, each with a channel named for it. Old categories left empty will be deleted.`,
     confirmLabel: "Regroup channels",
   };
 }

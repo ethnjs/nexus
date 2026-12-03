@@ -23,7 +23,7 @@ from app.core.discord.build import (
     release_sync,
     run_build,
 )
-from app.core.discord.layout import ChannelSpec, Layout
+from app.core.discord.layout import ChannelSpec, Layout, slug
 from app.models.discord import (
     DiscordGuildLink,
     DiscordManagedChannel,
@@ -144,7 +144,7 @@ class TestFirstBuild:
         volunteers = guild.channel("Volunteers", GUILD_CATEGORY)
         assert guild.children(volunteers) == ["general", "random"]
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
-        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-b", "circuit-lab-c"]
         assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["anatomy-c"]
         assert guild.children(None) == ["verify"]
 
@@ -229,7 +229,7 @@ class TestPlaceGenerals:
         [general] = [
             c
             for c in guild.channels.values()
-            if c["parent_id"] == category["id"] and c["name"] == "general"
+            if c["parent_id"] == category["id"] and c["name"] == slug(category_name)
         ]
         return general
 
@@ -242,7 +242,7 @@ class TestPlaceGenerals:
         assert guild.overwrite(general, int(guild.role("Anatomy C")["id"])) is None
         staff = int(guild.role("Volunteer Coordinator")["id"])
         assert guild.overwrite(general, staff) == (STAFF_OVERWRITE, 0)
-        assert "general" not in guild.children(guild.channel("Other Events", GUILD_CATEGORY))
+        assert "other-events" not in guild.children(guild.channel("Other Events", GUILD_CATEGORY))
 
     async def test_an_empty_building_gets_a_category_and_general(
         self, db, link, guild, scope, td_tournament, track_id
@@ -253,7 +253,7 @@ class TestPlaceGenerals:
         db.add(TournamentBuildingTrack(building_id=steinhaus.id, track_id=track_id))
         db.commit()
         await _build(db, link, scope)
-        assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["general"]
+        assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["steinhaus"]
 
     async def test_adding_lobot_back_keeps_archived_last(self, db, link, guild, scope, events):
         await _build(db, link, scope)
@@ -277,7 +277,7 @@ class TestPlaceGenerals:
         self, db, link, guild, scope, mock_discord_rest
     ):
         await _build(db, link, scope)
-        before = {c["id"] for c in guild.channels.values() if c["name"] == "general"}
+        before = {c["id"] for c in guild.channels.values() if c["name"] == "rowland-hall"}
         db.delete(link)
         db.commit()
         relinked = DiscordGuildLink(
@@ -288,9 +288,9 @@ class TestPlaceGenerals:
 
         mock_discord_rest.writes.clear()
         await _build(db, relinked, scope)
-        after = {c["id"] for c in guild.channels.values() if c["name"] == "general"}
+        after = {c["id"] for c in guild.channels.values() if c["name"] == "rowland-hall"}
         assert after == before
-        assert len(after) == 2
+        assert len(after) == 1
         # Its old roles and channels are already set up, so adopting them changes nothing.
         edits = ("edit_channel", "edit_role", "edit_message")
         assert [w for w in mock_discord_rest.writes if w[0] in edits] == []
@@ -796,7 +796,7 @@ class TestReset:
         assert circuit_b["name"] == "circuit-lab-bc"
         assert guild.children(archived) == ["circuit-lab-c"]
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
-        assert guild.children(rowland) == ["general", "circuit-lab-bc"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-bc"]
         staff = int(guild.role("Volunteer Coordinator")["id"])
         assert guild.overwrite(archived, staff) == (STAFF_OVERWRITE, 0)
         assert (await _preview(link, scope, reset=True)).empty
@@ -853,7 +853,7 @@ class TestScopedReset:
         guild.channel("anatomy-c")["name"] = "anatomy"
         await _build(db, link, scope, target=Target("channel", int(rowland["id"])))
         assert rowland["name"] == "Rowland Hall"
-        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-b", "circuit-lab-c"]
         assert guild.channel("anatomy")
 
     async def test_unmanaged_target_is_refused(self, db, link, guild, scope):

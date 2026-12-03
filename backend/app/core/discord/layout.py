@@ -7,7 +7,7 @@ Keys are identities. A role's key names the NEXUS object it mirrors ("role:4", "
 channel's key is the set of events it covers ("event:12,13"); a category's is its place, the
 building, zone, event category, or format that groups its events ("building:5", "zone:3",
 "category:2", "format:build", "other"), with ":2" and on for its overflow categories. A place's
-#general is keyed by its category ("general:building:5"). The fixed categories and channels have
+own channel is keyed by its category ("general:building:5"). The fixed categories and channels have
 fixed keys ("information", "general"). Names are display only and can change without the object
 being replaced.
 """
@@ -32,7 +32,6 @@ OWNER_ROLE_NAME = "Tournament Owner"
 VERIFIED_ROLE_NAME = "Verified"
 OTHER_CATEGORY_NAME = "Other Events"
 UNPLACED_CATEGORY_NAME = "Events"
-PLACE_GENERAL_NAME = "general"
 MAX_CHANNEL_NAME = 100
 MAX_NICKNAME = 32
 CATEGORY_CAPACITY = 50
@@ -141,7 +140,7 @@ class Occupancy:
 @dataclass(frozen=True)
 class Layout:
     """Roles top to bottom, categories in server order (the fixed ones first), event channels in
-    order within each category, each place's #general, and the fixed channels,
+    order within each category, each place's own channel, and the fixed channels,
     which every server has."""
 
     roles: tuple[RoleSpec, ...]
@@ -220,7 +219,7 @@ def compute_layout(
     places: Iterable[Place] = (),
 ) -> Layout:
     """`places` are every place of the grouping (the track's buildings or zones, the event
-    categories, or the formats); each gets a category and a #general even with no events in it."""
+    categories, or the formats); each gets a category and its own channel even with no events in it."""
     events = list(events)
     bases = _base_categories(events, settings, places)
     categories, channels = _event_specs(events, settings, occupancy or Occupancy(), bases)
@@ -330,14 +329,15 @@ def _group_name(group: list[LayoutEvent]) -> str:
 def _general_specs(
     events: list[LayoutEvent], settings: LayoutSettings, bases: list[CategorySpec]
 ) -> tuple[ChannelSpec, ...]:
-    """Each place's #general, in its first category, for everyone with an event in the place."""
+    """Each place's own channel, named for it, in its first category, for everyone with an event
+    in the place."""
     covered: dict[str, list[int]] = {}
     for e in events:
         covered.setdefault(_base_category_key(_place(e, settings), settings), []).append(e.id)
     return tuple(
         ChannelSpec(
             general_key(base.key),
-            PLACE_GENERAL_NAME,
+            slug(base.name),
             base.key,
             tuple(sorted(covered.get(base.key, []))),
         )
@@ -353,7 +353,7 @@ def _event_specs(
     bases: list[CategorySpec],
 ) -> tuple[list[CategorySpec], tuple[ChannelSpec, ...]]:
     """A place's channels fill its category, then "Name (2)" and on, at most 50 to a category
-    counting what's already there, and its #general. A channel already in one of its place's
+    counting what's already there and the place's own channel. A channel already in one of its place's
     categories stays."""
     by_base: dict[str, list[tuple[str, tuple[int, ...]]]] = {}
     for group in _groups(events, settings):

@@ -335,8 +335,8 @@ class TestPlaceGenerals:
         layout = compute_layout([], events, BY_BUILDING, places=[ROWLAND, STEINHAUS])
         assert [c.key for c in _event_categories(layout)] == ["building:1", "building:2"]
         assert [(g.key, g.name, g.category_key, g.event_ids) for g in layout.general_channels] == [
-            ("general:building:1", "general", "building:1", (1,)),
-            ("general:building:2", "general", "building:2", ()),
+            ("general:building:1", "rowland-hall", "building:1", (1,)),
+            ("general:building:2", "steinhaus", "building:2", ()),
         ]
 
     def test_unplaced_events_get_no_general(self):
