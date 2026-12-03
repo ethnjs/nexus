@@ -378,8 +378,14 @@ class TestGoogleCallback:
         res = _callback(client, monkeypatch, error=OAuthError(error="mismatching_state"))
         assert _location(res).endswith("/sign-in?error=google_failed")
 
-    def test_unsafe_redirect_is_ignored(self, client, google_settings, monkeypatch):
-        _start(client, redirect="https://evil.example/phish")
+    # Browsers read a backslash as a slash and drop tabs and newlines, so the last two become
+    # "//evil.example/phish", another site.
+    @pytest.mark.parametrize(
+        "redirect",
+        ["https://evil.example/phish", "/\\evil.example/phish", "/\t/evil.example/phish"],
+    )
+    def test_unsafe_redirect_is_ignored(self, client, google_settings, monkeypatch, redirect):
+        _start(client, redirect=redirect)
         res = _callback(
             client,
             monkeypatch,
