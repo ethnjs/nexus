@@ -75,6 +75,9 @@ def safe_redirect_path(path: str | None) -> str | None:
         return None
     if not path.startswith("/") or path.startswith("//") or "://" in path:
         return None
+    # Browsers read a backslash as "/" and drop tabs and newlines, so either can turn "/" into "//".
+    if "\\" in path or any(char < " " for char in path):
+        return None
     return path
 
 
