@@ -24,6 +24,8 @@ export function googleAuthErrorMessage(code: string | null | undefined): string 
 export function safeRedirectPath(path: string | null | undefined): string | null {
   if (!path) return null;
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("://")) return null;
+  // Browsers read a backslash as "/" and drop tabs and newlines, so either can turn "/" into "//".
+  if (path.includes("\\") || [...path].some((char) => char < " ")) return null;
   return path;
 }
 
