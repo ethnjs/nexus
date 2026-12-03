@@ -135,9 +135,11 @@ class TestGoogleStart:
         monkeypatch.setattr(settings, "google_oauth_client_id", "")
         monkeypatch.setattr(settings, "google_oauth_client_secret", "")
         monkeypatch.setattr(settings, "frontend_url", "http://localhost:3000/")
-        res = _start(client)
+        res = _start(client, redirect="/join?code=ABC")
         assert res.status_code == 302
-        assert _location(res).endswith("/sign-in?error=google_unavailable")
+        assert _location(res).endswith(
+            "/sign-in?error=google_unavailable&redirect=%2Fjoin%3Fcode%3DABC"
+        )
 
 
 class TestGoogleLinkStart:
@@ -314,7 +316,7 @@ class TestGoogleCallback:
         self, client, db, td_user, google_settings, monkeypatch
     ):
         before = db.query(User).count()
-        _start(client)
+        _start(client, redirect="/join?code=ABC")
         res = _callback(
             client,
             monkeypatch,
@@ -324,7 +326,10 @@ class TestGoogleCallback:
                 "email_verified": True,
             },
         )
-        assert _location(res).endswith("/sign-in?error=google_account_exists")
+        # The sign-in page keeps the redirect, so signing in with the password lands on the invite.
+        assert _location(res).endswith(
+            "/sign-in?error=google_account_exists&redirect=%2Fjoin%3Fcode%3DABC"
+        )
         assert db.query(User).count() == before
         assert db.query(OAuthIdentity).count() == 0
 
@@ -360,13 +365,13 @@ class TestGoogleCallback:
         assert _location(res).endswith("/sign-in?error=google_account_inactive")
 
     def test_provider_cancel(self, client, google_settings):
-        _start(client)
+        _start(client, redirect="/dashboard")
         res = client.get(
             "/auth/oauth/google/callback/",
             params={"error": "access_denied"},
             follow_redirects=False,
         )
-        assert _location(res).endswith("/sign-in?error=google_cancelled")
+        assert _location(res).endswith("/sign-in?error=google_cancelled&redirect=%2Fdashboard")
 
     def test_state_mismatch(self, client, google_settings, monkeypatch):
         _start(client)

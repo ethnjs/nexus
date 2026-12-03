@@ -59,9 +59,10 @@ def _bounce(request: Request, path: str, *, raw_token: str | None = None) -> Red
     return response
 
 
-def _error_path(intent: str | None, code: str) -> str:
-    base = "/settings/security" if intent == "link" else "/sign-in"
-    return f"{base}?error={code}"
+def _error_path(intent: str | None, code: str, redirect: str | None = None) -> str:
+    if intent == "link":
+        return with_query("/settings/security", error=code)
+    return with_redirect(with_query("/sign-in", error=code), redirect)
 
 
 # The Google routes are async, unlike the rest, because authlib's Starlette client is; their
@@ -70,7 +71,10 @@ def _error_path(intent: str | None, code: str) -> str:
 async def google_start(request: Request, redirect: str | None = None):
     if not is_google_configured():
         return RedirectResponse(
-            frontend_redirect(_error_path("login", "google_unavailable")), status_code=302
+            frontend_redirect(
+                _error_path("login", "google_unavailable", safe_redirect_path(redirect))
+            ),
+            status_code=302,
         )
     request.session["oauth_intent"] = "login"
     request.session["oauth_redirect"] = safe_redirect_path(redirect)
@@ -124,13 +128,13 @@ async def google_callback(
     provider_error = request.query_params.get("error")
     if provider_error:
         code = "google_cancelled" if provider_error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code))
+        return _bounce(request, _error_path(intent, code, saved_redirect))
 
     try:
         token = await get_google_oauth().google.authorize_access_token(request)
     except OAuthError as exc:
         code = "google_cancelled" if exc.error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code))
+        return _bounce(request, _error_path(intent, code, saved_redirect))
 
     claims = token.get("userinfo") or {}
     if intent == "link":
@@ -189,13 +193,13 @@ def _sign_in_with_google(
     try:
         user, _created = resolve_google_login(db, claims)
     except AccountExists:
-        return _error_path("login", "google_account_exists"), None, None
+        return _error_path("login", "google_account_exists", saved_redirect), None, None
     except AccountInactive:
-        return _error_path("login", "google_account_inactive"), None, None
+        return _error_path("login", "google_account_inactive", saved_redirect), None, None
     except EmailUnverified:
-        return _error_path("login", "google_email_unverified"), None, None
+        return _error_path("login", "google_email_unverified", saved_redirect), None, None
     except (ValueError, IntegrityError):
-        return _error_path("login", "google_failed"), None, None
+        return _error_path("login", "google_failed", saved_redirect), None, None
 
     if not get_settings().login_codes_required:
         raw_token = create_session(db, user.id, user_agent=user_agent, ip_address=ip_address)
