@@ -17,8 +17,7 @@
   /* Stays in view while a long response scrolls past. */
   position: sticky;
   top: 16px;
-  /* The page pane sits under the 52px Topbar (TOPBAR_HEIGHT). */
-  max-height: calc(100dvh - 52px - 32px);
+  max-height: calc(100dvh - var(--topbar-height) - 32px);
 }
 
 .rows {
