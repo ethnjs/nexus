@@ -47,8 +47,9 @@
   padding: 22px 24px;
 }
 
-/* Standalone pages (settings, profile, account onboarding): a Topbar over the
-   one pane that scrolls, so a trackpad bounce moves only the content. */
+/* Standalone pages (settings, profile, account onboarding, forms): a Topbar
+   over the one pane that scrolls, so a trackpad bounce moves only the content.
+   Code that scrolls the page programmatically scrolls this pane, not window. */
 .standalone {
   display: flex;
   flex-direction: column;

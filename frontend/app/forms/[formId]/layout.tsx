@@ -1,5 +1,6 @@
 "use client";
 
+import shell from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import { useAuth } from "@/lib/useAuth";
 import { UnsavedChangesProvider } from "@/lib/useUnsavedChanges";
@@ -10,12 +11,11 @@ export default function FormLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <UnsavedChangesProvider>
-      {/* dvh so the page ends at the visible viewport, not under a mobile URL bar. */}
-      <div style={{ minHeight: "100dvh", background: "var(--color-bg)" }}>
+      <div className={shell.standalone}>
         {/* Held back until a user is confirmed: signed out only reaches a shared
             /view link, whose sign-in card is a full page. */}
         {user && <Topbar showWordmark showAvatar />}
-        {children}
+        <div className={shell.standaloneScroll}>{children}</div>
       </div>
     </UnsavedChangesProvider>
   );

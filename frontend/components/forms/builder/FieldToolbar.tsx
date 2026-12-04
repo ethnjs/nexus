@@ -1,7 +1,6 @@
 "use client";
 
 import { FieldKeyPopover } from "@/components/forms/builder/FieldKeyPopover";
-import { TOPBAR_HEIGHT } from "@/components/layout/Topbar";
 import { Button } from "@/components/ui/Button";
 import { IconBranch, IconButton, IconDescription, IconPlus, IconSwap } from "@/components/ui/Icons";
 import type { FieldKeyUsage } from "@/lib/api";
@@ -98,7 +97,7 @@ export function FieldToolbar({
       <div
         style={{
           position: "sticky",
-          top: `${TOPBAR_HEIGHT + 12}px`,
+          top: "12px",
           display: "flex",
           flexDirection: "column",
           gap: "6px",

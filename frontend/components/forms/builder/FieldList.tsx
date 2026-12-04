@@ -22,6 +22,7 @@ import {
 } from "@/components/forms/builder/FieldCard";
 import { type ActivePopover, FieldToolbar } from "@/components/forms/builder/FieldToolbar";
 import type { EditableOption } from "@/components/forms/builder/OptionsEditor";
+import shell from "@/components/layout/Shell.module.css";
 import { TOPBAR_HEIGHT } from "@/components/layout/Topbar";
 import { Button } from "@/components/ui/Button";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
@@ -280,7 +281,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
             ? rect.top - safeTop - 8
             : rect.bottom - safeBottom + 8
           : rect.top + rect.height / 2 - (safeTop + band / 2);
-      window.scrollTo({ top: window.scrollY + delta, behavior: "smooth" });
+      card.closest(`.${shell.standaloneScroll}`)?.scrollBy({ top: delta, behavior: "smooth" });
     };
 
     apply();
@@ -593,9 +594,9 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
           gap: "12px",
           // Applied instantly in both directions, deliberately: this padding is
           // the scroll room scrollCardIntoView depends on, and the browser
-          // clamps scrollTo against the document height *at call time*.
+          // clamps scrollBy against the page pane's height *at call time*.
           // Animating the grow would clamp the scroll short (card stays under
-          // the bar); animating the shrink would let the document keep
+          // the bar); animating the shrink would let the pane keep
           // collapsing underneath a scroll already in flight. The cost is that
           // the page's bottom edge snaps rather than glides when the bar
           // appears/leaves, which is only visible if you're scrolled to the end.
