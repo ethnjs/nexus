@@ -164,6 +164,11 @@ class Snapshot:
         return next((k for k, v in self.channel_ids.items() if v == channel_id), None)
 
 
+def _building_place(building: TournamentBuilding) -> Place:
+    """Named as event locations show it: its short name ("RH") when it has one."""
+    return Place(building.id, building.short_name or building.name)
+
+
 def load_snapshot(db: Session, link_id: int) -> Snapshot:
     link = db.get(DiscordGuildLink, link_id)
     assert link is not None
@@ -196,7 +201,7 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
                 division=event.division,
                 catalog_id=event.event_id,
                 catalog_name=event.event.name if event.event else None,
-                building=Place(building.id, building.name) if building else None,
+                building=_building_place(building) if building else None,
                 zone=zones.get(zone_id) if zone_id else None,
                 category=Place(category.id, category.name) if category else None,
                 format=FORMAT_PLACES.get(event.format or ""),
@@ -210,7 +215,7 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
         places = list(FORMAT_PLACES.values())
     else:
         places = [
-            Place(b.id, b.name)
+            _building_place(b)
             for b in db.query(TournamentBuilding)
             .join(
                 TournamentBuildingTrack,

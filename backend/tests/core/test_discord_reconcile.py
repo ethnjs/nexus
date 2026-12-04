@@ -841,6 +841,16 @@ class TestLayout:
         await self._structure(db, built, scope)
         assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["steinhaus"]
 
+    async def test_a_buildings_short_name_names_its_category_and_channel(
+        self, db, built, guild, scope, events
+    ):
+        category = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        channel = guild.channel("rowland-hall")
+        events["Circuit Lab B"].track_details[0].building.short_name = "RH"
+        await self._structure(db, built, scope)
+        assert (category["name"], channel["name"]) == ("RH", "rh")
+        assert guild.children(category) == ["rh", "circuit-lab-b", "circuit-lab-c"]
+
     async def test_grouping_by_format(self, db, built, guild, scope, events):
         events["Anatomy C"].format = "test"
         events["Circuit Lab B"].format = "build"
