@@ -62,7 +62,7 @@ class DiscordGuildLink(Base):
     verify_channel_id: Mapped[int | None] = mapped_column(BigInteger)
     verify_message_id: Mapped[int | None] = mapped_column(BigInteger)
     archived_category_id: Mapped[int | None] = mapped_column(BigInteger)
-    # The pinned post in #help with the Request help button.
+    # The pinned post in #help with the Create Request button.
     help_post_id: Mapped[int | None] = mapped_column(BigInteger)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

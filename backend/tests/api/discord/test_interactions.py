@@ -4,6 +4,7 @@ DISCORD_TEST_KEY, whose public half `discord_on` installs."""
 import asyncio
 import json
 import time
+import weakref
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -384,6 +385,11 @@ def _fresh_process_state(monkeypatch):
     monkeypatch.setattr("app.services.discord.commands._ids", dict(COMMAND_IDS))
     monkeypatch.setattr("app.core.discord.interactions._command_ids_retry_at", 0.0)
     monkeypatch.setattr("app.core.discord.interactions._help_posts", {})
+    monkeypatch.setattr("app.core.discord.interactions._help_moves", {})
+    monkeypatch.setattr("app.core.discord.interactions._renames_pending", set())
+    monkeypatch.setattr(
+        "app.core.discord.interactions._redraw_locks", weakref.WeakValueDictionary()
+    )
 
 
 def _last_reply(mock_discord_rest, token: str) -> dict:
@@ -393,7 +399,19 @@ def _last_reply(mock_discord_rest, token: str) -> dict:
 
 
 def _buttons(payload: dict) -> list[dict]:
-    return [c for row in payload.get("components", []) for c in row["components"]]
+    """Buttons anywhere in a message, including inside a COMPONENTS_V2 layout."""
+    found = []
+    for component in payload.get("components", []):
+        found += [component] if component["type"] == 2 else _buttons(component)
+    return found
+
+
+def _text(message: dict) -> str:
+    """A COMPONENTS_V2 message's text displays, one after another."""
+    parts = []
+    for component in message.get("components", []):
+        parts += [component["content"]] if component["type"] == 10 else [_text(component)]
+    return "\n".join(p for p in parts if p)
 
 
 class TestCommandMentions:
@@ -836,6 +854,16 @@ def help_scene(
     return {"event": circuit, "people": people}
 
 
+def _move(client, thread: int, event: str):
+    values = {
+        "urgency": "urgent",
+        "event": event,
+        "title": "Need batteries",
+        "details": "Two AA, please.",
+    }
+    return _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
+
+
 def _form(custom_id: str, user_id: str, values: dict[str, str], channel_id: int | None = None):
     fields = [
         {"type": 18, "component": {"type": 3, "custom_id": k, "values": [v]}}
@@ -935,10 +963,14 @@ class TestHelpRequests:
         assert post["parent_id"] == guild.channel("help", GUILD_FORUM)["id"]
         assert _tag_names(guild, post) == {"Urgent"}
         starter = _starter(mock_discord_rest, post)
-        assert "**Where:** RH 101, 102" in starter["content"].splitlines()
-        assert f"<@{ZONE_A_RUNNER}>" in starter["content"]
-        assert f"<@{ZONE_B_RUNNER}>" not in starter["content"]
-        assert starter["allowed_mentions"] == {"parse": [], "users": [ZONE_A_RUNNER]}
+        assert _text(starter).splitlines()[:2] == [
+            "### [Urgent] Circuit Lab C",
+            "**Where:** RH 101, 102",
+        ]
+        assert starter["components"][0]["accent_color"] == discord_help.COLORS["urgent"]
+        assert f"<@{ZONE_A_RUNNER}>" in _text(starter)
+        assert f"<@{ZONE_B_RUNNER}>" not in _text(starter)
+        assert starter["allowed_mentions"] == {"parse": [], "users": [REQUESTER, ZONE_A_RUNNER]}
         assert (int(post["id"]), int(post["id"])) in mock_discord_rest.pins
         request = db.query(DiscordHelpRequest).one()
         assert (request.thread_id, request.requester_discord_id) == (int(post["id"]), 6001)
@@ -950,9 +982,9 @@ class TestHelpRequests:
         _request_help(client, "other")
         post = _only_post(guild)
         assert post["name"] == "[Other] Need batteries"
-        assert "**Where:**" not in _starter(mock_discord_rest, post)["content"]
+        assert "**Where:**" not in _text(_starter(mock_discord_rest, post))
         mentions = _starter(mock_discord_rest, post)["allowed_mentions"]["users"]
-        assert sorted(mentions) == [ZONE_A_RUNNER, ZONE_B_RUNNER]
+        assert sorted(mentions) == [REQUESTER, ZONE_A_RUNNER, ZONE_B_RUNNER]
 
     def test_a_zone_with_no_runner_on_discord_falls_back_to_every_runner(
         self, client, db, help_scene, guild, mock_discord_rest
@@ -961,12 +993,21 @@ class TestHelpRequests:
         db.commit()
         _request_help(client, str(help_scene["event"].id))
         starter = _starter(mock_discord_rest, _only_post(guild))
-        assert starter["allowed_mentions"]["users"] == [ZONE_B_RUNNER]
-        assert "Ada E. (not on Discord)" in starter["content"]
+        assert starter["allowed_mentions"]["users"] == [REQUESTER, ZONE_B_RUNNER]
+        assert "Ada E. (not on Discord)" in _text(starter)
+
+    def test_a_requester_who_is_a_runner_is_pinged_once(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        runners = [discord_help.Runner(1, "Val E.", int(REQUESTER))]
+        monkeypatch.setattr("app.core.discord.help.runners_for", lambda *_: runners)
+        _request_help(client, "other")
+        starter = _starter(mock_discord_rest, _only_post(guild))
+        assert starter["allowed_mentions"]["users"] == [REQUESTER]
 
     def test_someone_elses_event_is_refused(self, client, db, help_scene, guild):
         res = _request_help(client, str(help_scene["event"].id), user_id=STRANGER)
-        assert _content(res) == "That event isn't one of yours any more. Open the form again."
+        assert _content(res) == "That event can't be picked any more. Open the form again."
         assert _requests(guild) == []
 
     def test_one_request_at_a_time(self, client, help_scene, guild):
@@ -1015,7 +1056,10 @@ class TestHelpRequests:
     def test_runners_that_dont_fit_are_pinged_in_a_message_of_their_own(
         self, client, help_scene, guild, mock_discord_rest, monkeypatch
     ):
-        runners = [discord_help.Runner(n, None, 10**17 + n) for n in range(100)]
+        # Every other runner hasn't linked Discord, and can't take room from those who have.
+        runners = [
+            discord_help.Runner(n, f"Runner {n}", 10**17 + n if n % 2 else None) for n in range(200)
+        ]
         monkeypatch.setattr("app.core.discord.help.runners_for", lambda *_: runners)
 
         async def unpinnable(channel_id, message_id):
@@ -1027,12 +1071,30 @@ class TestHelpRequests:
         post = _only_post(guild)
         thread = int(post["id"])
         starter = _starter(mock_discord_rest, post)
-        assert "**Zone runners:** 100, too many to list here" in starter["content"]
-        assert starter["content"].endswith("Two AA, please.")
+        assert "**Zone runners:** 200, too many to list here" in _text(starter)
+        assert _text(starter).endswith("Two AA, please.")
+        assert starter["allowed_mentions"]["users"] == [REQUESTER]
         pings = list(mock_discord_rest.posted[thread].values())[-1]
-        assert pings["content"].startswith(f"**Zone runners:** <@{10**17}>")
+        assert pings["content"].startswith(f"**Zone runners:** <@{10**17 + 1}>")
         assert len(pings["content"]) <= 2000
+        assert pings["content"].count("<@") == 90
         assert len(pings["allowed_mentions"]["users"]) == 100
+
+    def test_the_requester_hears_when_the_runners_couldnt_be_pinged(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        runners = [discord_help.Runner(n, None, 10**17 + n) for n in range(200)]
+        monkeypatch.setattr("app.core.discord.help.runners_for", lambda *_: runners)
+
+        async def unsendable(channel_id, payload):
+            raise OSError("Discord is down")
+
+        mock_discord_rest.send_message = unsendable
+        _request_help(client, "other")
+        thread = int(_only_post(guild)["id"])
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == (
+            f"Posted: <#{thread}>. {interactions.UNPINGED}"
+        )
 
     def test_resolve_and_reopen(self, client, db, help_scene, guild, mock_discord_rest):
         _request_help(client, str(help_scene["event"].id))
@@ -1045,8 +1107,12 @@ class TestHelpRequests:
         assert res.json() == {"type": 6}
         assert post["archived"] is False
         assert _tag_names(guild, post) == {"Resolved"}
-        [reopen] = _buttons(_starter(mock_discord_rest, post))
+        starter = _starter(mock_discord_rest, post)
+        [reopen] = _buttons(starter)
         assert reopen["custom_id"] == discord_help.REOPEN_BUTTON
+        assert _text(starter).startswith("### [Resolved] Circuit Lab C")
+        assert starter["components"][0]["accent_color"] == discord_help.RESOLVED_COLOR
+        assert starter["allowed_mentions"] == {"parse": []}
         assert db.query(DiscordHelpRequest).one().resolved_at is not None
         assert _last_message(mock_discord_rest, thread) == (
             f"<@{REQUESTER}> marked this request resolved. The original poster, the zone "
@@ -1061,6 +1127,39 @@ class TestHelpRequests:
         assert _last_message(mock_discord_rest, thread) == (
             f"<@{ZONE_A_RUNNER}> reopened this request."
         )
+
+    def test_the_status_line_goes_out_when_the_post_cant_be_redrawn(
+        self, client, help_scene, guild, mock_discord_rest
+    ):
+        _request_help(client, str(help_scene["event"].id))
+        thread = int(_only_post(guild)["id"])
+
+        async def uneditable(channel_id, message_id, payload):
+            raise OSError("Discord is down")
+
+        mock_discord_rest.edit_message = uneditable
+        _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, thread))
+        assert _last_message(mock_discord_rest, thread).startswith(
+            f"<@{REQUESTER}> marked this request resolved."
+        )
+
+    def test_a_redraw_keeps_staffs_own_tags(self, client, help_scene, guild):
+        _request_help(client, str(help_scene["event"].id))
+        post = _only_post(guild)
+        forum = guild.channel("help", GUILD_FORUM)
+        forum["available_tags"].append({"id": "999", "name": "Needs supplies"})
+        post["applied_tags"].append("999")
+        _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, int(post["id"])))
+        assert _tag_names(guild, post) == {"Needs supplies", "Resolved"}
+
+    def test_a_redraw_keeps_five_staff_tags_when_lobots_dont_fit(self, client, help_scene, guild):
+        _request_help(client, str(help_scene["event"].id))
+        post = _only_post(guild)
+        forum = guild.channel("help", GUILD_FORUM)
+        forum["available_tags"] = [{"id": str(900 + n), "name": f"Staff {n}"} for n in range(5)]
+        post["applied_tags"] = [t["id"] for t in forum["available_tags"]]
+        _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, int(post["id"])))
+        assert _tag_names(guild, post) == {f"Staff {n}" for n in range(5)}
 
     def test_reopen_command(self, client, db, help_scene, guild, mock_discord_rest):
         _request_help(client, str(help_scene["event"].id))
@@ -1108,11 +1207,44 @@ class TestHelpRequests:
         request = db.query(DiscordHelpRequest).one()
         request.resolved_at = utcnow()
         db.commit()
-        update = interactions._update_help_post(
-            request.id, int(post["id"]), "Edited.", None, post["name"], "form-token"
-        )
+        update = interactions._update_help_post(request.id, int(post["id"]), None, "form-token")
         asyncio.run(update)
         assert _tag_names(guild, post) == {"Resolved"}
+
+    def test_a_redraw_that_read_the_row_first_cant_draw_over_a_later_one(
+        self, client, db, help_scene, guild, mock_discord_rest
+    ):
+        _request_help(client, "other")
+        post = _only_post(guild)
+        thread = int(post["id"])
+        request_id = db.query(DiscordHelpRequest).one().id
+        channel = mock_discord_rest.channel
+
+        async def race():
+            entered, gate = asyncio.Event(), asyncio.Event()
+
+            async def held(channel_id):
+                # Only the first redraw waits, after it has read the row as open.
+                if not entered.is_set():
+                    entered.set()
+                    await gate.wait()
+                return await channel(channel_id)
+
+            mock_discord_rest.channel = held
+            first = asyncio.create_task(interactions._show_post(request_id, thread))
+            await entered.wait()
+            db.query(DiscordHelpRequest).one().resolved_at = utcnow()
+            db.commit()
+            second = asyncio.create_task(interactions._show_post(request_id, thread))
+            # Without the lock this task finishes first; with it, it waits on the lock.
+            await asyncio.wait({second}, timeout=1)
+            gate.set()
+            await asyncio.gather(first, second)
+
+        asyncio.run(race())
+        assert _tag_names(guild, post) == {"Resolved"}
+        [reopen] = _buttons(_starter(mock_discord_rest, post))
+        assert reopen["custom_id"] == discord_help.REOPEN_BUTTON
 
     def test_staff_can_resolve(self, client, db, help_scene, guild):
         _request_help(client, "other")
@@ -1149,7 +1281,8 @@ class TestHelpRequests:
         assert post["name"] == "[Circuit Lab C] Need AA batteries"
         assert _tag_names(guild, post) == {"Semi-urgent"}
         starter = _starter(mock_discord_rest, post)
-        assert starter["content"].endswith("Four, actually.")
+        assert _text(starter).startswith("### [Semi-urgent] Circuit Lab C")
+        assert _text(starter).endswith("Four, actually.")
         assert starter["allowed_mentions"] == {"parse": []}
         request = db.query(DiscordHelpRequest).one()
         assert (request.urgency, request.title) == ("semi-urgent", "Need AA batteries")
@@ -1168,23 +1301,63 @@ class TestHelpRequests:
         )
         assert db.query(DiscordHelpRequest).one().urgency == "semi-urgent"
 
-    def test_an_edit_to_another_event_pings_its_runners(
+    def test_a_move_to_another_zone_pings_its_runners(
         self, client, help_scene, guild, mock_discord_rest
     ):
-        _request_help(client, "other")
+        _request_help(client, str(help_scene["event"].id))
         thread = int(_only_post(guild)["id"])
-        values = {
-            "urgency": "urgent",
-            "event": str(help_scene["event"].id),
-            "title": "Need batteries",
-            "details": "Two AA, please.",
-        }
-        _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
+        _move(client, thread, "other")
         pings = list(mock_discord_rest.posted[thread].values())[-1]
         assert pings["content"] == (
-            f"This request is now about **Circuit Lab C**. Zone runners: <@{ZONE_A_RUNNER}>"
+            f"This request is now about **Other**. Zone runners: <@{ZONE_A_RUNNER}> "
+            f"<@{ZONE_B_RUNNER}>"
         )
-        assert pings["allowed_mentions"] == {"parse": [], "users": [ZONE_A_RUNNER]}
+        assert pings["allowed_mentions"] == {"parse": [], "users": [ZONE_A_RUNNER, ZONE_B_RUNNER]}
+
+        # Other pinged every runner, so moving back only says so.
+        _move(client, thread, str(help_scene["event"].id))
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == "Saved."
+        moved = list(mock_discord_rest.posted[thread].values())[-1]
+        assert moved["content"] == "This request is now about **Circuit Lab C**."
+        assert moved["allowed_mentions"] == {"parse": []}
+
+    def test_a_move_within_a_zone_pings_no_one(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        _request_help(client, str(help_scene["event"].id))
+        thread = int(_only_post(guild)["id"])
+        monkeypatch.setattr("app.core.discord.help.pinged_zone", lambda *_: 1)
+        _move(client, thread, "other")
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == "Saved."
+        moved = list(mock_discord_rest.posted[thread].values())[-1]
+        assert moved["content"] == "This request is now about **Other**."
+        assert moved["allowed_mentions"] == {"parse": []}
+
+    def test_moves_that_ping_have_a_cooldown(self, client, help_scene, guild, mock_discord_rest):
+        _request_help(client, str(help_scene["event"].id))
+        thread = int(_only_post(guild)["id"])
+        _move(client, thread, "other")
+        _move(client, thread, str(help_scene["event"].id))
+        res = _move(client, thread, "other")
+        assert _content(res).startswith("You just moved a request.")
+        assert _only_post(guild)["name"].startswith("[Circuit Lab C]")
+
+    def test_a_move_pings_its_runners_even_when_the_post_cant_be_redrawn(
+        self, client, help_scene, guild, mock_discord_rest
+    ):
+        _request_help(client, str(help_scene["event"].id))
+        thread = int(_only_post(guild)["id"])
+
+        async def uneditable(channel_id, message_id, payload):
+            raise OSError("Discord is down")
+
+        mock_discord_rest.edit_message = uneditable
+        _move(client, thread, "other")
+        pings = list(mock_discord_rest.posted[thread].values())[-1]
+        assert pings["allowed_mentions"] == {"parse": [], "users": [ZONE_A_RUNNER, ZONE_B_RUNNER]}
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == (
+            "lobot couldn't update your post. Try again."
+        )
 
     def test_the_edit_form_keeps_to_25_events(
         self, client, db, help_scene, guild, td_tournament, track_id, monkeypatch
@@ -1206,18 +1379,113 @@ class TestHelpRequests:
         event = res.json()["data"]["components"][1]["component"]
         assert [o["label"] for o in event["options"]] == ["Circuit Lab C", "Other"]
 
-    def test_a_held_rename_says_when_to_try_again(
-        self, client, help_scene, guild, mock_discord_rest
+    def test_a_held_rename_happens_later_with_the_latest_title(
+        self, client, db, help_scene, guild, mock_discord_rest, monkeypatch
     ):
         _request_help(client, "other")
-        thread = int(_only_post(guild)["id"])
+        post = _only_post(guild)
+        thread = int(post["id"])
         mock_discord_rest.rename_waits[thread] = 290
+        waits = []
+
+        async def wait_out(seconds):
+            waits.append(seconds)
+            # Another edit lands during the wait, and then Discord allows renames again.
+            db.query(DiscordHelpRequest).update({"title": "Newest"})
+            db.commit()
+            del mock_discord_rest.rename_waits[thread]
+
+        monkeypatch.setattr("app.core.discord.interactions.sleep", wait_out)
         values = {"urgency": "urgent", "event": "other", "title": "New", "details": "Same."}
         _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
-        assert (
-            "edit it again in about 5 minutes"
-            in _last_reply(mock_discord_rest, "form-token")["content"]
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == (
+            "Saved. Discord limits how often a post can be renamed, so the new title shows in "
+            "about 5 minutes."
         )
+        assert waits == [290]
+        assert post["name"] == "[Other] Newest"
+
+    def test_a_resolve_waits_out_a_held_rename(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        _request_help(client, "other")
+        post = _only_post(guild)
+        thread = int(post["id"])
+        # As after a restart dropped an edit's held rename.
+        post["name"] = "[Other] Older"
+        mock_discord_rest.rename_waits[thread] = 290
+        waits = []
+
+        async def wait_out(seconds):
+            waits.append(seconds)
+            del mock_discord_rest.rename_waits[thread]
+
+        monkeypatch.setattr("app.core.discord.interactions.sleep", wait_out)
+        _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, thread))
+        assert waits == [290]
+        assert post["name"] == "[Other] Need batteries"
+
+    def test_a_late_rename_cant_undo_a_newer_title(
+        self, client, db, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        _request_help(client, "other")
+        post = _only_post(guild)
+        thread = int(post["id"])
+        request_id = db.query(DiscordHelpRequest).one().id
+        db.query(DiscordHelpRequest).update({"title": "Older"})
+        db.commit()
+        channel = mock_discord_rest.channel
+
+        async def no_wait(seconds):
+            pass
+
+        monkeypatch.setattr("app.core.discord.interactions.sleep", no_wait)
+
+        async def race():
+            entered, gate = asyncio.Event(), asyncio.Event()
+
+            async def held(channel_id):
+                # Only the held rename waits, after it has read "Older".
+                if not entered.is_set():
+                    entered.set()
+                    await gate.wait()
+                return await channel(channel_id)
+
+            mock_discord_rest.channel = held
+            rename = asyncio.create_task(interactions._rename_later(request_id, thread, 1))
+            await entered.wait()
+            db.query(DiscordHelpRequest).update({"title": "Newer"})
+            db.commit()
+            redraw = asyncio.create_task(interactions._show_post(request_id, thread))
+            # Without the lock this task finishes first; with it, it waits on the lock.
+            await asyncio.wait({redraw}, timeout=1)
+            gate.set()
+            await asyncio.gather(rename, redraw)
+
+        asyncio.run(race())
+        assert post["name"] == "[Other] Newer"
+
+    def test_one_held_rename_waits_per_post(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        _request_help(client, "other")
+        post = _only_post(guild)
+        thread = int(post["id"])
+        mock_discord_rest.rename_waits[thread] = 290
+        monkeypatch.setattr("app.core.discord.interactions._renames_pending", {thread})
+
+        waits = []
+
+        async def wait_out(seconds):
+            waits.append(seconds)
+            del mock_discord_rest.rename_waits[thread]
+
+        monkeypatch.setattr("app.core.discord.interactions.sleep", wait_out)
+        values = {"urgency": "urgent", "event": "other", "title": "New", "details": "Same."}
+        _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
+        # The rename already waiting renames the post when it wakes; this edit adds no other.
+        assert waits == []
+        assert post["name"] == "[Other] Need batteries"
 
     def test_a_resolved_request_must_be_reopened_to_edit(self, client, help_scene, guild):
         _request_help(client, "other")

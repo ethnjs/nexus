@@ -6,6 +6,8 @@ import logging
 import math
 import threading
 import time
+import weakref
+from asyncio import sleep
 from collections.abc import Callable
 from typing import Any
 
@@ -82,8 +84,14 @@ PROGRESS_INTERVAL_SECONDS = 3
 _verify_clicks: dict[tuple[int, int], float] = {}
 # (guild id, Discord user id) -> when they last submitted a help request, likewise.
 _help_posts: dict[tuple[int, int], float] = {}
+# (guild id, Discord user id) -> when an edit of theirs last pinged runners, likewise.
+_help_moves: dict[tuple[int, int], float] = {}
 # The interactions route is sync, so requests reach the cooldowns from FastAPI's thread pool.
 _cooldowns_lock = threading.Lock()
+# Posts with a rename waiting out Discord's limit, so later edits don't queue more.
+_renames_pending: set[int] = set()
+# Post -> the lock its redraws and renames take turns on. Weak, so a lock goes once nothing holds it.
+_redraw_locks: weakref.WeakValueDictionary[int, asyncio.Lock] = weakref.WeakValueDictionary()
 
 # When this process may next try to look up the command ids, after a failed lookup.
 _command_ids_retry_at = 0.0
@@ -533,7 +541,7 @@ def _open_help_form(db: Session, link: DiscordGuildLink, discord_user_id: str) -
     if not isinstance(user, User):
         return user
     events = discord_help.requester_events(db, link, user.id)
-    return modal(discord_help.NEW_FORM, "Request help", discord_help.form(events))
+    return modal(discord_help.NEW_FORM, "Create Request", discord_help.form(events))
 
 
 def _post_help_request(
@@ -568,14 +576,13 @@ def _post_help_request(
     )
     event = next((e for e in events if e.id == answers.event_id), None)
     runners = discord_help.runners_for(db, link, answers.event_id)
-    content, listed = discord_help.post_content(
+    message, listed = discord_help.post_message(
         request, event, discord_help.location(db, link, event), runners
     )
-    message = {
-        "content": content,
-        "components": discord_help.post_buttons(resolved=False),
-        "allowed_mentions": {"parse": [], "users": discord_help.pings(runners)},
-    }
+    # The requester is pinged too, and the runners here only when the post lists them. Discord
+    # refuses a repeated id, as when the requester is a runner.
+    pinged = dict.fromkeys([discord_user_id, *(discord_help.pings(runners) if listed else [])])
+    message["allowed_mentions"] = {"parse": [], "users": list(pinged)[: discord_help.MAX_PINGS]}
     overflow = None if listed else discord_help.runner_pings("**Zone runners:**", runners)
     schedule(
         _create_help_post,
@@ -601,6 +608,9 @@ def _applied(tags: dict[str, str], urgency: str, resolved: bool) -> list[str]:
     return [tags[name]] if name in tags else []
 
 
+UNPINGED = "lobot couldn't ping the zone runners, so let them know."
+
+
 async def _create_help_post(
     request: DiscordHelpRequest,
     forum_id: int,
@@ -619,6 +629,8 @@ async def _create_help_post(
             name=name,
             message=message,
             applied_tags=_applied(tags, request.urgency, resolved=False),
+            # The longest Discord allows: an archived post's buttons don't work for most members.
+            auto_archive_duration=10080,
         )
     except Exception:
         discord_rest.log_failure(log, "Couldn't post a help request for link %s", request.link_id)
@@ -643,6 +655,7 @@ async def _create_help_post(
             discord_rest.log_failure(log, "Couldn't delete unsaved help request %s", thread_id)
         await _help_post_failed(token, cooldown_key)
         return
+    content = f"Posted: <#{thread_id}>"
     if overflow is not None:
         try:
             await rest.send_message(thread_id, overflow)
@@ -650,11 +663,12 @@ async def _create_help_post(
             discord_rest.log_failure(
                 log, "Couldn't ping the runners for help request %s", thread_id
             )
+            content += f". {UNPINGED}"
     try:
         await rest.pin_message(thread_id, thread_id)
     except Exception:
         discord_rest.log_failure(log, "Couldn't pin help request %s", thread_id)
-    await _edit(token, {"content": f"Posted: <#{thread_id}>"})
+    await _edit(token, {"content": content})
 
 
 async def _help_post_failed(token: str, cooldown_key: tuple[int, int]) -> None:
@@ -720,7 +734,7 @@ def _help_post_button(
         if request.resolved_at is not None:
             return reply("Reopen this request before editing it.")
         fields = discord_help.form(_form_events(db, link, request), request)
-        return modal(discord_help.edit_form_id(request), "Edit request", fields)
+        return modal(discord_help.edit_form_id(request), "Edit Request", fields)
 
     resolved = custom_id == discord_help.RESOLVE_BUTTON
     return _set_request_resolved(db, link, payload, request, resolved, schedule) or (
@@ -754,37 +768,78 @@ def _set_request_resolved(
     return None
 
 
-def _request_state(request_id: int) -> tuple[str, bool] | None:
-    """The request's urgency and whether it's resolved, read when a background task runs, so
-    tasks that finish out of order still show the latest state."""
+class _PostGone(Exception):
+    pass
+
+
+def _post_view(request_id: int) -> tuple[dict[str, Any], str, str, bool] | None:
+    """The request's post as its row stands: first message, title, urgency, and whether it's
+    resolved."""
     with discord_build.default_session_scope() as db:
         request = db.get(DiscordHelpRequest, request_id)
-        return None if request is None else (request.urgency, request.resolved_at is not None)
+        if request is None:
+            return None
+        link, event = request.link, request.event
+        resolved = request.resolved_at is not None
+        message, _ = discord_help.post_message(
+            request,
+            event,
+            discord_help.location(db, link, event),
+            discord_help.runners_for(db, link, request.tournament_event_id),
+            resolved,
+        )
+        return message, discord_help.thread_name(event, request.title), request.urgency, resolved
+
+
+async def _show_post(request_id: int, thread_id: int) -> float | None:
+    """Redraws the post from its row, one redraw per post at a time. Returns how long Discord
+    holds the rename, if it does."""
+    async with _post_lock(thread_id):
+        return await _redraw(request_id, thread_id)
+
+
+def _post_lock(thread_id: int) -> asyncio.Lock:
+    return _redraw_locks.setdefault(thread_id, asyncio.Lock())
+
+
+async def _redraw(request_id: int, thread_id: int) -> float | None:
+    rest = discord_rest.get_rest()
+    view = await asyncio.to_thread(_post_view, request_id)
+    thread = await rest.channel(thread_id)
+    if view is None or thread is None:
+        raise _PostGone
+    message, name, urgency, resolved = view
+    tags = await _help_tags(int(thread["parent_id"]))
+    ours = {tags[tag] for tag in discord_help.TAGS if tag in tags}
+    # applied_tags replaces them all, so staff's own tags stay, within Discord's 5 a post.
+    applied = _applied(tags, urgency, resolved)
+    kept = [t for t in thread.get("applied_tags", []) if t not in ours][: 5 - len(applied)]
+    await rest.edit_channel(thread_id, applied_tags=[*kept, *applied], archived=False)
+    await rest.edit_message(thread_id, thread_id, {**message, "allowed_mentions": {"parse": []}})
+    if thread.get("name") != name:
+        return await rest.rename_channel(thread_id, name)
+    return None
 
 
 async def _show_resolved(request_id: int, thread_id: int, status: str | None) -> None:
-    """Shows the request's current state in its post, then posts `status`. Posts stay open:
-    the client disables buttons in archived posts for anyone without Manage Threads."""
-    rest = discord_rest.get_rest()
+    """Redraws the post, then posts `status` even if the redraw failed, since a later repair has
+    no status to post; then waits out a rename Discord holds."""
+    wait = None
     try:
-        current = await asyncio.to_thread(_request_state, request_id)
-        thread = await rest.channel(thread_id)
-        if current is None or thread is None:
-            return
-        urgency, resolved = current
-        tags = await _help_tags(int(thread["parent_id"]))
-        await rest.edit_channel(
-            thread_id, applied_tags=_applied(tags, urgency, resolved), archived=False
-        )
-        await rest.edit_message(
-            thread_id, thread_id, {"components": discord_help.post_buttons(resolved)}
-        )
-        if status is not None:
-            await rest.send_message(
-                thread_id, {"content": status, "allowed_mentions": {"parse": []}}
-            )
+        wait = await _show_post(request_id, thread_id)
+    except _PostGone:
+        return
     except Exception:
         discord_rest.log_failure(log, "Couldn't update help request %s", thread_id)
+    if status is not None:
+        try:
+            await discord_rest.get_rest().send_message(
+                thread_id, {"content": status, "allowed_mentions": {"parse": []}}
+            )
+        except Exception:
+            discord_rest.log_failure(log, "Couldn't post the status of help request %s", thread_id)
+    if wait is not None:
+        await _rename_later(request_id, thread_id, wait)
 
 
 def _save_help_request(
@@ -807,70 +862,88 @@ def _save_help_request(
     answers = discord_help.read_form(form_values(payload["data"]), events)
     if isinstance(answers, str):
         return reply(answers)
-    moved = answers.event_id != request.tournament_event_id
+    event = next((e for e in events if e.id == answers.event_id), None)
+    # Edits don't ping, so a request moved to another zone pings that zone's runners. A request
+    # that pinged every runner on the track, as Other does, already reached them.
+    notice = None
+    if answers.event_id != request.tournament_event_id:
+        moved = f"This request is now about **{discord_help.event_label(event)}**."
+        notice = {"content": moved, "allowed_mentions": {"parse": []}}
+        old_zone = discord_help.pinged_zone(db, link, request.tournament_event_id)
+        new_zone = discord_help.pinged_zone(db, link, answers.event_id)
+        if old_zone is not None and new_zone != old_zone:
+            runners = discord_help.runners_for(db, link, answers.event_id)
+            notice = discord_help.runner_pings(f"{moved} Zone runners:", runners)
+            editor = (link.guild_id, int(payload["member"]["user"]["id"]))
+            wait = _cooldown(_help_moves, editor, HELP_COOLDOWN_SECONDS)
+            if wait:
+                return reply(f"You just moved a request. Try again in {wait} s.")
     request.urgency = answers.urgency
     request.tournament_event_id = answers.event_id
     request.title = answers.title
     request.details = answers.details
-    event = next((e for e in events if e.id == answers.event_id), None)
-    runners = discord_help.runners_for(db, link, answers.event_id)
-    content, _ = discord_help.post_content(
-        request, event, discord_help.location(db, link, event), runners
-    )
-    # Edits don't ping, so a request moved to another event pings that event's runners anew.
-    lead = f"This request is now about **{discord_help.event_label(event)}**. Zone runners:"
-    pings = discord_help.runner_pings(lead, runners) if moved and runners else None
     db.commit()
-    schedule(
-        _update_help_post,
-        request.id,
-        request.thread_id,
-        content,
-        pings,
-        discord_help.thread_name(event, answers.title),
-        payload["token"],
-    )
+    schedule(_update_help_post, request.id, request.thread_id, notice, payload["token"])
     return deferred_reply()
 
 
 async def _update_help_post(
-    request_id: int,
-    thread_id: int,
-    content: str,
-    pings: dict[str, Any] | None,
-    name: str,
-    token: str,
+    request_id: int, thread_id: int, notice: dict[str, Any] | None, token: str
 ) -> None:
-    """Edits the post, then sends `pings`, since an edit's new mentions don't notify anyone."""
-    rest = discord_rest.get_rest()
+    """Redraws the post, then sends `notice`, the event change and any pings, since an edit's new
+    mentions don't notify anyone."""
     wait = None
     try:
-        current = await asyncio.to_thread(_request_state, request_id)
-        thread = await rest.channel(thread_id)
-        if current is None or thread is None:
-            await _edit(token, {"content": "This post was deleted."})
-            return
-        urgency, resolved = current
-        tags = await _help_tags(int(thread["parent_id"]))
-        await rest.edit_channel(
-            thread_id, applied_tags=_applied(tags, urgency, resolved), archived=False
-        )
-        await rest.edit_message(
-            thread_id, thread_id, {"content": content, "allowed_mentions": {"parse": []}}
-        )
-        if pings is not None:
-            await rest.send_message(thread_id, pings)
-        if thread.get("name") != name:
-            wait = await rest.rename_channel(thread_id, name)
+        wait = await _show_post(request_id, thread_id)
+    except _PostGone:
+        await _edit(token, {"content": "This post was deleted."})
+        return
     except Exception:
         discord_rest.log_failure(log, "Couldn't edit help request %s", thread_id)
-        await _edit(token, {"content": "lobot couldn't update your post. Try again."})
-        return
-    message = "Saved."
-    if wait is not None:
-        minutes = max(1, math.ceil(wait / 60))
-        message += (
-            " Discord limits how often a post can be renamed, so edit it again in about "
-            f"{minutes} minute{'' if minutes == 1 else 's'} to change the title."
-        )
+        message = "lobot couldn't update your post. Try again."
+    else:
+        message = "Saved."
+        if wait is not None:
+            minutes = max(1, math.ceil(wait / 60))
+            message += (
+                " Discord limits how often a post can be renamed, so the new title shows in "
+                f"about {minutes} minute{'' if minutes == 1 else 's'}."
+            )
+    # A retry finds the event already saved and pings no one, so a failed redraw can't skip these.
+    if notice is not None:
+        try:
+            await discord_rest.get_rest().send_message(thread_id, notice)
+        except Exception:
+            discord_rest.log_failure(log, "Couldn't post the move of help request %s", thread_id)
+            if notice["allowed_mentions"].get("users"):
+                message += f" {UNPINGED}"
     await _edit(token, {"content": message})
+    if wait is not None:
+        await _rename_later(request_id, thread_id, wait)
+
+
+async def _rename_later(request_id: int, thread_id: int, wait: float) -> None:
+    """Renames the post once Discord allows, to the title saved by then, so the last edit's
+    title wins. In process only: a restart drops it, and the next edit, resolve, or reopen
+    renames the post."""
+    with _cooldowns_lock:
+        if thread_id in _renames_pending:
+            return
+        _renames_pending.add(thread_id)
+    rest = discord_rest.get_rest()
+    try:
+        held: float | None = wait
+        while held is not None:
+            await sleep(held)
+            # Takes turns with redraws, so a newer edit's rename can't land before this one.
+            async with _post_lock(thread_id):
+                view = await asyncio.to_thread(_post_view, request_id)
+                thread = await rest.channel(thread_id)
+                if view is None or thread is None or thread.get("name") == view[1]:
+                    return
+                held = await rest.rename_channel(thread_id, view[1])
+    except Exception:
+        discord_rest.log_failure(log, "Couldn't rename help request %s", thread_id)
+    finally:
+        with _cooldowns_lock:
+            _renames_pending.discard(thread_id)

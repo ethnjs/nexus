@@ -72,7 +72,6 @@ from app.models.models import (
     utcnow,
 )
 from app.services.discord import rest as discord_rest
-from app.services.discord.commands import mention
 from app.services.discord.permissions import (
     ADMINISTRATOR,
     EVERYONE_REVOKED,
@@ -88,6 +87,7 @@ from app.services.discord.rest import (
     GUILD_CATEGORY,
     GUILD_FORUM,
     GUILD_TEXT,
+    MAX_PINNED_THREADS,
     MEMBER_OVERWRITE,
     PINNED_THREAD,
     ROLE_OVERWRITE,
@@ -705,6 +705,9 @@ class CreateChannel(Action):
             if self.type != GUILD_FORUM or not discord_rest.refused(exc):
                 raise
             ctx.help_refused = str(exc)
+            # A forum deleted by hand leaves its old id, which SetUpHelp and Create Request would use.
+            ctx.channel_ids.pop(self.key, None)
+            await ctx.save(ctx.store.forget_channel, self.key)
             return
         ctx.channel_ids[self.key] = int(channel["id"])
         await ctx.save(ctx.store.save_channel, self.key, int(channel["id"]))
@@ -936,7 +939,8 @@ class SetUpHelp(Action):
                     for t in await ctx.rest.active_threads(ctx.guild_id)
                     if int(t.get("parent_id") or 0) == forum_id
                     and int(t.get("owner_id") or 0) == bot_id
-                    and _pinned(t)
+                    # The name tells it from request posts, which lobot also owns.
+                    and t.get("name") == guide_post()["name"]
                 ),
                 None,
             )
@@ -960,8 +964,10 @@ class SetUpHelp(Action):
             if not discord_rest.refused(exc):
                 raise
             ctx.help_problems.append(
-                f"Discord wouldn't pin lobot's Request help post in #help ({exc}). "
-                "Unpin the other pinned post there."
+                "#help already has a pinned post, and Discord allows only one. Unpin it so lobot "
+                "can pin its Create Request post."
+                if getattr(exc, "code", None) == MAX_PINNED_THREADS
+                else f"Discord wouldn't pin lobot's Create Request post in #help ({exc})."
             )
 
 
@@ -1939,12 +1945,11 @@ ALREADY_BUILT = (
 )
 
 
-def _not_in_layout() -> str:
-    # Shown only in Discord: a scoped reset is a /reset option.
-    return (
-        "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or "
-        f"archives it; run {mention('sync')} to do that now."
-    )
+# Plain /sync, not a mention: a blocker can end up in last_build_error, which NEXUS shows.
+NOT_IN_LAYOUT = (
+    "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or archives "
+    "it; run /sync to do that now."
+)
 
 
 def plan_scoped_reset(snapshot: Snapshot, live: Live, target: Target) -> Plan:
@@ -2051,7 +2056,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
         _reset_fixed_channel(planner, fixed[key], channel)
         return
     if key not in categories:
-        plan.blockers.append(_not_in_layout())
+        plan.blockers.append(NOT_IN_LAYOUT)
         return
     category = categories[key]
     planner.align_object(
@@ -2075,7 +2080,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
 
 def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(_not_in_layout())
+        planner.plan.blockers.append(NOT_IN_LAYOUT)
         return
     planner.align_object(
         spec.key,
@@ -2089,7 +2094,7 @@ def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChan
 
 def _reset_fixed_channel(planner: _Planner, spec: FixedChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(_not_in_layout())
+        planner.plan.blockers.append(NOT_IN_LAYOUT)
         return
     planner.align_object(
         spec.key,

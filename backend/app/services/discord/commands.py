@@ -6,6 +6,7 @@ from typing import Any, Protocol
 MANAGE_CHANNELS = 1 << 4
 GUILD_TEXT = 0
 GUILD_CATEGORY = 4
+GUILD_FORUM = 15
 OPTION_CHANNEL = 7
 OPTION_ROLE = 8
 
@@ -61,7 +62,7 @@ COMMANDS: list[dict[str, Any]] = [
                 "name": "channel",
                 "description": "Reset only this NEXUS channel or category",
                 "required": False,
-                "channel_types": [GUILD_TEXT, GUILD_CATEGORY],
+                "channel_types": [GUILD_TEXT, GUILD_CATEGORY, GUILD_FORUM],
             },
         ],
     },

@@ -333,11 +333,18 @@ class TestKeysAcrossSettings:
 class TestPlaceGenerals:
     def test_every_place_gets_a_category_and_general_even_when_empty(self):
         events = [_event(1, "Anatomy", building=ROWLAND)]
-        layout = compute_layout([], events, BY_BUILDING, places=[ROWLAND, STEINHAUS])
-        assert [c.key for c in _event_categories(layout)] == ["building:1", "building:2"]
+        unspellable = Place(3, "大楼")
+        places = [ROWLAND, STEINHAUS, unspellable]
+        layout = compute_layout([], events, BY_BUILDING, places=places)
+        assert [c.key for c in _event_categories(layout)] == [
+            "building:1",
+            "building:2",
+            "building:3",
+        ]
         assert [(g.key, g.name, g.category_key, g.event_ids) for g in layout.general_channels] == [
             ("general:building:1", "rowland-hall", "building:1", (1,)),
             ("general:building:2", "steinhaus", "building:2", ()),
+            ("general:building:3", "general", "building:3", ()),
         ]
 
     def test_unplaced_events_get_no_general(self):

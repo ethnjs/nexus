@@ -21,6 +21,7 @@ PINNED_THREAD = 1 << 1
 ROLE_OVERWRITE = 0
 MEMBER_OVERWRITE = 1
 UNKNOWN_GUILD = 10004
+MAX_PINNED_THREADS = 30047
 # Covers waiting out one full role-create window (Discord reports 691 seconds) with room to spare.
 REQUEST_DEADLINE = 15 * 60.0
 # Discord allows two renames of a channel per 10 minutes. A rename it would hold longer than this
@@ -285,8 +286,8 @@ class DiscordRest:
         return (await self._request(route))["threads"]
 
     async def create_forum_post(self, forum_id: int, **fields: Any) -> dict[str, Any]:
-        """`fields`: name, message, and optionally applied_tags. The post's first message has the
-        thread's id."""
+        """`fields`: name, message, and optionally applied_tags and auto_archive_duration. The
+        post's first message has the thread's id."""
         route = Route("POST", "/channels/{channel_id}/threads", channel_id=forum_id)
         return await self._request(route, json=fields)
 
@@ -307,8 +308,8 @@ class DiscordRest:
             return
 
     async def edit_channel(self, channel_id: int, **fields: Any) -> dict[str, Any]:
-        """`fields`: any of name, parent_id and permission_overwrites, which replaces them all; on
-        a forum, available_tags and topic (its guidelines); on a thread, applied_tags, archived
+        """`fields`: any of name, parent_id, and permission_overwrites, which replaces them all; on
+        a forum, available_tags and topic (its guidelines); on a thread, applied_tags, archived,
         and flags."""
         route = Route("PATCH", "/channels/{channel_id}", channel_id=channel_id)
         return await self._request(route, json=fields)

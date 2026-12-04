@@ -194,10 +194,11 @@ def tier_permissions(tier: Tier | None) -> int:
     return 0
 
 
-def slug(name: str) -> str:
-    """A channel name: lowercase, each run of other characters a single "-", 1-100 characters."""
+def slug(name: str, fallback: str = "event") -> str:
+    """A channel name: lowercase, each run of other characters a single "-", 1-100 characters,
+    or `fallback` when nothing is left."""
     value = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:MAX_CHANNEL_NAME].strip("-")
-    return value or "event"
+    return value or fallback
 
 
 def nickname(first_name: str | None, last_name: str | None) -> str | None:
@@ -222,7 +223,8 @@ def compute_layout(
     places: Iterable[Place] = (),
 ) -> Layout:
     """`places` are every place of the grouping (the track's buildings or zones, the event
-    categories, or the formats); each gets a category and its own channel even with no events in it."""
+    categories, or the formats); each gets a category and its own channel even with no events
+    in it."""
     events = list(events)
     bases = _base_categories(events, settings, places)
     categories, channels = _event_specs(events, settings, occupancy or Occupancy(), bases)
@@ -340,7 +342,7 @@ def _general_specs(
     return tuple(
         ChannelSpec(
             general_key(base.key),
-            slug(base.name),
+            slug(base.name, "general"),
             base.key,
             tuple(sorted(covered.get(base.key, []))),
         )
@@ -356,8 +358,8 @@ def _event_specs(
     bases: list[CategorySpec],
 ) -> tuple[list[CategorySpec], tuple[ChannelSpec, ...]]:
     """A place's channels fill its category, then "Name (2)" and on, at most 50 to a category
-    counting what's already there and the place's own channel. A channel already in one of its place's
-    categories stays."""
+    counting what's already there and the place's own channel. A channel already in one of its
+    place's categories stays."""
     by_base: dict[str, list[tuple[str, tuple[int, ...]]]] = {}
     for group in _groups(events, settings):
         base = _base_category_key(_place(group[0], settings), settings)

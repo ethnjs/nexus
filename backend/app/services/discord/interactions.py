@@ -19,10 +19,15 @@ UPDATE_MESSAGE = 7
 MODAL = 9
 
 EPHEMERAL = 1 << 6
+# A message laid out in components (containers, text displays) instead of content and embeds.
+COMPONENTS_V2 = 1 << 15
 ACTION_ROW = 1
 BUTTON = 2
 STRING_SELECT = 3
 TEXT_INPUT = 4
+TEXT_DISPLAY = 10
+SEPARATOR = 14
+CONTAINER = 17
 LABEL = 18
 PRIMARY_STYLE = 1
 SECONDARY_STYLE = 2
@@ -77,6 +82,19 @@ def button(label: str, custom_id: str, style: int = PRIMARY_STYLE) -> dict[str, 
 
 def row(*buttons: dict[str, Any]) -> dict[str, Any]:
     return {"type": ACTION_ROW, "components": list(buttons)}
+
+
+def container(components: list[dict[str, Any]], accent_color: int) -> dict[str, Any]:
+    """A box with a colored edge, for COMPONENTS_V2 messages."""
+    return {"type": CONTAINER, "accent_color": accent_color, "components": components}
+
+
+def text_display(content: str) -> dict[str, Any]:
+    return {"type": TEXT_DISPLAY, "content": content}
+
+
+def separator() -> dict[str, Any]:
+    return {"type": SEPARATOR}
 
 
 def deferred_reply() -> dict[str, Any]:

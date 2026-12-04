@@ -3,7 +3,9 @@
 import asyncio
 import threading
 from datetime import timedelta
+from unittest.mock import Mock
 
+import discord
 import pytest
 
 from app.core.discord.build import (
@@ -24,8 +26,8 @@ from app.core.discord.build import (
     run_build,
     sync_warning,
 )
-from app.core.discord.help import OPEN_BUTTON
-from app.core.discord.layout import ChannelSpec, Layout, slug
+from app.core.discord.help import GUIDE_COLOR, OPEN_BUTTON
+from app.core.discord.layout import HELP_KEY, ChannelSpec, Layout, slug
 from app.models.discord import (
     DiscordGuildLink,
     DiscordManagedChannel,
@@ -665,7 +667,7 @@ class TestHelpForum:
         assert guild.overwrite(forum, GUILD_ID) == (SEND_MESSAGES_IN_THREADS, SEND_MESSAGES)
         tags = {t["name"]: t["moderated"] for t in forum["available_tags"]}
         assert tags == {"Non-urgent": True, "Semi-urgent": True, "Urgent": True, "Resolved": True}
-        assert "Request help" in forum["topic"]
+        assert "Create Request" in forum["topic"]
 
         [post] = self._posts(guild)
         assert post["parent_id"] == forum["id"]
@@ -673,15 +675,18 @@ class TestHelpForum:
         assert link.help_post_id == int(post["id"])
         assert (int(post["id"]), int(post["id"])) in mock_discord_rest.pins
         message = mock_discord_rest.posted[int(post["id"])][int(post["id"])]
-        [button] = message["components"][0]["components"]
-        assert button["custom_id"] == OPEN_BUTTON
+        [box] = message["components"]
+        assert box["accent_color"] == GUIDE_COLOR
+        [_text, row] = box["components"]
+        [button] = row["components"]
+        assert (button["label"], button["custom_id"]) == ("Create Request", OPEN_BUTTON)
 
     async def test_guidelines_are_filled_in_only_when_empty(self, db, link, guild, scope):
         await _build(db, link, scope)
         forum = guild.channel("help", GUILD_FORUM)
         forum["topic"] = ""
         await _build(db, link, scope)
-        assert "Request help" in forum["topic"]
+        assert "Create Request" in forum["topic"]
         forum["topic"] = "Our own rules."
         assert (await _preview(link, scope)).empty
 
@@ -695,6 +700,33 @@ class TestHelpForum:
         await _build(db, link, scope)
         [new] = self._posts(guild)
         assert new["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(new["id"])
+
+    async def test_an_unsaved_unpinned_guide_is_taken_back(self, db, link, guild, scope):
+        await _build(db, link, scope)
+        [guide] = self._posts(guild)
+        guide["flags"] = 0
+        link.help_post_id = None
+        db.commit()
+        await _build(db, link, scope)
+        assert self._posts(guild) == [guide]
+        assert guide["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(guide["id"])
+
+    async def test_a_pinned_request_isnt_taken_for_the_guide(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        [guide] = self._posts(guild)
+        del guild.threads[int(guide["id"])]
+        forum = guild.channel("help", GUILD_FORUM)
+        request = await mock_discord_rest.create_forum_post(
+            int(forum["id"]), name="[Other] Need batteries", message={"content": "Two AA."}
+        )
+        guild.threads[int(request["id"])]["flags"] = PINNED_THREAD
+        await _build(db, link, scope)
+        [new] = [p for p in self._posts(guild) if p["id"] != request["id"]]
+        assert new["name"] == guide["name"]
         assert link.help_post_id == int(new["id"])
 
     async def test_adding_lobot_back_keeps_its_pinned_post(self, db, link, guild, scope):
@@ -712,9 +744,13 @@ class TestHelpForum:
         assert self._posts(guild) == [post]
         assert relinked.help_post_id == int(post["id"])
 
+    @pytest.mark.parametrize("deleted_by_hand", [False, True])
     async def test_a_refused_forum_leaves_the_rest_built_and_retries(
-        self, db, link, guild, scope, mock_discord_rest
+        self, db, link, guild, scope, mock_discord_rest, deleted_by_hand
     ):
+        if deleted_by_hand:
+            await _build(db, link, scope)
+            await mock_discord_rest.delete_channel(int(guild.channel("help", GUILD_FORUM)["id"]))
         mock_discord_rest.refused_types.add(GUILD_FORUM)
         assert claim_build(db, link.id)
         error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
@@ -729,6 +765,9 @@ class TestHelpForum:
         assert "Discord wouldn't create the #help forum" in (sync_warning(set(), outcome) or "")
         retry = db.query(DiscordSyncMark).filter_by(link_id=link.id, kind="structure").one()
         assert retry.next_attempt_at > utcnow() + timedelta(minutes=50)
+        # So Create Request says #help isn't set up, not to try again.
+        live = db.query(DiscordManagedChannel).filter_by(link_id=link.id, key=HELP_KEY)
+        assert live.filter_by(archived=False).count() == 0
 
     async def test_an_unpinned_post_that_archived_is_pinned_again(self, db, link, guild, scope):
         await _build(db, link, scope)
@@ -759,7 +798,11 @@ class TestHelpForum:
             assert claim_build(db, link.id)
             error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
             assert error is None
-            assert "wouldn't pin lobot's Request help post" in (sync_warning(set(), outcome) or "")
+            warning = sync_warning(set(), outcome) or ""
+            assert warning == (
+                "#help already has a pinned post, and Discord allows only one. Unpin it so lobot "
+                "can pin its Create Request post."
+            )
         [ours] = [t for t in self._posts(guild) if int(t["id"]) != theirs]
         db.refresh(link)
         assert link.help_post_id == int(ours["id"])
@@ -767,6 +810,29 @@ class TestHelpForum:
         guild.threads[theirs]["flags"] = 0
         await _build(db, link, scope)
         assert ours["flags"] & PINNED_THREAD
+
+    async def test_another_refused_pin_doesnt_say_to_unpin(
+        self, db, link, guild, scope, mock_discord_rest, monkeypatch
+    ):
+        await _build(db, link, scope)
+        [post] = self._posts(guild)
+        post["flags"] = 0
+        edit = mock_discord_rest.edit_channel
+
+        async def refuse_pins(channel_id, **fields):
+            if "flags" in fields:
+                raise discord.Forbidden(
+                    Mock(status=403, reason="Forbidden"), {"code": 50013, "message": "No"}
+                )
+            return await edit(channel_id, **fields)
+
+        monkeypatch.setattr(mock_discord_rest, "edit_channel", refuse_pins)
+        assert claim_build(db, link.id)
+        error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
+        assert error is None
+        warning = sync_warning(set(), outcome) or ""
+        assert "wouldn't pin lobot's Create Request post" in warning
+        assert "Unpin" not in warning
 
     async def test_tags_that_dont_fit_are_skipped_with_a_warning(
         self, db, link, guild, scope, mock_discord_rest
@@ -996,6 +1062,14 @@ class TestScopedReset:
         await _build(db, link, scope, target=Target("channel", int(anatomy["id"])))
         assert anatomy["name"] == "anatomy-c"
         assert circuit["name"] == "circuits"
+
+    async def test_help_forum_reset_restores_its_overwrites(self, db, link, guild, scope):
+        await _build(db, link, scope)
+        forum = guild.channel("help", GUILD_FORUM)
+        overwrites = sorted(forum["permission_overwrites"], key=lambda o: o["id"])
+        forum["permission_overwrites"] = []
+        await _build(db, link, scope, target=Target("channel", int(forum["id"])))
+        assert sorted(forum["permission_overwrites"], key=lambda o: o["id"]) == overwrites
 
     async def test_category_reset_covers_its_channels(self, db, link, guild, scope):
         await _build(db, link, scope)
