@@ -109,7 +109,7 @@ export function ZoneCard<L, M>({
           <Tooltip
             variant="info"
             message={locked ? (lockedReason ?? "") : ""}
-            style={{ width: "100%" }}
+            style={{ display: "block" }}
           >
             <ZoneTagField
               chips={locations}
