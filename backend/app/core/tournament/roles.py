@@ -97,6 +97,8 @@ def validate_permission_bound(
     user: User, tournament: Tournament, permissions: list[str] | set[str], db: Session
 ) -> None:
     """Refuses to grant `permissions` unless the actor holds every one of them."""
+    if not permissions:
+        return
     missing = set(permissions) - get_user_permissions(user, tournament.id, db)
     if missing:
         raise HTTPException(

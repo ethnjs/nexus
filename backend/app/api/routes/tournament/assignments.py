@@ -125,9 +125,9 @@ def list_assignments(
 # POST /tournaments/{tournament_id}/assignments/ — manage_members
 #
 # The body names a role, not the member's join row. If they don't hold it yet
-# this grants it first (rank-bound — see authorize_role_grant), so staffing
-# someone as a Test Writer is one action rather than a detour through the
-# roster.
+# this grants it first (rank- and permission-bound — see authorize_role_grant),
+# so staffing someone as a Test Writer is one action rather than a detour
+# through the roster.
 #
 # Nothing here checks whether the member is available, confirmed on the track,
 # or already booked at that hour. Those are warnings the board renders, never

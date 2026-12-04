@@ -407,7 +407,7 @@ membership_roles_router = APIRouter(
 # Assigning/removing a role on a member is member data (this member's role
 # assignments), not a role-definition edit — see the MANAGE_ROLES vs
 # MANAGE_MEMBERS split documented in core/tournament/permissions.py. Rank
-# bounds still apply: a MANAGE_MEMBERS holder can only touch roles at or
+# bounds still apply: a MANAGE_MEMBERS holder can only touch roles strictly
 # below their own rank, and can only add roles whose permissions they hold.
 #
 # Batch add/remove in one call — staff commonly add or remove several roles
@@ -442,10 +442,15 @@ def update_membership_roles(
 
     for role in roles_by_id.values():
         validate_role_action(current_user, tournament, m, role, db)
-    # Permissions are track-blind, so adding a role the member holds on another
-    # scope grants nothing new; skipping it lets a role move between tracks.
-    held_anywhere = {a.role_id for a in m.track_assignments}
-    for role_id in set(payload.add) - held_anywhere:
+    # Permissions are track-blind, so adding a role the member is granted on
+    # another scope gives nothing new; skipping it lets a role move between
+    # tracks. Staffing rows don't count: they end at unstaffing, a grant doesn't.
+    granted = {
+        a.role_id
+        for a in m.track_assignments
+        if a.tournament_event_id is None and a.zone_id is None
+    }
+    for role_id in set(payload.add) - granted:
         validate_permission_bound(current_user, tournament, roles_by_id[role_id].permissions, db)
 
     if payload.track_id is not None:

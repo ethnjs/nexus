@@ -138,8 +138,9 @@ def reassign_track_role(
     without committing, and return the rows moved.
 
     A bar is one member on one event. One that holds any other role as well
-    was set up by hand, so it is left alone. Every member is rank-checked
-    before any row changes, so a refusal leaves them all alone.
+    was set up by hand, so it is left alone. Every member is rank- and
+    permission-checked before any row changes, so a refusal leaves them all
+    alone.
     """
     rows = (
         db.query(TournamentTrackAssignment)

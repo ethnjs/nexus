@@ -14,6 +14,8 @@ from app.core.tournament.roles import DUOSMIUM_ROLES, TORUS_ROLES
 from app.models.models import (
     AuditLogEntry,
     Tournament,
+    TournamentEvent,
+    TournamentEventTrack,
     TournamentMembership,
     TournamentRole,
     TournamentTrackAssignment,
@@ -825,6 +827,35 @@ def test_assign_roles_can_only_add_roles_whose_permissions_actor_holds(
         .filter_by(membership_id=holder.id, role_id=helper.id)
         .count()
     )
+
+
+def test_assign_roles_staffing_hold_does_not_skip_permission_check(
+    client, td_user, other_tournament, db
+):
+    """Being staffed in a role ends at unstaffing, so it doesn't let an actor
+    lacking the role's permissions grant it tournament-wide."""
+    make_role(db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_MEMBERS])
+    supervisor = make_role(db, other_tournament, "Supervisor", rank=5, permissions=[MANAGE_EVENTS])
+    grant_role(db, other_tournament, td_user, "Coordinator")
+    target = grant_role(db, other_tournament, make_plain_user(db, "staffed@test.com"), "Supervisor")
+    row = db.query(TournamentTrackAssignment).filter_by(membership_id=target.id).one()
+    event = TournamentEvent(tournament_id=other_tournament.id, name="Boomilever", division="C")
+    db.add(event)
+    db.flush()
+    track_id = primary_track_id(db, other_tournament.id)
+    db.add(TournamentEventTrack(tournament_event_id=event.id, track_id=track_id))
+    row.is_tournament_wide = False
+    row.tournament_event_id = event.id
+    row.tournament_track_id = track_id
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    response = client.patch(
+        f"/tournaments/{other_tournament.id}/members/{target.id}/roles/",
+        json={"add": [supervisor.id], "is_tournament_wide": True},
+    )
+    assert response.status_code == 403
+    assert "manage_events" in response.json()["detail"]
 
 
 def test_assign_roles_cannot_touch_role_that_outranks_actor(
