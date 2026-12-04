@@ -6,9 +6,6 @@
  */
 
 .page {
-  /* dvh so the page ends at the visible viewport, not under the URL bar. */
-  min-height: 100dvh;
-  background: var(--color-bg);
   padding-bottom: 100px;
 }
 

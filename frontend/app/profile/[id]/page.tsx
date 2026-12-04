@@ -22,6 +22,7 @@ import { useAuth } from "@/lib/useAuth";
 type ProfileUser = Omit<AdminUserFull, "owned_tournaments">;
 
 import { AccountBadges } from "@/components/admin/AccountBadges";
+import shell from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import type {
   CompetitionExperienceDraft,
@@ -244,52 +245,54 @@ export default function ProfilePage() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+    <div className={shell.standalone}>
       <Topbar showWordmark showAvatar />
-      <div className={styles.page}>
-        {/* Account state is admin-only — /profile/[id] is otherwise readable by
+      <div className={shell.standaloneScroll}>
+        <div className={styles.page}>
+          {/* Account state is admin-only — /profile/[id] is otherwise readable by
             the person themselves, who has no use for it. */}
-        <ProfileHeader
-          user={profile}
-          showEditButton={isOwnProfile}
-          badges={isAdmin ? <AccountBadges user={profile} /> : undefined}
-        />
-        <ProfileCard>
-          <EducationCareerSection user={profile} />
-        </ProfileCard>
-        {profile.has_competition_experience !== false && (
+          <ProfileHeader
+            user={profile}
+            showEditButton={isOwnProfile}
+            badges={isAdmin ? <AccountBadges user={profile} /> : undefined}
+          />
           <ProfileCard>
-            <CompetitionExperienceSection
-              user={profile}
-              mode={isOwnProfile ? "view-edit" : "view"}
-              events={events}
-              onAdd={handleAddCompetition}
-              onUpdate={handleUpdateCompetition}
-              onDelete={handleDeleteCompetition}
-            />
+            <EducationCareerSection user={profile} />
           </ProfileCard>
-        )}
+          {profile.has_competition_experience !== false && (
+            <ProfileCard>
+              <CompetitionExperienceSection
+                user={profile}
+                mode={isOwnProfile ? "view-edit" : "view"}
+                events={events}
+                onAdd={handleAddCompetition}
+                onUpdate={handleUpdateCompetition}
+                onDelete={handleDeleteCompetition}
+              />
+            </ProfileCard>
+          )}
 
-        {(profile.has_volunteer_experience !== false ||
-          membershipRows(profile.tournament_memberships).length > 0) && (
+          {(profile.has_volunteer_experience !== false ||
+            membershipRows(profile.tournament_memberships).length > 0) && (
+            <ProfileCard>
+              <VolunteerExperienceSection
+                user={profile}
+                mode={isOwnProfile ? "view-edit" : "view"}
+                events={events}
+                onAdd={handleAddVolunteer}
+                onUpdate={handleUpdateVolunteer}
+                onDelete={handleDeleteVolunteer}
+              />
+            </ProfileCard>
+          )}
           <ProfileCard>
-            <VolunteerExperienceSection
-              user={profile}
-              mode={isOwnProfile ? "view-edit" : "view"}
-              events={events}
-              onAdd={handleAddVolunteer}
-              onUpdate={handleUpdateVolunteer}
-              onDelete={handleDeleteVolunteer}
-            />
+            <LogisticsSection user={profile} />
           </ProfileCard>
+        </div>
+        {currentUser?.id === profile.id && (
+          <FloatingEditButton href={`/profile/${profile.id}/edit`} title="Edit your profile" />
         )}
-        <ProfileCard>
-          <LogisticsSection user={profile} />
-        </ProfileCard>
       </div>
-      {currentUser?.id === profile.id && (
-        <FloatingEditButton href={`/profile/${profile.id}/edit`} title="Edit your profile" />
-      )}
     </div>
   );
 }

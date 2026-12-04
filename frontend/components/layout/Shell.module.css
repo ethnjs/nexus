@@ -47,6 +47,21 @@
   padding: 22px 24px;
 }
 
+/* Standalone pages (settings, profile, account onboarding): a Topbar over the
+   one pane that scrolls, so a trackpad bounce moves only the content. */
+.standalone {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+.standaloneScroll {
+  flex: 1;
+  overflow-y: auto;
+}
+
 @media (max-width: 640px) {
   /* The rail is an off-canvas drawer here — it reserves no width. */
   .column,

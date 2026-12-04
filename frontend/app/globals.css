@@ -126,9 +126,9 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  /* Global on purpose: every page outside the app shell scrolls the document,
-     and its bounce drags the sticky Topbar down over fixed elements like the
-     settings nav. The shell's document never scrolls, so this doesn't touch it. */
+  /* Standalone pages that scroll the document (forms, onboarding) would bounce
+     their sticky Topbar with it. Pages that scroll an inner pane, like the app
+     shell and settings, still bounce their content. */
   overscroll-behavior-y: none;
 }
 
