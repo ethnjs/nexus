@@ -3,12 +3,18 @@ fixture installs it, so no test reaches Discord. Data is shaped like Discord's J
 strings included, because the code under test parses it the same way."""
 
 import itertools
-from typing import Any
+from typing import Any, NoReturn
+from unittest.mock import Mock
 
+import discord
+
+from app.services.discord.commands import COMMANDS
 from app.services.discord.permissions import ADMINISTRATOR, CHANGE_NICKNAME, VIEW_CHANNEL
-from app.services.discord.rest import GUILD_CATEGORY, GUILD_TEXT
+from app.services.discord.rest import GUILD_CATEGORY, GUILD_TEXT, PINNED_THREAD
 
 BOT_USER_ID = 900
+# lobot's registered commands, as Discord numbers them.
+COMMAND_IDS = {c["name"]: 9000 + n for n, c in enumerate(COMMANDS)}
 
 
 class FakeGuild:
@@ -26,6 +32,8 @@ class FakeGuild:
             }
         }
         self.channels: dict[int, dict[str, Any]] = {}
+        # Forum posts. Discord lists threads apart from channels.
+        self.threads: dict[int, dict[str, Any]] = {}
         self.members: dict[int, list[int]] = {}
         self.nicks: dict[int, str | None] = {}
         # Nicknames Discord answers with 400, as AutoMod's member-profile rule does.
@@ -161,6 +169,12 @@ def _require_below_bot(guild: FakeGuild, role_id: int) -> None:
         raise RuntimeError("Missing Permissions")
 
 
+def _refuse(code: int, message: str) -> NoReturn:
+    raise discord.HTTPException(
+        Mock(status=400, reason="Bad Request"), {"code": code, "message": message}
+    )
+
+
 class FakeDiscord:
     def __init__(self) -> None:
         self._ids = itertools.count(10_000)
@@ -172,6 +186,9 @@ class FakeDiscord:
         self.bot_user_id = BOT_USER_ID
         # Channel id -> seconds Discord holds its renames for; those renames are refused.
         self.rename_waits: dict[int, float] = {}
+        # Channel types Discord refuses to create.
+        self.refused_types: set[int] = set()
+        self.pins: set[tuple[int, int]] = set()
 
     def add_guild(self, guild_id: int, owner_id: int = 1) -> FakeGuild:
         guild = FakeGuild(guild_id, owner_id, self._ids)
@@ -180,15 +197,22 @@ class FakeDiscord:
 
     def _guild_of(self, channel_id: int) -> FakeGuild:
         for guild in self.guilds.values():
-            if channel_id in guild.channels:
+            if channel_id in guild.channels or channel_id in guild.threads:
                 return guild
         raise AssertionError(f"unknown channel {channel_id}")
+
+    def _channel(self, channel_id: int) -> dict[str, Any]:
+        guild = self._guild_of(channel_id)
+        return guild.channels.get(channel_id) or guild.threads[channel_id]
 
     def _write(self, kind: str, detail: Any) -> None:
         self.writes.append((kind, detail))
 
     async def me(self) -> int:
         return BOT_USER_ID
+
+    async def commands(self) -> list[dict[str, Any]]:
+        return [{"id": str(i), "name": name} for name, i in COMMAND_IDS.items()]
 
     async def guild(self, guild_id: int) -> dict[str, Any]:
         guild = self.guilds[guild_id]
@@ -312,7 +336,39 @@ class FakeDiscord:
             guild.roles[role_id]["position"] = position
         self._write("move_roles", len(positions))
 
+    async def channel(self, channel_id: int) -> dict[str, Any] | None:
+        try:
+            return dict(self._channel(channel_id))
+        except AssertionError:
+            return None
+
+    async def active_threads(self, guild_id: int) -> list[dict[str, Any]]:
+        return [dict(t) for t in self.guilds[guild_id].threads.values() if not t["archived"]]
+
+    async def create_forum_post(self, forum_id: int, **fields: Any) -> dict[str, Any]:
+        guild = self._guild_of(forum_id)
+        thread_id = guild.next_id()
+        guild.threads[thread_id] = {
+            "id": str(thread_id),
+            "name": fields["name"],
+            "parent_id": str(forum_id),
+            "owner_id": str(BOT_USER_ID),
+            "flags": 0,
+            "applied_tags": list(fields.get("applied_tags", [])),
+            "archived": False,
+        }
+        message = {"id": str(thread_id), "author": {"id": str(BOT_USER_ID)}, **fields["message"]}
+        self.posted.setdefault(thread_id, {})[thread_id] = message
+        self._write("create_forum_post", fields["name"])
+        return dict(guild.threads[thread_id])
+
+    async def pin_message(self, channel_id: int, message_id: int) -> None:
+        self.pins.add((channel_id, message_id))
+        self._write("pin_message", channel_id)
+
     async def create_channel(self, guild_id: int, **fields: Any) -> dict[str, Any]:
+        if fields["type"] in self.refused_types:
+            _refuse(50024, "Refused")
         guild = self.guilds[guild_id]
         _require_room(guild, fields.get("parent_id"))
         channel_id = guild.add_channel(
@@ -328,7 +384,22 @@ class FakeDiscord:
 
     async def edit_channel(self, channel_id: int, **fields: Any) -> dict[str, Any]:
         guild = self._guild_of(channel_id)
-        channel = guild.channels[channel_id]
+        channel = self._channel(channel_id)
+        if channel.get("archived") and fields.get("archived") is not False:
+            _refuse(50083, "Thread is archived")
+        if len(fields.get("available_tags", [])) > 20:
+            _refuse(30048, "Maximum number of tags in a forum channel has been reached")
+        if fields.get("flags", 0) & PINNED_THREAD and any(
+            t["parent_id"] == channel["parent_id"] and t["flags"] & PINNED_THREAD
+            for t in guild.threads.values()
+            if t is not channel
+        ):
+            _refuse(30047, "Maximum number of pinned threads in a forum channel has been reached")
+        if "available_tags" in fields:
+            fields["available_tags"] = [
+                {"id": str(guild.next_id()), **t} if "id" not in t else dict(t)
+                for t in fields["available_tags"]
+            ]
         if fields.get("parent_id") not in (None, channel["parent_id"]):
             _require_room(guild, fields["parent_id"], channel_id)
         if "permission_overwrites" in fields:
@@ -340,7 +411,7 @@ class FakeDiscord:
     async def rename_channel(self, channel_id: int, name: str) -> float | None:
         if channel_id in self.rename_waits:
             return self.rename_waits[channel_id]
-        channel = self._guild_of(channel_id).channels[channel_id]
+        channel = self._channel(channel_id)
         self._write("rename_channel", (channel["name"], name))
         channel["name"] = name
         return None

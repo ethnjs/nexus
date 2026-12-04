@@ -9,17 +9,24 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 PING = 1
 APPLICATION_COMMAND = 2
 MESSAGE_COMPONENT = 3
+MODAL_SUBMIT = 5
 
 PONG = 1
 CHANNEL_MESSAGE = 4
 DEFERRED_CHANNEL_MESSAGE = 5
+DEFERRED_UPDATE_MESSAGE = 6
 UPDATE_MESSAGE = 7
+MODAL = 9
 
 EPHEMERAL = 1 << 6
 ACTION_ROW = 1
 BUTTON = 2
+STRING_SELECT = 3
+TEXT_INPUT = 4
+LABEL = 18
 PRIMARY_STYLE = 1
 SECONDARY_STYLE = 2
+SUCCESS_STYLE = 3
 DANGER_STYLE = 4
 LINK_STYLE = 5
 
@@ -88,3 +95,56 @@ def update(content: str, components: list[dict[str, Any]] | None = None) -> dict
             "allowed_mentions": {"parse": []},
         },
     }
+
+
+def deferred_update() -> dict[str, Any]:
+    """Acknowledges a click without changing the message; any change is made later through the
+    REST API."""
+    return {"type": DEFERRED_UPDATE_MESSAGE}
+
+
+def modal(custom_id: str, title: str, fields: list[dict[str, Any]]) -> dict[str, Any]:
+    """A form, opened in answer to a command or click (not to another form)."""
+    return {
+        "type": MODAL,
+        "data": {"custom_id": custom_id, "title": title, "components": fields},
+    }
+
+
+def labeled(
+    label: str, component: dict[str, Any], *, description: str | None = None
+) -> dict[str, Any]:
+    field: dict[str, Any] = {"type": LABEL, "label": label, "component": component}
+    if description:
+        field["description"] = description
+    return field
+
+
+def string_select(custom_id: str, options: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"type": STRING_SELECT, "custom_id": custom_id, "options": options}
+
+
+def text_input(
+    custom_id: str, *, max_length: int, paragraph: bool = False, value: str | None = None
+) -> dict[str, Any]:
+    field: dict[str, Any] = {
+        "type": TEXT_INPUT,
+        "custom_id": custom_id,
+        "style": 2 if paragraph else 1,
+        "max_length": max_length,
+    }
+    if value:
+        field["value"] = value
+    return field
+
+
+def form_values(data: dict[str, Any]) -> dict[str, str | None]:
+    """A submitted form's answers by custom_id: a select's one choice, or an input's text."""
+    values: dict[str, str | None] = {}
+    for field in data.get("components", []):
+        component = field.get("component", {})
+        if "values" in component:
+            values[component["custom_id"]] = next(iter(component["values"]), None)
+        elif "custom_id" in component:
+            values[component["custom_id"]] = component.get("value")
+    return values

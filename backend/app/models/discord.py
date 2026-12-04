@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
-from app.models.models import Tournament, TournamentTrack, User, utcnow
+from app.models.models import Tournament, TournamentEvent, TournamentTrack, User, utcnow
 
 CategoryGrouping = Literal["building", "zone", "category", "format"]
 
@@ -62,6 +62,8 @@ class DiscordGuildLink(Base):
     verify_channel_id: Mapped[int | None] = mapped_column(BigInteger)
     verify_message_id: Mapped[int | None] = mapped_column(BigInteger)
     archived_category_id: Mapped[int | None] = mapped_column(BigInteger)
+    # The pinned post in #help with the Request help button.
+    help_post_id: Mapped[int | None] = mapped_column(BigInteger)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -78,6 +80,9 @@ class DiscordGuildLink(Base):
         back_populates="link", cascade="all, delete-orphan", passive_deletes=True
     )
     sync_marks: Mapped[list["DiscordSyncMark"]] = relationship(
+        back_populates="link", cascade="all, delete-orphan", passive_deletes=True
+    )
+    help_requests: Mapped[list["DiscordHelpRequest"]] = relationship(
         back_populates="link", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -135,6 +140,34 @@ class DiscordManagedChannel(Base):
             postgresql_where=text("NOT archived"),
         ),
     )
+
+
+class DiscordHelpRequest(Base):
+    """A request posted in a server's #help forum. `thread_id` is the post, and also its first
+    message, which carries the buttons. No event means the requester picked Other."""
+
+    __tablename__ = "discord_help_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("discord_guild_links.id", ondelete="CASCADE"), index=True
+    )
+    thread_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    requester_discord_id: Mapped[int] = mapped_column(BigInteger)
+    tournament_event_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("tournament_events.id", ondelete="SET NULL")
+    )
+    urgency: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(100))
+    details: Mapped[str] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    link: Mapped[DiscordGuildLink] = relationship(back_populates="help_requests")
+    event: Mapped[TournamentEvent | None] = relationship(TournamentEvent)
 
 
 class DiscordSyncMark(Base):

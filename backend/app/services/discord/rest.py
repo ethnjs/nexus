@@ -16,6 +16,8 @@ from app.core.config import get_settings
 
 GUILD_TEXT = 0
 GUILD_CATEGORY = 4
+GUILD_FORUM = 15
+PINNED_THREAD = 1 << 1
 ROLE_OVERWRITE = 0
 MEMBER_OVERWRITE = 1
 UNKNOWN_GUILD = 10004
@@ -39,6 +41,15 @@ def unknown_guild(exc: BaseException) -> bool:
     """Whether Discord says the server doesn't exist for the bot, as it does once the server is
     deleted or the bot removed from it."""
     return isinstance(exc, discord.NotFound) and exc.code == UNKNOWN_GUILD
+
+
+def refused(exc: BaseException) -> bool:
+    """Whether Discord answered no (a 4xx other than Unknown Guild) rather than failing."""
+    return (
+        isinstance(exc, discord.HTTPException)
+        and 400 <= exc.status < 500
+        and not unknown_guild(exc)
+    )
 
 
 def log_failure(logger: logging.Logger, message: str, *args: object) -> None:
@@ -138,6 +149,23 @@ class DiscordRest:
             await self._request(Route("GET", "/users/@me"))
         assert self.bot_user_id is not None
         return self.bot_user_id
+
+    async def commands(self) -> list[dict[str, Any]]:
+        """lobot's registered slash commands: the dev server's in development, else global."""
+        settings = get_settings()
+        application_id = settings.discord_application_id
+        if settings.discord_dev_guild_id:
+            route = Route(
+                "GET",
+                "/applications/{application_id}/guilds/{guild_id}/commands",
+                application_id=application_id,
+                guild_id=settings.discord_dev_guild_id,
+            )
+        else:
+            route = Route(
+                "GET", "/applications/{application_id}/commands", application_id=application_id
+            )
+        return await self._request(route)
 
     async def guild(self, guild_id: int) -> dict[str, Any]:
         """Includes `owner_id` and every role."""
@@ -244,6 +272,33 @@ class DiscordRest:
         route = Route("POST", "/guilds/{guild_id}/channels", guild_id=guild_id)
         return await self._request(route, json=fields)
 
+    async def channel(self, channel_id: int) -> dict[str, Any] | None:
+        """A channel or thread, or None if it's gone."""
+        route = Route("GET", "/channels/{channel_id}", channel_id=channel_id)
+        try:
+            return await self._request(route)
+        except discord.NotFound:
+            return None
+
+    async def active_threads(self, guild_id: int) -> list[dict[str, Any]]:
+        route = Route("GET", "/guilds/{guild_id}/threads/active", guild_id=guild_id)
+        return (await self._request(route))["threads"]
+
+    async def create_forum_post(self, forum_id: int, **fields: Any) -> dict[str, Any]:
+        """`fields`: name, message, and optionally applied_tags. The post's first message has the
+        thread's id."""
+        route = Route("POST", "/channels/{channel_id}/threads", channel_id=forum_id)
+        return await self._request(route, json=fields)
+
+    async def pin_message(self, channel_id: int, message_id: int) -> None:
+        route = Route(
+            "PUT",
+            "/channels/{channel_id}/messages/pins/{message_id}",
+            channel_id=channel_id,
+            message_id=message_id,
+        )
+        await self._request(route)
+
     async def delete_channel(self, channel_id: int) -> None:
         route = Route("DELETE", "/channels/{channel_id}", channel_id=channel_id)
         try:
@@ -252,7 +307,9 @@ class DiscordRest:
             return
 
     async def edit_channel(self, channel_id: int, **fields: Any) -> dict[str, Any]:
-        """`fields`: any of name, parent_id and permission_overwrites, which replaces them all."""
+        """`fields`: any of name, parent_id and permission_overwrites, which replaces them all; on
+        a forum, available_tags and topic (its guidelines); on a thread, applied_tags, archived
+        and flags."""
         route = Route("PATCH", "/channels/{channel_id}", channel_id=channel_id)
         return await self._request(route, json=fields)
 

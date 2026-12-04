@@ -28,6 +28,11 @@ COMMANDS: list[dict[str, Any]] = [
         **_IN_SERVERS,
     },
     {
+        "name": "reopen",
+        "description": "Reopen a resolved help request. Run it in the request's post in #help.",
+        **_IN_SERVERS,
+    },
+    {
         "name": "sync",
         "description": "Sync members' roles and this server's channels with NEXUS now",
         **_IN_SERVERS,
@@ -67,6 +72,25 @@ COMMANDS: list[dict[str, Any]] = [
         **_STAFF_ONLY,
     },
 ]
+
+
+# Command name -> its id, for clickable mentions. Ids differ per application, and in dev per
+# server, so each process looks them up once (remember_ids).
+_ids: dict[str, int] = {}
+
+
+def remember_ids(registered: list[dict[str, Any]]) -> None:
+    _ids.update({c["name"]: int(c["id"]) for c in registered})
+
+
+def ids_known() -> bool:
+    return bool(_ids)
+
+
+def mention(name: str) -> str:
+    """A command as Discord shows it clickable, `</name:id>`, or plain `/name` if its id isn't
+    known. Only Discord renders these; never use one in text NEXUS's own pages show."""
+    return f"</{name}:{_ids[name]}>" if name in _ids else f"/{name}"
 
 
 class CommandsHTTP(Protocol):

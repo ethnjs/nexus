@@ -22,7 +22,9 @@ from app.core.discord.build import (
     ranked_roles,
     release_sync,
     run_build,
+    sync_warning,
 )
+from app.core.discord.help import OPEN_BUTTON
 from app.core.discord.layout import ChannelSpec, Layout, slug
 from app.models.discord import (
     DiscordGuildLink,
@@ -47,11 +49,18 @@ from app.services.discord.permissions import (
     POSTING,
     READ_MESSAGE_HISTORY,
     SEND_MESSAGES,
+    SEND_MESSAGES_IN_THREADS,
     STAFF_OVERWRITE,
     STAFF_PERMISSIONS,
     VIEW_CHANNEL,
 )
-from app.services.discord.rest import GUILD_CATEGORY, MEMBER_OVERWRITE, ROLE_OVERWRITE
+from app.services.discord.rest import (
+    GUILD_CATEGORY,
+    GUILD_FORUM,
+    MEMBER_OVERWRITE,
+    PINNED_THREAD,
+    ROLE_OVERWRITE,
+)
 from tests.core.conftest import GUILD_ID
 
 
@@ -142,7 +151,7 @@ class TestFirstBuild:
         information = guild.channel("Information", GUILD_CATEGORY)
         assert guild.children(information) == ["announcements", "useful-links"]
         volunteers = guild.channel("Volunteers", GUILD_CATEGORY)
-        assert guild.children(volunteers) == ["general", "random"]
+        assert guild.children(volunteers) == ["general", "help", "random"]
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
         assert guild.children(rowland) == ["rowland-hall", "circuit-lab-b", "circuit-lab-c"]
         assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["anatomy-c"]
@@ -205,6 +214,7 @@ class TestFirstBuild:
             "announcements": "channel",
             "useful-links": "channel",
             "general": "channel",
+            "help": "channel",
             "random": "channel",
         }
 
@@ -576,7 +586,11 @@ class TestFixedChannels:
         staff = int(guild.role("Volunteer Coordinator")["id"])
         verified = int(guild.role("Verified")["id"])
         volunteers = guild.channel("Volunteers", GUILD_CATEGORY)
-        children = [c for c in guild.channels.values() if c["parent_id"] == volunteers["id"]]
+        children = [
+            c
+            for c in guild.channels.values()
+            if c["parent_id"] == volunteers["id"] and c["name"] != "help"
+        ]
         for channel in (volunteers, *children):
             assert guild.overwrite(channel, GUILD_ID) is None
             assert guild.overwrite(channel, verified) is None
@@ -600,7 +614,11 @@ class TestFixedChannels:
             "Other Events",
         ]
         assert guild.children(guild.channel("Text Channels", GUILD_CATEGORY)) == []
-        assert guild.children(guild.channel("Volunteers", GUILD_CATEGORY)) == ["general", "random"]
+        assert guild.children(guild.channel("Volunteers", GUILD_CATEGORY)) == [
+            "general",
+            "help",
+            "random",
+        ]
 
     async def test_reset_puts_information_back(self, db, link, guild, scope, mock_discord_rest):
         await _build(db, link, scope)
@@ -632,6 +650,140 @@ class TestFixedChannels:
         )
         await _build(db, link, scope, target=Target("role", staff))
         assert guild.overwrite(links, staff) == (STAFF_OVERWRITE | POSTING, 0)
+
+
+class TestHelpForum:
+    def _posts(self, guild):
+        return list(guild.threads.values())
+
+    async def test_only_lobot_starts_posts_and_everyone_replies(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        forum = guild.channel("help", GUILD_FORUM)
+        assert forum["parent_id"] == guild.channel("Volunteers", GUILD_CATEGORY)["id"]
+        assert guild.overwrite(forum, GUILD_ID) == (SEND_MESSAGES_IN_THREADS, SEND_MESSAGES)
+        tags = {t["name"]: t["moderated"] for t in forum["available_tags"]}
+        assert tags == {"Non-urgent": True, "Semi-urgent": True, "Urgent": True, "Resolved": True}
+        assert "Request help" in forum["topic"]
+
+        [post] = self._posts(guild)
+        assert post["parent_id"] == forum["id"]
+        assert post["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(post["id"])
+        assert (int(post["id"]), int(post["id"])) in mock_discord_rest.pins
+        message = mock_discord_rest.posted[int(post["id"])][int(post["id"])]
+        [button] = message["components"][0]["components"]
+        assert button["custom_id"] == OPEN_BUTTON
+
+    async def test_guidelines_are_filled_in_only_when_empty(self, db, link, guild, scope):
+        await _build(db, link, scope)
+        forum = guild.channel("help", GUILD_FORUM)
+        forum["topic"] = ""
+        await _build(db, link, scope)
+        assert "Request help" in forum["topic"]
+        forum["topic"] = "Our own rules."
+        assert (await _preview(link, scope)).empty
+
+    async def test_a_deleted_pinned_post_comes_back(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        [post] = self._posts(guild)
+        del guild.threads[int(post["id"])]
+        del mock_discord_rest.posted[int(post["id"])]
+        await _build(db, link, scope)
+        [new] = self._posts(guild)
+        assert new["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(new["id"])
+
+    async def test_adding_lobot_back_keeps_its_pinned_post(self, db, link, guild, scope):
+        await _build(db, link, scope)
+        [post] = self._posts(guild)
+        db.delete(link)
+        db.commit()
+        relinked = DiscordGuildLink(
+            tournament_id=link.tournament_id, track_id=link.track_id, guild_id=GUILD_ID
+        )
+        db.add(relinked)
+        db.commit()
+
+        await _build(db, relinked, scope)
+        assert self._posts(guild) == [post]
+        assert relinked.help_post_id == int(post["id"])
+
+    async def test_a_refused_forum_leaves_the_rest_built_and_retries(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        mock_discord_rest.refused_types.add(GUILD_FORUM)
+        assert claim_build(db, link.id)
+        error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
+        db.refresh(link)
+        assert error is None
+        assert link.built_at is not None
+        assert guild.children(guild.channel("Volunteers", GUILD_CATEGORY)) == [
+            "general",
+            "random",
+        ]
+        assert outcome is not None and outcome.help_refused
+        assert "Discord wouldn't create the #help forum" in (sync_warning(set(), outcome) or "")
+        retry = db.query(DiscordSyncMark).filter_by(link_id=link.id, kind="structure").one()
+        assert retry.next_attempt_at > utcnow() + timedelta(minutes=50)
+
+    async def test_an_unpinned_post_that_archived_is_pinned_again(self, db, link, guild, scope):
+        await _build(db, link, scope)
+        [post] = self._posts(guild)
+        post.update(flags=0, archived=True)
+        await _build(db, link, scope)
+        assert post["flags"] & PINNED_THREAD
+        assert post["archived"] is False
+
+    async def test_a_refused_pin_warns_and_doesnt_post_again(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        forum = guild.channel("help", GUILD_FORUM)
+        [post] = self._posts(guild)
+        del guild.threads[int(post["id"])]
+        theirs = guild.next_id()
+        guild.threads[theirs] = {
+            "id": str(theirs),
+            "name": "Read me first",
+            "parent_id": forum["id"],
+            "owner_id": "1",
+            "flags": PINNED_THREAD,
+            "archived": False,
+        }
+
+        for _ in range(2):
+            assert claim_build(db, link.id)
+            error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
+            assert error is None
+            assert "wouldn't pin lobot's Request help post" in (sync_warning(set(), outcome) or "")
+        [ours] = [t for t in self._posts(guild) if int(t["id"]) != theirs]
+        db.refresh(link)
+        assert link.help_post_id == int(ours["id"])
+
+        guild.threads[theirs]["flags"] = 0
+        await _build(db, link, scope)
+        assert ours["flags"] & PINNED_THREAD
+
+    async def test_tags_that_dont_fit_are_skipped_with_a_warning(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        forum = guild.channel("help", GUILD_FORUM)
+        kept = [t for t in forum["available_tags"] if t["name"] in ("Non-urgent", "Semi-urgent")]
+        forum["available_tags"] = kept + [
+            {"id": str(guild.next_id()), "name": f"Ours {n}"} for n in range(17)
+        ]
+        assert claim_build(db, link.id)
+        error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
+        assert error is None
+        names = {t["name"] for t in forum["available_tags"]}
+        assert len(names) == 20
+        assert "Urgent" in names and "Resolved" not in names
+        assert "no room for lobot's Resolved tags" in (sync_warning(set(), outcome) or "")
 
 
 class TestStaffAccess:

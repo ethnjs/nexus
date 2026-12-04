@@ -27,10 +27,14 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.core.discord.help import GUIDELINES as HELP_GUIDELINES
+from app.core.discord.help import TAGS as HELP_TAGS
+from app.core.discord.help import guide_post
 from app.core.discord.layout import (
     CATEGORY_CAPACITY,
     FIXED_CHANNEL_KEYS,
     FORMAT_PLACES,
+    HELP_KEY,
     INFORMATION_KEYS,
     OWNER_KEY,
     VERIFIED_KEY,
@@ -68,10 +72,13 @@ from app.models.models import (
     utcnow,
 )
 from app.services.discord import rest as discord_rest
+from app.services.discord.commands import mention
 from app.services.discord.permissions import (
     ADMINISTRATOR,
     EVERYONE_REVOKED,
     POSTING,
+    SEND_MESSAGES,
+    SEND_MESSAGES_IN_THREADS,
     STAFF_OVERWRITE,
     VERIFY_EVERYONE_ALLOW,
     VERIFY_EVERYONE_DENY,
@@ -79,8 +86,10 @@ from app.services.discord.permissions import (
 )
 from app.services.discord.rest import (
     GUILD_CATEGORY,
+    GUILD_FORUM,
     GUILD_TEXT,
     MEMBER_OVERWRITE,
+    PINNED_THREAD,
     ROLE_OVERWRITE,
     DiscordRest,
 )
@@ -95,8 +104,10 @@ ARCHIVED_CATEGORY_NAME = "Archived"
 PLAN_CHANGED = "The server or NEXUS changed since the preview, so nothing was done. Preview again."
 MAX_ROLES = 250
 MAX_CHANNELS = 500
+MAX_FORUM_TAGS = 20
 STALE_BUILD_MINUTES = 2
 HEARTBEAT_SECONDS = 30
+HELP_RETRY_SECONDS = 60 * 60
 GUIDES_URL = "https://docs.ethanshih.com/docs/nexus"
 STAFF_GUIDE_URL = f"{GUIDES_URL}/discord"
 VOLUNTEER_GUIDE_URL = f"{GUIDES_URL}/volunteer-guides/discord"
@@ -144,6 +155,7 @@ class Snapshot:
     verify_message_id: int | None
     # The layout again, with channels placed where the server has room (fit_to_server).
     relayout: Callable[[Occupancy], Layout]
+    help_post_id: int | None = None
 
     def role_key_for(self, role_id: int) -> str | None:
         return next((k for k, v in self.role_ids.items() if v == role_id), None)
@@ -245,6 +257,7 @@ def load_snapshot(db: Session, link_id: int) -> Snapshot:
         channel_ids=channel_ids,
         verify_message_id=link.verify_message_id,
         relayout=relayout,
+        help_post_id=link.help_post_id,
     )
 
 
@@ -268,6 +281,9 @@ class LiveChannel:
     parent_id: int | None
     position: int
     overwrites: dict[int, Overwrite]
+    # A forum's tag names and guidelines.
+    tags: frozenset[str] = frozenset()
+    topic: str | None = None
 
 
 @dataclass
@@ -279,6 +295,7 @@ class Live:
     bot_role_ids: set[int]
     bot_permissions: int
     verify_message_exists: bool
+    help_post_pinned: bool = False
 
     @property
     def everyone(self) -> LiveRole:
@@ -316,6 +333,8 @@ def parse_channels(data: list[dict[str, Any]]) -> dict[int, LiveChannel]:
                 int(o["id"]): Overwrite(o["type"], int(o["allow"]), int(o["deny"]))
                 for o in c.get("permission_overwrites", [])
             },
+            tags=frozenset(t["name"] for t in c.get("available_tags", [])),
+            topic=c.get("topic"),
         )
         for c in data
     }
@@ -337,6 +356,12 @@ async def fetch_live(rest: DiscordRest, snapshot: Snapshot) -> Live:
         and verify_id in channels
         and await rest.message_exists(verify_id, snapshot.verify_message_id)
     )
+    help_post = snapshot.help_post_id
+    help_post_pinned = bool(
+        snapshot.channel_ids.get(HELP_KEY) in channels
+        and help_post
+        and _pinned(await rest.channel(help_post))
+    )
     return Live(
         guild_id=snapshot.guild_id,
         owner_id=int(guild["owner_id"]),
@@ -345,6 +370,7 @@ async def fetch_live(rest: DiscordRest, snapshot: Snapshot) -> Live:
         bot_role_ids={r.id for r in bot_roles},
         bot_permissions=permissions,
         verify_message_exists=message_exists,
+        help_post_pinned=help_post_pinned,
     )
 
 
@@ -534,6 +560,10 @@ class Store:
         with self._link(link_id) as (_db, link):
             link.verify_message_id = message_id
 
+    def save_help_post(self, link_id: int, post_id: int) -> None:
+        with self._link(link_id) as (_db, link):
+            link.help_post_id = post_id
+
     def sync_later(self, link_id: int, seconds: float) -> None:
         with self._link(link_id) as (db, _link):
             mark_structure_later(db, link_id, timedelta(seconds=seconds))
@@ -551,6 +581,10 @@ class Context:
     renames_after: float | None = None
     # Channels moved into Archived in this run, in order, to go after what's already there.
     archived: list[int] = field(default_factory=list)
+    # Why Discord refused to create the #help forum.
+    help_refused: str | None = None
+    # What lobot couldn't set up in #help, for the sync's warning.
+    help_problems: list[str] = field(default_factory=list)
 
     @property
     def guild_id(self) -> int:
@@ -659,7 +693,14 @@ class CreateChannel(Action):
             fields["parent_id"] = str(parent_id)
         if self.position is not None:
             fields["position"] = self.position
-        channel = await ctx.rest.create_channel(ctx.guild_id, **fields)
+        try:
+            channel = await ctx.rest.create_channel(ctx.guild_id, **fields)
+        except Exception as exc:
+            # A refused forum leaves the rest of the server to build; the sync tries again.
+            if self.type != GUILD_FORUM or not discord_rest.refused(exc):
+                raise
+            ctx.help_refused = str(exc)
+            return
         ctx.channel_ids[self.key] = int(channel["id"])
         await ctx.save(ctx.store.save_channel, self.key, int(channel["id"]))
 
@@ -849,6 +890,78 @@ class PostVerifyMessage(Action):
         else:
             message = earlier
         await ctx.save(ctx.store.save_verify_message, int(message["id"]))
+
+
+@dataclass
+class SetUpHelp(Action):
+    """Adds #help's missing tags and, if it has none, its guidelines; then posts and pins its
+    guide post, or takes back lobot's own pinned post after lobot is added back."""
+
+    async def run(self, ctx: Context) -> None:
+        forum_id = ctx.channel_ids.get(HELP_KEY)
+        if forum_id is None:
+            return
+        forum = await ctx.rest.channel(forum_id) or {}
+        tags = forum.get("available_tags", [])
+        have = {t["name"] for t in tags}
+        missing = [name for name in HELP_TAGS if name not in have]
+        room = max(0, MAX_FORUM_TAGS - len(tags))
+        if skipped := missing[room:]:
+            ctx.help_problems.append(
+                f"#help has no room for lobot's {', '.join(skipped)} tags, since a forum holds "
+                f"{MAX_FORUM_TAGS}. Remove some of its other tags."
+            )
+        fields: dict[str, Any] = {}
+        if added := missing[:room]:
+            fields["available_tags"] = [
+                *tags,
+                *({"name": n, "emoji_name": HELP_TAGS[n], "moderated": True} for n in added),
+            ]
+        if not forum.get("topic"):
+            fields["topic"] = HELP_GUIDELINES
+        if fields:
+            await ctx.rest.edit_channel(forum_id, **fields)
+        post_id = ctx.snapshot.help_post_id
+        post = await ctx.rest.channel(post_id) if post_id else None
+        if post is None:
+            bot_id = await ctx.rest.me()
+            post = next(
+                (
+                    t
+                    for t in await ctx.rest.active_threads(ctx.guild_id)
+                    if int(t.get("parent_id") or 0) == forum_id
+                    and int(t.get("owner_id") or 0) == bot_id
+                    and _pinned(t)
+                ),
+                None,
+            )
+            created = post is None
+            if post is None:
+                post = await ctx.rest.create_forum_post(forum_id, **guide_post())
+            # Saved before pinning, so a failed pin can't leave a post the next sync won't find.
+            await ctx.save(ctx.store.save_help_post, int(post["id"]))
+            if created:
+                # Pinned inside the post too, like a request's first message.
+                try:
+                    await ctx.rest.pin_message(int(post["id"]), int(post["id"]))
+                except Exception:
+                    discord_rest.log_failure(log, "Couldn't pin the #help guide's message")
+        if _pinned(post):
+            return
+        try:
+            # An unpinned post may have auto-archived, and Discord won't edit an archived one.
+            await ctx.rest.edit_channel(int(post["id"]), flags=PINNED_THREAD, archived=False)
+        except Exception as exc:
+            if not discord_rest.refused(exc):
+                raise
+            ctx.help_problems.append(
+                f"Discord wouldn't pin lobot's Request help post in #help ({exc}). "
+                "Unpin the other pinned post there."
+            )
+
+
+def _pinned(thread: dict[str, Any] | None) -> bool:
+    return bool(thread and thread.get("flags", 0) & PINNED_THREAD)
 
 
 def _shown(message: dict[str, Any]) -> tuple[Any, ...]:
@@ -1045,6 +1158,15 @@ def _category_overwrites(key: str, staff: list[str]) -> OverwriteSpec:
     return everyone | {k: (staff_allow(key), 0) for k in staff}
 
 
+def _fixed_overwrites(spec: FixedChannelSpec, staff: list[str]) -> OverwriteSpec:
+    """A fixed channel's category's overwrites; in the #help forum, only lobot starts posts and
+    everyone replies."""
+    overwrites = _category_overwrites(spec.category_key, staff)
+    if spec.forum:
+        overwrites[EVERYONE] = (SEND_MESSAGES_IN_THREADS, SEND_MESSAGES)
+    return overwrites
+
+
 def _verify_overwrites(staff: list[str]) -> OverwriteSpec:
     return {
         EVERYONE: (VERIFY_EVERYONE_ALLOW, VERIFY_EVERYONE_DENY),
@@ -1163,16 +1285,33 @@ def above_bot_message(names: set[str]) -> str | None:
     return f"{MOVE_ABOVE_LOBOT} {listed}. lobot can't give or remove {pronoun}."
 
 
-def sync_warning(above_bot: set[str], renames_after: float | None) -> str | None:
-    """The warning a whole-server sync leaves: roles above lobot's, and renames Discord refused
+@dataclass(frozen=True)
+class Outcome:
+    """What a run left for a later sync: the seconds until Discord allows the renames it
+    refused, why it refused to create the #help forum, and what else #help is missing."""
+
+    renames_after: float | None = None
+    help_refused: str | None = None
+    help_problems: tuple[str, ...] = ()
+
+
+def sync_warning(above_bot: set[str], outcome: Outcome | None) -> str | None:
+    """The warning a whole-server sync leaves: roles above lobot's, and what Discord refused
     for now."""
     parts = [above_bot_message(above_bot)]
-    if renames_after is not None:
-        minutes = max(1, math.ceil(renames_after / 60))
+    if outcome is not None and outcome.renames_after is not None:
+        minutes = max(1, math.ceil(outcome.renames_after / 60))
         parts.append(
             "Discord limits how often a channel can be renamed, so lobot will finish renaming "
             f"channels in about {minutes} minute{'' if minutes == 1 else 's'}."
         )
+    if outcome is not None and outcome.help_refused is not None:
+        parts.append(
+            f"Discord wouldn't create the #help forum ({outcome.help_refused}), so help "
+            "requests are off. lobot will try again within an hour."
+        )
+    if outcome is not None:
+        parts.extend(outcome.help_problems)
     return " ".join(p for p in parts if p) or None
 
 
@@ -1455,14 +1594,20 @@ class _Planner:
             self.plan_object(
                 spec.key,
                 spec.name,
-                GUILD_TEXT,
+                GUILD_FORUM if spec.forum else GUILD_TEXT,
                 spec.category_key,
-                _category_overwrites(spec.category_key, self.staff_keys),
+                _fixed_overwrites(spec, self.staff_keys),
                 label=f"#{spec.name}",
             )
 
+    def plan_help(self) -> None:
+        forum_id = self.channels.get(HELP_KEY)
+        forum = self.live.channels.get(forum_id) if forum_id else None
+        ready = forum is not None and set(HELP_TAGS) <= forum.tags and bool(forum.topic)
+        if not ready or not self.live.help_post_pinned:
+            self.add(SetUpHelp(CREATE, "#help tags, guidelines, and pinned post"))
+
     def plan_general_channels(self) -> None:
-        names = {c.key: c.name for c in self.s.layout.categories}
         for spec in self.s.layout.general_channels:
             self.plan_object(
                 spec.key,
@@ -1470,7 +1615,7 @@ class _Planner:
                 GUILD_TEXT,
                 spec.category_key,
                 _event_channel_overwrites(spec, self.staff_keys),
-                label=f"#{spec.name} in {names[spec.category_key]}",
+                label=f"#{spec.name}",
                 in_place=True,
             )
 
@@ -1718,6 +1863,7 @@ def plan_server(snapshot: Snapshot, live: Live, mode: Mode) -> tuple[Plan, _Plan
     planner.plan_categories()
     planner.plan_channels()
     planner.plan_fixed_channels()
+    planner.plan_help()
     planner.plan_general_channels()
     planner.plan_verify()
     planner.plan_archived_categories()
@@ -1786,10 +1932,14 @@ ALREADY_BUILT = (
     "This server is already built, and lobot keeps it in step with NEXUS on its own. To undo "
     "hand edits to permissions, reset it."
 )
-NOT_IN_LAYOUT = (
-    "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or archives "
-    "it; run /sync to do that now."
-)
+
+
+def _not_in_layout() -> str:
+    # Shown only in Discord: a scoped reset is a /reset option.
+    return (
+        "NEXUS's layout no longer has a place for this channel. lobot's next sync moves or "
+        f"archives it; run {mention('sync')} to do that now."
+    )
 
 
 def plan_scoped_reset(snapshot: Snapshot, live: Live, target: Target) -> Plan:
@@ -1896,7 +2046,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
         _reset_fixed_channel(planner, fixed[key], channel)
         return
     if key not in categories:
-        plan.blockers.append(NOT_IN_LAYOUT)
+        plan.blockers.append(_not_in_layout())
         return
     category = categories[key]
     planner.align_object(
@@ -1920,7 +2070,7 @@ def _plan_channel_reset(planner: _Planner, snapshot: Snapshot, live: Live, chann
 
 def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(NOT_IN_LAYOUT)
+        planner.plan.blockers.append(_not_in_layout())
         return
     planner.align_object(
         spec.key,
@@ -1934,14 +2084,14 @@ def _reset_event_channel(planner: _Planner, spec: ChannelSpec, channel: LiveChan
 
 def _reset_fixed_channel(planner: _Planner, spec: FixedChannelSpec, channel: LiveChannel) -> None:
     if planner.channels.get(spec.category_key) is None:
-        planner.plan.blockers.append(NOT_IN_LAYOUT)
+        planner.plan.blockers.append(_not_in_layout())
         return
     planner.align_object(
         spec.key,
         channel,
         spec.name,
         spec.category_key,
-        _category_overwrites(spec.category_key, planner.staff_keys),
+        _fixed_overwrites(spec, planner.staff_keys),
         label=f"#{spec.name}",
     )
 
@@ -1965,9 +2115,9 @@ async def execute(
     rest: DiscordRest,
     store: Store,
     progress: Progress | None = None,
-) -> float | None:
+) -> Outcome:
     """Runs the plan's actions in order. A rename Discord refuses for now is left to a sync once
-    it allows it; returns the seconds until then, if any."""
+    it allows it, and a refused #help forum to a sync within the hour."""
     ctx = Context(
         rest=rest,
         store=store,
@@ -1981,9 +2131,10 @@ async def execute(
         await action.run(ctx)
         if progress is not None:
             await progress(done, total)
-    if ctx.renames_after is not None:
-        await ctx.save(store.sync_later, ctx.renames_after)
-    return ctx.renames_after
+    later = [ctx.renames_after, HELP_RETRY_SECONDS if ctx.help_refused else None]
+    if waits := [s for s in later if s is not None]:
+        await ctx.save(store.sync_later, min(waits))
+    return Outcome(ctx.renames_after, ctx.help_refused, tuple(ctx.help_problems))
 
 
 @contextlib.asynccontextmanager
@@ -2172,13 +2323,13 @@ async def run_build(
     previewed: str | None = None,
     claim: BuildClaim | None = None,
     progress: Progress | None = None,
-) -> tuple[str | None, float | None]:
+) -> tuple[str | None, Outcome | None]:
     """Runs a build the caller already claimed, and records how it ended. Returns the error, if
-    it failed, and execute's seconds until held renames can run. With `previewed`, a preview's
+    it failed, and what execute left for a later sync, if it ran. With `previewed`, a preview's
     Plan.digest, it does nothing if the plan changed, and with the `claim` too it leaves the last
     build's status as it was, since nothing ran."""
     error = None
-    renames_after = None
+    outcome = None
     gone = False
     store = Store(session_scope)
     try:
@@ -2191,7 +2342,7 @@ async def run_build(
             elif previewed is not None and plan.digest() != previewed:
                 error = PLAN_CHANGED
             else:
-                renames_after = await execute(
+                outcome = await execute(
                     plan, snapshot, live, discord_rest.get_rest(), store, progress
                 )
     except Exception as exc:
@@ -2213,4 +2364,4 @@ async def run_build(
                 mark_removed(db, link)
 
     await asyncio.to_thread(finish)
-    return error, renames_after
+    return error, outcome

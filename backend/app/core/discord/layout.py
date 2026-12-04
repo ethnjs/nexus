@@ -103,10 +103,12 @@ class FixedChannelSpec:
     key: str
     name: str
     category_key: str
+    forum: bool = False
 
 
 INFORMATION_KEY = "information"
 VOLUNTEERS_KEY = "volunteers"
+HELP_KEY = "help"
 FIXED_CATEGORIES = (
     CategorySpec(INFORMATION_KEY, "Information"),
     CategorySpec(VOLUNTEERS_KEY, "Volunteers"),
@@ -115,6 +117,7 @@ FIXED_CHANNELS = (
     FixedChannelSpec("announcements", "announcements", INFORMATION_KEY),
     FixedChannelSpec("useful-links", "useful-links", INFORMATION_KEY),
     FixedChannelSpec("general", "general", VOLUNTEERS_KEY),
+    FixedChannelSpec(HELP_KEY, "help", VOLUNTEERS_KEY, forum=True),
     FixedChannelSpec("random", "random", VOLUNTEERS_KEY),
 )
 FIXED_CHANNEL_KEYS = frozenset(c.key for c in FIXED_CHANNELS)

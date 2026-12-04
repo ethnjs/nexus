@@ -301,6 +301,7 @@ class TestCategories:
             ("information", "announcements"),
             ("information", "useful-links"),
             ("volunteers", "general"),
+            ("volunteers", "help"),
             ("volunteers", "random"),
         ]
         assert layout.channels == ()

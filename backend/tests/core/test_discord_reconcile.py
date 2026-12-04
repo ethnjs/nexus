@@ -98,7 +98,8 @@ async def built(db, link, guild, scope, td_user):
     db.commit()
     guild.join(TD_DISCORD)
     assert claim_build(db, link.id)
-    assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (None, None)
+    error, _ = await run_build(link.id, reset=False, target=None, session_scope=scope)
+    assert error is None
     db.refresh(link)
     await _sync(scope)
     return link
@@ -576,7 +577,7 @@ class TestStructure:
                 channel["parent_id"] = None
         await self._full(db, built, scope)
         new = guild.channel("Volunteers", GUILD_CATEGORY)
-        assert sorted(guild.children(new)) == ["general", "random"]
+        assert sorted(guild.children(new)) == ["general", "help", "random"]
 
     async def test_a_staff_overwrite_comes_back_with_posting_in_information(
         self, db, built, guild, scope, mock_discord_rest
@@ -926,10 +927,8 @@ class TestMergedChannels:
         link.merge_divisions = True
         db.commit()
         assert claim_build(db, link.id)
-        assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (
-            None,
-            None,
-        )
+        error, _ = await run_build(link.id, reset=False, target=None, session_scope=scope)
+        assert error is None
         await _sync(scope)
         return catalog
 

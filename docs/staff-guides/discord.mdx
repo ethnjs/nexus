@@ -67,7 +67,8 @@ New roles get no color. Set colors, icons, and hoist yourself; lobot never chang
 ### Channels
 
 - **`#verify`** is at the top. lobot takes View Channels away from `@everyone` and gives it to **Verified**, so anyone who isn't verified sees only `#verify`. It has a **Verify** button and a **Link your NEXUS account** button.
-- **Information** (`#announcements`, `#useful-links`, staff post only) and **Volunteers** (`#general`, `#random`, open to every verified member) are in every server. An existing `#general` is moved into Volunteers.
+- **Information** (`#announcements`, `#useful-links`, staff post only) and **Volunteers** (`#general`, `#help`, `#random`, open to every verified member) are in every server. An existing `#general` is moved into Volunteers.
+- **`#help`** is a forum where volunteers ask for help. See [Help requests](#help-requests).
 - **Event channels:** one per event, like `#circuit-lab-c`, visible to that event's volunteers and to staff.
 - **A channel per category, named for it** (like `#rowland-hall`), open to everyone with an event there and to staff.
 - **Categories by** groups channels into a category for each **Building**, **Zone**, **Event category** (like **Earth & Space Science**) or **Format** (**Build**, **Hybrid** or **Test Events**). Events without one go in **Other Events**. Discord allows 50 channels in a category, so lobot adds a second one, like **Science Building (2)**, when one is full.
@@ -107,6 +108,19 @@ lobot also recreates anything of its own that's deleted in Discord, and puts its
 
 Colors, icons, topics, slowmode and overwrites you add for your own roles are never changed. Role permissions and channel overwrites you change by hand stay until you reset.
 
+## Help requests
+
+Volunteers can't start posts in `#help` themselves. The forum's guidelines point them to the pinned post, whose **Request help** button opens a form. You can rewrite the guidelines; lobot fills them in only when they're empty. The form asks for:
+
+- **Urgency:** Non-urgent, Semi-urgent, or Urgent. It becomes the post's tag.
+- **Event:** one of their own events, or **Other**.
+- **Title** and **Details.**
+
+lobot posts the request as `[Event] Title`, with the event's building and rooms, and pings the zone runners for that event's zone, meaning anyone assigned to that zone in NEXUS who has linked Discord. If the request is **Other**, the event isn't in a zone, or none of that zone's runners has linked Discord, lobot pings every zone runner on the track. Every verified member can see each post and reply in it.
+
+- **Mark resolved** swaps the post's urgency tag for **Resolved**, so filtering by an urgency shows only open requests, and lobot says in the post who resolved it. **Reopen**, or `/reopen` run in the post, puts the urgency tag back. The original poster, the zone runners pinged, and staff can do either.
+- **Edit request** lets the original poster, or staff, change the answers. Edits don't ping anyone again. If someone else edited the request after you opened the form, lobot asks you to open it again. Discord lets a post be renamed only twice in 10 minutes, so a title change may have to wait.
+
 ## Commands
 
 Type `/` in a channel of a linked server to see lobot's commands.
@@ -115,6 +129,7 @@ Type `/` in a channel of a linked server to see lobot's commands.
 |---|---|---|
 | `/link` | Anyone | Replies with a button that links your Discord account to NEXUS. Works in `#verify`, the only channel people see before linking. |
 | `/whoami` | Anyone | Shows your linked NEXUS account, your roles, and your events with shift times in your own time zone. |
+| `/reopen` | The original poster, the zone runners pinged, and staff | Run in a resolved `#help` post: reopens it, like its **Reopen** button. |
 | `/sync` | Manage Discord | Syncs the whole server now. The reply shows the last sync's error or warning, if any. |
 | `/setup` | Manage Discord | Previews the build, then runs it when you click **Confirm**. It builds a server only once. |
 | `/reset` | Manage Discord | Previews putting the server back to NEXUS's defaults, then does it when you click **Confirm**. Add `role:` or `channel:` to reset just one of lobot's roles, channels or categories. |
@@ -166,6 +181,12 @@ Only one build or reset runs at a time. **Settings → Discord** shows **Buildin
 
 **Someone's roles didn't change after an edit in NEXUS.**
 Check that they've linked the Discord account they're using (they can run `/whoami`) and that their role or assignment is on this server's track. Run `/sync` to check everyone now.
+
+**The sync warning says Discord wouldn't create the #help forum.**
+lobot builds everything else and tries again within an hour. Help requests are off until `#help` exists.
+
+**The sync warning says `#help` has no room for lobot's tags, or Discord wouldn't pin its post.**
+A forum holds 20 tags, and Discord limits how many posts can be pinned in one. Remove some of your own tags, or unpin your own post in `#help`, and the next sync adds the tags or pins lobot's post with the **Request help** button.
 
 **The Discord page says "Discord isn't available".**
 Discord isn't turned on for this NEXUS deployment.
