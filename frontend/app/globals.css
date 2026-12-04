@@ -126,10 +126,6 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  /* Standalone pages that scroll the document (forms, onboarding) would bounce
-     their sticky Topbar with it. Pages that scroll an inner pane, like the app
-     shell and settings, still bounce their content. */
-  overscroll-behavior-y: none;
 }
 
 body {
