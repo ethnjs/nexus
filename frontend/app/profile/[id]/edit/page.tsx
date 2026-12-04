@@ -290,7 +290,7 @@ export default function ProfileEditPage() {
   // ── Loading / error states ─────────────────────────────────────────────
   if (authLoading || (!original && !loadError)) {
     return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+      <div className={shell.standalone}>
         <Topbar showWordmark showAvatar />
         <LoadingState />
       </div>
@@ -299,7 +299,7 @@ export default function ProfileEditPage() {
 
   if (loadError || !original) {
     return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+      <div className={shell.standalone}>
         <Topbar showWordmark showAvatar />
         <div
           style={{
