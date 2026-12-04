@@ -22,6 +22,7 @@ interface ZoneCardProps<L, M> {
   locked: boolean;
   lockedReason?: string;
   membersLocked: boolean;
+  membersLockedReason?: string;
   locations: ZoneTagChip[];
   locationOptions: ZoneTagOption<L>[];
   /** The rooms and events the rules reach, under the Location field. */
@@ -48,6 +49,7 @@ export function ZoneCard<L, M>({
   locked,
   lockedReason,
   membersLocked,
+  membersLockedReason,
   locations,
   locationOptions,
   contents,
@@ -126,15 +128,21 @@ export function ZoneCard<L, M>({
 
         {members && (
           <Section label="Members">
-            <ZoneTagField
-              chips={members}
-              options={memberOptions}
-              locked={membersLocked}
-              placeholder="Add a member…"
-              emptyMessage="No matching members"
-              onAdd={onAddMember}
-              onRemove={onRemoveMember}
-            />
+            <Tooltip
+              variant="info"
+              message={membersLocked ? (membersLockedReason ?? "") : ""}
+              style={{ display: "block" }}
+            >
+              <ZoneTagField
+                chips={members}
+                options={memberOptions}
+                locked={membersLocked}
+                placeholder="Add a member…"
+                emptyMessage="No matching members"
+                onAdd={onAddMember}
+                onRemove={onRemoveMember}
+              />
+            </Tooltip>
           </Section>
         )}
       </Card>

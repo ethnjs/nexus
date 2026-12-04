@@ -781,6 +781,7 @@ export default function ZonesPage() {
                     : "You need the manage events permission to edit zones."
                 }
                 membersLocked={isArchived}
+                membersLockedReason={archivedReason}
                 locations={zone.members.map((rule) => ({
                   key: ruleKey(rule),
                   dragId: zoneDragId({
