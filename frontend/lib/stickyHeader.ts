@@ -8,9 +8,18 @@
  * card that never scrolls vertically. So while the table fits its card, the
  * card is switched to overflow-x: clip, which isn't a scroll container, and
  * sticky pins against the page. Only a table wider than its card keeps
- * sideways scrolling, and there the header is translated instead — a frame
- * behind a fast scroll, since scrolling runs off the main thread.
+ * sideways scrolling, and there the header is translated instead, by an
+ * animation on the scroller's ScrollTimeline so it moves on the compositor in
+ * step with the scroll. Without ScrollTimeline it's set per frame, a frame
+ * behind a fast scroll.
  */
+declare const ScrollTimeline:
+  | (new (options: {
+      source: Element;
+      axis: "block";
+    }) => AnimationTimeline)
+  | undefined;
+
 export function stickyHeader(header: HTMLElement | null) {
   if (!header) return;
   const table = header.parentElement;
@@ -23,6 +32,10 @@ export function stickyHeader(header: HTMLElement | null) {
   let scrollerPaddingTop = "";
   let offset = 0;
   let frame = 0;
+  let pinned: Animation | null = null;
+  let pinnedSource: HTMLElement | null = null;
+  let pinnedAt = [0, 0, 0];
+  let content: Element[] = [];
   // Scrolling moves things without changing these, so only a resize or a column change re-measures.
   let stale = true;
 
@@ -55,10 +68,55 @@ export function stickyHeader(header: HTMLElement | null) {
     header.style.transform = offset ? `translateY(${offset}px)` : "";
   }
 
+  function unpin() {
+    pinned?.cancel();
+    pinned = null;
+    pinnedSource = null;
+  }
+
+  // Translates by clamp(scrollTop - start, 0, room), as keyframes over the
+  // timeline's 0..max scroll range. Changes are applied to the running
+  // animation, since a replacement renders a frame untranslated before it starts.
+  function pin(source: HTMLElement, start: number, room: number) {
+    if (!header || typeof ScrollTimeline === "undefined") return;
+    const max = source.scrollHeight - source.clientHeight;
+    if (max <= 0) return unpin();
+    const at = [start, room, max];
+    if (pinned && source === pinnedSource && at.every((n, i) => Math.abs(n - pinnedAt[i]) < 0.5))
+      return;
+    pinnedAt = at;
+    const stops = [0, start, start + room, max].filter((s) => s >= 0 && s <= max);
+    const keyframes = stops
+      .sort((a, b) => a - b)
+      .map((s) => ({
+        offset: s / max,
+        transform: `translateY(${Math.max(0, Math.min(s - start, room))}px)`,
+      }));
+    if (pinned?.effect instanceof KeyframeEffect && source === pinnedSource) {
+      pinned.effect.setKeyframes(keyframes);
+      return;
+    }
+    pinned?.cancel();
+    pinnedSource = source;
+    pinned = header.animate(keyframes, {
+      timeline: new ScrollTimeline({ source, axis: "block" }),
+      fill: "both",
+    });
+  }
+
   function measure() {
     measureFit();
     scroller = verticalScroller();
     scrollerPaddingTop = scroller ? getComputedStyle(scroller).paddingTop : "";
+    // Content added or resized elsewhere in the scroller moves the table or changes
+    // the scroll range without a scroll event, and the pinned keyframes depend on both.
+    const next = scroller ? [...scroller.children] : [];
+    if (next.length === content.length && next.every((el, i) => el === content[i])) return;
+    contentObserver.disconnect();
+    contentList.disconnect();
+    content = next;
+    for (const el of content) contentObserver.observe(el);
+    if (scroller) contentList.observe(scroller, { childList: true });
   }
 
   function place() {
@@ -76,10 +134,20 @@ export function stickyHeader(header: HTMLElement | null) {
       const top = scroller ? `-${scrollerPaddingTop}` : "";
       if (header.style.top !== top) header.style.top = top;
       setOffset(0);
+      unpin();
       header.dataset.stuck =
         scroller && header.getBoundingClientRect().top <= scrollerTop + 0.5 ? "true" : "";
       return;
     }
+    if (scroller && typeof ScrollTimeline !== "undefined") {
+      // The header is the table's first row, so its untranslated top is the table's.
+      const tableRect = table.getBoundingClientRect();
+      const start = scroller.scrollTop + tableRect.top - scrollerTop;
+      pin(scroller, start, tableRect.height - header.offsetHeight);
+      header.dataset.stuck = scroller.scrollTop > start ? "true" : "";
+      return;
+    }
+    unpin();
     let next = 0;
     if (scroller) {
       const naturalTop = header.getBoundingClientRect().top - offset;
@@ -105,6 +173,8 @@ export function stickyHeader(header: HTMLElement | null) {
   const observer = new ResizeObserver(remeasure);
   observer.observe(table);
   observer.observe(card);
+  const contentObserver = new ResizeObserver(remeasure);
+  const contentList = new MutationObserver(remeasure);
   // grid-template-columns is set inline, and a column turned on may not resize anything.
   const columns = new MutationObserver(remeasure);
   columns.observe(table, { attributes: true, attributeFilter: ["style"] });
@@ -116,9 +186,12 @@ export function stickyHeader(header: HTMLElement | null) {
     document.removeEventListener("scroll", schedule, { capture: true });
     window.removeEventListener("resize", remeasure);
     observer.disconnect();
+    contentObserver.disconnect();
+    contentList.disconnect();
     columns.disconnect();
     table.removeEventListener("transitionend", remeasure);
     cancelAnimationFrame(frame);
+    unpin();
     if (cardScrolls) card.style.overflowX = "";
   };
 }
