@@ -1,8 +1,10 @@
 """Tests for /tournaments/{tournament_id}/buildings/ (TournamentBuilding)."""
 
+from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.models.models import (
     TournamentEventTrack,
     TournamentEventTrackRoom,
+    TournamentRole,
     TournamentRoom,
     TournamentTrack,
 )
@@ -274,6 +276,28 @@ def test_buildings_require_manage_events(client, db, td_user, other_tournament):
     login(client, "td@test.com", "tdpass")
     base = f"/tournaments/{other_tournament.id}/buildings/"
     assert client.get(base).status_code == 403
+    assert client.post(base, json={"name": "Sneaky", "track_ids": [1]}).status_code == 403
+    assert client.patch(f"{base}1/", json={"name": "Nope"}).status_code == 403
+    assert client.delete(f"{base}1/").status_code == 403
+
+
+def test_manage_members_alone_can_list_buildings_but_not_edit_them(
+    client, db, td_user, other_tournament
+):
+    db.add(
+        TournamentRole(
+            tournament_id=other_tournament.id,
+            label="Roster Only",
+            permissions=[MANAGE_MEMBERS],
+            rank=25,
+        )
+    )
+    db.commit()
+    grant_role(db, other_tournament, td_user, "Roster Only")
+    login(client, "td@test.com", "tdpass")
+    base = f"/tournaments/{other_tournament.id}/buildings/"
+
+    assert client.get(base).status_code == 200
     assert client.post(base, json={"name": "Sneaky", "track_ids": [1]}).status_code == 403
     assert client.patch(f"{base}1/", json={"name": "Nope"}).status_code == 403
     assert client.delete(f"{base}1/").status_code == 403

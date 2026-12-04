@@ -61,8 +61,10 @@ export function TournamentSidebar({ onExpandedChange, tournamentId }: Tournament
             icon: <IconBuilding size={17} />,
             label: "Buildings",
           },
-          { key: "zones", href: `${base}/zones`, icon: <IconLocation size={17} />, label: "Zones" },
         ]
+      : []),
+    ...(canManageEvents || canManageMembers
+      ? [{ key: "zones", href: `${base}/zones`, icon: <IconLocation size={17} />, label: "Zones" }]
       : []),
     ...(canManageMembers
       ? [

@@ -13,12 +13,15 @@ import { Card } from "@/components/ui/Card";
 import { EditableText } from "@/components/ui/EditableText";
 import { IconTrash } from "@/components/ui/Icons";
 import table from "@/components/ui/Table.module.css";
+import { Tooltip } from "@/components/ui/Tooltip";
 import type { Zone } from "@/lib/api";
 
 interface ZoneCardProps<L, M> {
   zone: Zone;
+  /** Locks renaming, deleting and the Location field. */
   locked: boolean;
   lockedReason?: string;
+  membersLocked: boolean;
   locations: ZoneTagChip[];
   locationOptions: ZoneTagOption<L>[];
   /** The rooms and events the rules reach, under the Location field. */
@@ -44,6 +47,7 @@ export function ZoneCard<L, M>({
   zone,
   locked,
   lockedReason,
+  membersLocked,
   locations,
   locationOptions,
   contents,
@@ -59,7 +63,7 @@ export function ZoneCard<L, M>({
   const reached = zone.event_ids.length;
   const { setNodeRef, isOver, active } = useDroppable({
     id: zoneDropId(zone.id),
-    disabled: locked,
+    disabled: locked && membersLocked,
     data: { label: zone.name },
   });
   const drag = active ? parseZoneDragId(String(active.id)) : null;
@@ -102,15 +106,21 @@ export function ZoneCard<L, M>({
         </div>
 
         <Section label="Location" aside={`${reached} ${reached === 1 ? "event" : "events"}`}>
-          <ZoneTagField
-            chips={locations}
-            options={locationOptions}
-            locked={locked}
-            placeholder="Add a building, floor, room or event…"
-            emptyMessage="Nothing matches on this day"
-            onAdd={onAddLocation}
-            onRemove={onRemoveLocation}
-          />
+          <Tooltip
+            variant="info"
+            message={locked ? (lockedReason ?? "") : ""}
+            style={{ width: "100%" }}
+          >
+            <ZoneTagField
+              chips={locations}
+              options={locationOptions}
+              locked={locked}
+              placeholder="Add a building, floor, room or event…"
+              emptyMessage="Nothing matches on this day"
+              onAdd={onAddLocation}
+              onRemove={onRemoveLocation}
+            />
+          </Tooltip>
           <div style={{ marginTop: "10px" }}>{contents}</div>
         </Section>
 
@@ -119,7 +129,7 @@ export function ZoneCard<L, M>({
             <ZoneTagField
               chips={members}
               options={memberOptions}
-              locked={locked}
+              locked={membersLocked}
               placeholder="Add a member…"
               emptyMessage="No matching members"
               onAdd={onAddMember}

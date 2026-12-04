@@ -10,6 +10,7 @@ from app.core.tournament.assignments import authorize_role_grant
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
+    require_any_permission,
     require_permission,
 )
 from app.core.tournament.zones import (
@@ -185,7 +186,8 @@ def list_zones(
     tournament_id: int,
     track_id: int = Query(...),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission(MANAGE_EVENTS)),
+    # MANAGE_MEMBERS too: staffing zones needs the zone list. Zone writes stay MANAGE_EVENTS.
+    current_user: User = Depends(require_any_permission(MANAGE_EVENTS, MANAGE_MEMBERS)),
 ):
     get_tournament(tournament_id, db)
     _get_track(db, tournament_id, track_id)
