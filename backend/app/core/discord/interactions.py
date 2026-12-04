@@ -568,19 +568,22 @@ def _post_help_request(
     )
     event = next((e for e in events if e.id == answers.event_id), None)
     runners = discord_help.runners_for(db, link, answers.event_id)
+    content, listed = discord_help.post_content(
+        request, event, discord_help.location(db, link, event), runners
+    )
     message = {
-        "content": discord_help.post_content(
-            request, event, discord_help.location(db, link, event), runners
-        ),
+        "content": content,
         "components": discord_help.post_buttons(resolved=False),
         "allowed_mentions": {"parse": [], "users": discord_help.pings(runners)},
     }
+    overflow = None if listed else discord_help.runner_pings("**Zone runners:**", runners)
     schedule(
         _create_help_post,
         request,
         forum_id,
         discord_help.thread_name(event, answers.title),
         message,
+        overflow,
         payload["token"],
         cooldown_key,
     )
@@ -603,9 +606,11 @@ async def _create_help_post(
     forum_id: int,
     name: str,
     message: dict[str, Any],
+    overflow: dict[str, Any] | None,
     token: str,
     cooldown_key: tuple[int, int],
 ) -> None:
+    """Posts the request, then `overflow`, the runners' pings when the post can't list them."""
     rest = discord_rest.get_rest()
     try:
         tags = await _help_tags(forum_id)
@@ -630,6 +635,13 @@ async def _create_help_post(
 
     # The commit expires `request` and the session then closes, so it can't be read after this.
     await asyncio.to_thread(save)
+    if overflow is not None:
+        try:
+            await rest.send_message(thread_id, overflow)
+        except Exception:
+            discord_rest.log_failure(
+                log, "Couldn't ping the runners for help request %s", thread_id
+            )
     try:
         await rest.pin_message(thread_id, thread_id)
     except Exception:
@@ -781,23 +793,26 @@ def _save_help_request(
     answers = discord_help.read_form(form_values(payload["data"]), events)
     if isinstance(answers, str):
         return reply(answers)
+    moved = answers.event_id != request.tournament_event_id
     request.urgency = answers.urgency
     request.tournament_event_id = answers.event_id
     request.title = answers.title
     request.details = answers.details
     event = next((e for e in events if e.id == answers.event_id), None)
-    content = discord_help.post_content(
-        request,
-        event,
-        discord_help.location(db, link, event),
-        discord_help.runners_for(db, link, answers.event_id),
+    runners = discord_help.runners_for(db, link, answers.event_id)
+    content, _ = discord_help.post_content(
+        request, event, discord_help.location(db, link, event), runners
     )
+    # Edits don't ping, so a request moved to another event pings that event's runners anew.
+    lead = f"This request is now about **{discord_help.event_label(event)}**. Zone runners:"
+    pings = discord_help.runner_pings(lead, runners) if moved and runners else None
     db.commit()
     schedule(
         _update_help_post,
         request.id,
         request.thread_id,
         content,
+        pings,
         discord_help.thread_name(event, answers.title),
         payload["token"],
     )
@@ -805,9 +820,14 @@ def _save_help_request(
 
 
 async def _update_help_post(
-    request_id: int, thread_id: int, content: str, name: str, token: str
+    request_id: int,
+    thread_id: int,
+    content: str,
+    pings: dict[str, Any] | None,
+    name: str,
+    token: str,
 ) -> None:
-    """Edits never ping: the runners were pinged when the request was posted."""
+    """Edits the post, then sends `pings`, since an edit's new mentions don't notify anyone."""
     rest = discord_rest.get_rest()
     wait = None
     try:
@@ -824,6 +844,8 @@ async def _update_help_post(
         await rest.edit_message(
             thread_id, thread_id, {"content": content, "allowed_mentions": {"parse": []}}
         )
+        if pings is not None:
+            await rest.send_message(thread_id, pings)
         if thread.get("name") != name:
             wait = await rest.rename_channel(thread_id, name)
     except Exception:

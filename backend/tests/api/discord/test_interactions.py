@@ -991,6 +991,28 @@ class TestHelpRequests:
         assert _request_help(client, "other").json()["type"] == 5
         assert len(_requests(guild)) == 1
 
+    def test_runners_that_dont_fit_are_pinged_in_a_message_of_their_own(
+        self, client, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        runners = [discord_help.Runner(n, None, 10**17 + n) for n in range(100)]
+        monkeypatch.setattr("app.core.discord.help.runners_for", lambda *_: runners)
+
+        async def unpinnable(channel_id, message_id):
+            raise OSError("Discord is down")
+
+        # The pings matter more than the pin, so a failed pin doesn't hold them back.
+        mock_discord_rest.pin_message = unpinnable
+        _request_help(client, "other")
+        post = _only_post(guild)
+        thread = int(post["id"])
+        starter = _starter(mock_discord_rest, post)
+        assert "**Zone runners:** 100, too many to list here" in starter["content"]
+        assert starter["content"].endswith("Two AA, please.")
+        pings = list(mock_discord_rest.posted[thread].values())[-1]
+        assert pings["content"].startswith(f"**Zone runners:** <@{10**17}>")
+        assert len(pings["content"]) <= 2000
+        assert len(pings["allowed_mentions"]["users"]) == 100
+
     def test_resolve_and_reopen(self, client, db, help_scene, guild, mock_discord_rest):
         _request_help(client, str(help_scene["event"].id))
         post = _only_post(guild)
@@ -1066,7 +1088,7 @@ class TestHelpRequests:
         request.resolved_at = utcnow()
         db.commit()
         update = interactions._update_help_post(
-            request.id, int(post["id"]), "Edited.", post["name"], "form-token"
+            request.id, int(post["id"]), "Edited.", None, post["name"], "form-token"
         )
         asyncio.run(update)
         assert _tag_names(guild, post) == {"Resolved"}
@@ -1124,6 +1146,24 @@ class TestHelpRequests:
             "This request changed since you opened the form. Open it again."
         )
         assert db.query(DiscordHelpRequest).one().urgency == "semi-urgent"
+
+    def test_an_edit_to_another_event_pings_its_runners(
+        self, client, help_scene, guild, mock_discord_rest
+    ):
+        _request_help(client, "other")
+        thread = int(_only_post(guild)["id"])
+        values = {
+            "urgency": "urgent",
+            "event": str(help_scene["event"].id),
+            "title": "Need batteries",
+            "details": "Two AA, please.",
+        }
+        _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
+        pings = list(mock_discord_rest.posted[thread].values())[-1]
+        assert pings["content"] == (
+            f"This request is now about **Circuit Lab C**. Zone runners: <@{ZONE_A_RUNNER}>"
+        )
+        assert pings["allowed_mentions"] == {"parse": [], "users": [ZONE_A_RUNNER]}
 
     def test_the_edit_form_keeps_to_25_events(
         self, client, db, help_scene, guild, td_tournament, track_id, monkeypatch

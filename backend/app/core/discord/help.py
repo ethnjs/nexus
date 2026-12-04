@@ -43,6 +43,7 @@ MAX_TITLE = 80
 MAX_DETAILS = 1500
 # Discord pings at most 100 users a message.
 MAX_PINGS = 100
+MAX_MESSAGE = 2000
 
 # The forum's guidelines, shown above its posts while the New Post button is grayed out.
 GUIDELINES = (
@@ -171,17 +172,23 @@ def location(db: Session, link: DiscordGuildLink, event: TournamentEvent | None)
     return f"{building.short_name or building.name} {', '.join(r.name for r in rooms)}"
 
 
+def _named(runners: list[Runner]) -> list[str]:
+    return [
+        f"<@{r.discord_id}>" if r.discord_id else f"{r.name} (not on Discord)"
+        for r in runners
+        if r.discord_id or r.name
+    ]
+
+
 def post_content(
     request: DiscordHelpRequest,
     event: TournamentEvent | None,
     where: str | None,
     runners: list[Runner],
-) -> str:
-    named = [
-        f"<@{r.discord_id}>" if r.discord_id else f"{r.name} (not on Discord)"
-        for r in runners
-        if r.discord_id or r.name
-    ]
+) -> tuple[str, bool]:
+    """The post's first message, and whether it lists the runners. When they don't fit, it
+    counts them, and they're pinged in a message of their own."""
+    named = _named(runners)
     lines = [
         f"**Urgency:** {URGENCIES[request.urgency]}",
         f"**Event:** {event_label(event)}",
@@ -191,7 +198,22 @@ def post_content(
         "",
         request.details,
     ]
-    return "\n".join(lines)[:2000]
+    content = "\n".join(lines)
+    if len(content) <= MAX_MESSAGE:
+        return content, True
+    lines[-3] = f"**Zone runners:** {len(named)}, too many to list here"
+    # Only very long event or building names leave too little room for the details.
+    return "\n".join(lines)[:MAX_MESSAGE], False
+
+
+def runner_pings(lead: str, runners: list[Runner]) -> dict[str, Any]:
+    """A message that pings the runners, after `lead`, as many as fit."""
+    content = lead
+    for name in _named(runners):
+        if len(content) + 1 + len(name) > MAX_MESSAGE:
+            break
+        content += f" {name}"
+    return {"content": content, "allowed_mentions": {"parse": [], "users": pings(runners)}}
 
 
 def pings(runners: list[Runner]) -> list[str]:
