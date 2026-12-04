@@ -48,6 +48,7 @@ import {
 import { DISPLAY_STYLE_TYPES } from "@/lib/forms/fieldTypes";
 import { useFormValidation } from "@/lib/forms/useFormValidation";
 import { toPlainText } from "@/lib/markdown";
+import { randomId } from "@/lib/randomId";
 
 // How long a scroll-into-view keeps following a card that's still growing
 // (see scrollCardIntoView) — long enough to cover an add-on's fetch on a
@@ -385,7 +386,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
     const keepKey = !!addon.extendField(source).keepsKeyOnDuplicate;
     const copy: EditableField = {
       ...source,
-      clientKey: crypto.randomUUID(),
+      clientKey: randomId(),
       id: null,
       field_key: keepKey ? source.field_key : "",
       config: source.config?.options
@@ -393,7 +394,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
             ...source.config,
             options: (source.config.options as EditableOption[]).map((o) => ({
               ...o,
-              clientKey: crypto.randomUUID(),
+              clientKey: randomId(),
               option_id: "",
             })),
           }

@@ -8,6 +8,7 @@ import type {
 } from "@/lib/api";
 import { effectiveFieldKey } from "@/lib/forms/fieldKeys";
 import { BRANCHING_TYPES, OPTION_BEARING_TYPES, OTHER_TYPES } from "@/lib/forms/fieldTypes";
+import { randomId } from "@/lib/randomId";
 
 // A field being edited in the builder — same shape as FormField, but `id`
 // is null for a not-yet-saved field (PUT .../fields/ creates it on Save,
@@ -69,7 +70,7 @@ export function withOptionClientKeys(field: FormField): FormField {
 
 export function newField(order: number): EditableField {
   return {
-    clientKey: crypto.randomUUID(),
+    clientKey: randomId(),
     id: null,
     showDescription: false,
     branchingEnabled: false,
