@@ -276,7 +276,7 @@ class FakeDiscord:
 
     async def delete_channel(self, channel_id: int) -> None:
         guild = self._guild_of(channel_id)
-        channel = guild.channels.pop(channel_id)
+        channel = guild.channels.pop(channel_id, None) or guild.threads.pop(channel_id)
         for child in guild.channels.values():
             if child.get("parent_id") == str(channel_id):
                 child["parent_id"] = None

@@ -622,9 +622,7 @@ async def _create_help_post(
         )
     except Exception:
         discord_rest.log_failure(log, "Couldn't post a help request for link %s", request.link_id)
-        with _cooldowns_lock:
-            _help_posts.pop(cooldown_key, None)
-        await _edit(token, {"content": "lobot couldn't post your request. Try again."})
+        await _help_post_failed(token, cooldown_key)
         return
     thread_id = request.thread_id = int(post["id"])
 
@@ -634,7 +632,17 @@ async def _create_help_post(
             db.commit()
 
     # The commit expires `request` and the session then closes, so it can't be read after this.
-    await asyncio.to_thread(save)
+    try:
+        await asyncio.to_thread(save)
+    except Exception:
+        # A post with no row would answer every button with "no record", so it goes too.
+        discord_rest.log_failure(log, "Couldn't save help request %s", thread_id)
+        try:
+            await rest.delete_channel(thread_id)
+        except Exception:
+            discord_rest.log_failure(log, "Couldn't delete unsaved help request %s", thread_id)
+        await _help_post_failed(token, cooldown_key)
+        return
     if overflow is not None:
         try:
             await rest.send_message(thread_id, overflow)
@@ -647,6 +655,12 @@ async def _create_help_post(
     except Exception:
         discord_rest.log_failure(log, "Couldn't pin help request %s", thread_id)
     await _edit(token, {"content": f"Posted: <#{thread_id}>"})
+
+
+async def _help_post_failed(token: str, cooldown_key: tuple[int, int]) -> None:
+    with _cooldowns_lock:
+        _help_posts.pop(cooldown_key, None)
+    await _edit(token, {"content": "lobot couldn't post your request. Try again."})
 
 
 def _help_request(

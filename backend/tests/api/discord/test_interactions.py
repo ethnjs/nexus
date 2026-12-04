@@ -991,6 +991,27 @@ class TestHelpRequests:
         assert _request_help(client, "other").json()["type"] == 5
         assert len(_requests(guild)) == 1
 
+    def test_a_post_that_cant_be_saved_is_taken_down(
+        self, client, db, help_scene, guild, mock_discord_rest, monkeypatch
+    ):
+        working = interactions.discord_build.default_session_scope
+
+        @contextmanager
+        def unreachable():
+            raise OSError("database is down")
+            yield
+
+        monkeypatch.setattr("app.core.discord.build.default_session_scope", unreachable)
+        _request_help(client, "other")
+        assert _requests(guild) == []
+        assert _last_reply(mock_discord_rest, "form-token")["content"] == (
+            "lobot couldn't post your request. Try again."
+        )
+        monkeypatch.setattr("app.core.discord.build.default_session_scope", working)
+        assert _request_help(client, "other").json()["type"] == 5
+        assert len(_requests(guild)) == 1
+        assert db.query(DiscordHelpRequest).count() == 1
+
     def test_runners_that_dont_fit_are_pinged_in_a_message_of_their_own(
         self, client, help_scene, guild, mock_discord_rest, monkeypatch
     ):
