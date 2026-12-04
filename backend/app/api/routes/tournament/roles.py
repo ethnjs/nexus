@@ -21,6 +21,7 @@ from app.core.tournament.permissions import (
 )
 from app.core.tournament.roles import (
     NULLABLE_ROLE_FIELDS,
+    validate_permission_bound,
     validate_rank_bound,
     validate_role_action,
     with_member_counts,
@@ -214,6 +215,7 @@ def create_role(
     require_not_archived(tournament)
 
     validate_rank_bound(current_user, tournament, payload.rank, db)
+    validate_permission_bound(current_user, tournament, payload.permissions, db)
 
     existing = (
         db.query(TournamentRole)
@@ -279,6 +281,9 @@ def update_role(
 
     target_rank = updates.get("rank", role.rank)
     validate_rank_bound(current_user, tournament, target_rank, db)
+    if "permissions" in updates:
+        added = set(updates["permissions"]) - set(role.permissions or [])
+        validate_permission_bound(current_user, tournament, added, db)
 
     if "label" in updates and updates["label"] != role.label:
         existing = (
@@ -397,13 +402,13 @@ membership_roles_router = APIRouter(
 
 # ---------------------------------------------------------------------------
 # PATCH /tournaments/{tournament_id}/members/{membership_id}/roles/
-# manage_members, rank-bound (see validate_role_action in core/tournament/roles.py)
+# manage_members, rank- and permission-bound (see core/tournament/roles.py)
 #
 # Assigning/removing a role on a member is member data (this member's role
 # assignments), not a role-definition edit — see the MANAGE_ROLES vs
 # MANAGE_MEMBERS split documented in core/tournament/permissions.py. Rank
 # bounds still apply: a MANAGE_MEMBERS holder can only touch roles at or
-# below their own rank, same as before.
+# below their own rank, and can only add roles whose permissions they hold.
 #
 # Batch add/remove in one call — staff commonly add or remove several roles
 # (or a mix of both) on a member at once, so one PATCH covers it instead of
@@ -437,6 +442,11 @@ def update_membership_roles(
 
     for role in roles_by_id.values():
         validate_role_action(current_user, tournament, m, role, db)
+    # Permissions are track-blind, so adding a role the member holds on another
+    # scope grants nothing new; skipping it lets a role move between tracks.
+    held_anywhere = {a.role_id for a in m.track_assignments}
+    for role_id in set(payload.add) - held_anywhere:
+        validate_permission_bound(current_user, tournament, roles_by_id[role_id].permissions, db)
 
     if payload.track_id is not None:
         get_scoped_or_404(db, TournamentTrack, payload.track_id, tournament_id, "Track")
