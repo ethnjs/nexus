@@ -14,10 +14,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  /* Stays in view while a long response scrolls past; the page sets the offset. */
+  /* Stays in view while a long response scrolls past. */
   position: sticky;
-  top: var(--list-top, 16px);
-  max-height: calc(100dvh - var(--list-top, 16px) - 16px);
+  top: 16px;
+  max-height: calc(100dvh - var(--topbar-height) - 32px);
 }
 
 .rows {

@@ -1,11 +1,10 @@
 "use client";
 
 import { notFound, useRouter } from "next/navigation";
-import { type CSSProperties, use, useEffect, useState } from "react";
+import { use, useEffect, useState } from "react";
 import { NoFormAccess } from "@/components/forms/NoFormAccess";
 import { ResponsesView, respondentName } from "@/components/forms/ResponsesView";
 import { SubHeader } from "@/components/forms/SubHeader";
-import { TOPBAR_HEIGHT } from "@/components/layout/Topbar";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { type Form, type FormField, type FormResponseManager, formsApi } from "@/lib/api";
@@ -104,14 +103,11 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
         maxWidth={RESPONSES_MAX_WIDTH}
       />
       <div
-        style={
-          {
-            maxWidth: `${RESPONSES_MAX_WIDTH}px`,
-            margin: "0 auto",
-            padding: "0 24px 22px",
-            "--list-top": `${TOPBAR_HEIGHT + 16}px`,
-          } as CSSProperties
-        }
+        style={{
+          maxWidth: `${RESPONSES_MAX_WIDTH}px`,
+          margin: "0 auto",
+          padding: "0 24px 22px",
+        }}
       >
         <ResponsesView
           fields={fields}

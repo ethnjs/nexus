@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import shell from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import {
   type CompetitionExperienceDraft,
@@ -289,7 +290,7 @@ export default function ProfileEditPage() {
   // ── Loading / error states ─────────────────────────────────────────────
   if (authLoading || (!original && !loadError)) {
     return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+      <div className={shell.standalone}>
         <Topbar showWordmark showAvatar />
         <LoadingState />
       </div>
@@ -298,7 +299,7 @@ export default function ProfileEditPage() {
 
   if (loadError || !original) {
     return (
-      <div style={{ minHeight: "100vh", background: "var(--color-bg)" }}>
+      <div className={shell.standalone}>
         <Topbar showWordmark showAvatar />
         <div
           style={{
@@ -314,227 +315,229 @@ export default function ProfileEditPage() {
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "var(--color-bg)", paddingBottom: "100px" }}>
+    <div className={shell.standalone}>
       <Topbar showWordmark showAvatar />
-      <div className={styles.page}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={handleBack}
-          className={styles.backLink}
-        >
-          <IconArrowLeft />
-          Back to profile
-        </Button>
+      <div className={shell.standaloneScroll} style={{ paddingBottom: "100px" }}>
+        <div className={styles.page}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleBack}
+            className={styles.backLink}
+          >
+            <IconArrowLeft />
+            Back to profile
+          </Button>
 
-        <ProfileHeader user={original} showEditButton />
+          <ProfileHeader user={original} showEditButton />
 
-        <ProfileCard>
-          <ProfileQuestion question="Pronouns">
-            <PronounsField
-              value={draft.pronouns ?? ""}
-              onChange={(v) => setDraft((d) => ({ ...d, pronouns: v }))}
-            />
-          </ProfileQuestion>
-        </ProfileCard>
+          <ProfileCard>
+            <ProfileQuestion question="Pronouns">
+              <PronounsField
+                value={draft.pronouns ?? ""}
+                onChange={(v) => setDraft((d) => ({ ...d, pronouns: v }))}
+              />
+            </ProfileQuestion>
+          </ProfileCard>
 
-        <ProfileCard>
-          <ProfileQuestion question="Student status">
-            <StudentStatusField
-              value={draft.student_status}
-              onChange={(v) => setDraft((d) => ({ ...d, student_status: v }))}
-            />
-          </ProfileQuestion>
+          <ProfileCard>
+            <ProfileQuestion question="Student status">
+              <StudentStatusField
+                value={draft.student_status}
+                onChange={(v) => setDraft((d) => ({ ...d, student_status: v }))}
+              />
+            </ProfileQuestion>
 
-          {(draft.student_status === "Undergraduate" || draft.student_status === "Graduate") && (
-            <>
-              <ProfileQuestion question="University">
-                <UniversityField
-                  universities={universities}
-                  value={draft.university_name ?? ""}
-                  error={errors.university}
-                  onChange={(text, universityId) =>
-                    setDraft((d) => ({
-                      ...d,
-                      university_name: text,
-                      university_id: universityId ?? undefined,
-                    }))
+            {(draft.student_status === "Undergraduate" || draft.student_status === "Graduate") && (
+              <>
+                <ProfileQuestion question="University">
+                  <UniversityField
+                    universities={universities}
+                    value={draft.university_name ?? ""}
+                    error={errors.university}
+                    onChange={(text, universityId) =>
+                      setDraft((d) => ({
+                        ...d,
+                        university_name: text,
+                        university_id: universityId ?? undefined,
+                      }))
+                    }
+                  />
+                </ProfileQuestion>
+                <ProfileQuestion question="Major">
+                  <MajorField
+                    value={draft.major}
+                    error={errors.major}
+                    onChange={(v) => setDraft((d) => ({ ...d, major: v }))}
+                  />
+                </ProfileQuestion>
+                <ProfileQuestion question="Year level">
+                  <YearLevelField
+                    value={draft.year_level}
+                    error={errors.year_level}
+                    onChange={(v) => setDraft((d) => ({ ...d, year_level: v }))}
+                  />
+                </ProfileQuestion>
+                <ProfileQuestion question="Projected graduation year">
+                  <GraduationYearField
+                    value={draft.graduation_year}
+                    error={errors.graduation_year}
+                    onValidate={(err) => setErrors((er) => ({ ...er, graduation_year: err }))}
+                    onChange={(v) => setDraft((d) => ({ ...d, graduation_year: v }))}
+                  />
+                </ProfileQuestion>
+              </>
+            )}
+
+            {draft.student_status === "Non-Student" && (
+              <ProfileQuestion question="Employer">
+                <EmployerField
+                  value={draft.employer}
+                  error={errors.employer}
+                  onChange={(v) => setDraft((d) => ({ ...d, employer: v }))}
+                />
+              </ProfileQuestion>
+            )}
+          </ProfileCard>
+
+          <ProfileCard>
+            <ProfileQuestion question="Have you competed in Science Olympiad before?">
+              <div>
+                <YesNoField
+                  value={
+                    effectiveHasCompetitionExp ? true : (draft.has_competition_experience ?? null)
                   }
+                  onChange={(val) => setDraft((d) => ({ ...d, has_competition_experience: val }))}
+                  locked={competitionLocked}
                 />
-              </ProfileQuestion>
-              <ProfileQuestion question="Major">
-                <MajorField
-                  value={draft.major}
-                  error={errors.major}
-                  onChange={(v) => setDraft((d) => ({ ...d, major: v }))}
-                />
-              </ProfileQuestion>
-              <ProfileQuestion question="Year level">
-                <YearLevelField
-                  value={draft.year_level}
-                  error={errors.year_level}
-                  onChange={(v) => setDraft((d) => ({ ...d, year_level: v }))}
-                />
-              </ProfileQuestion>
-              <ProfileQuestion question="Projected graduation year">
-                <GraduationYearField
-                  value={draft.graduation_year}
-                  error={errors.graduation_year}
-                  onValidate={(err) => setErrors((er) => ({ ...er, graduation_year: err }))}
-                  onChange={(v) => setDraft((d) => ({ ...d, graduation_year: v }))}
-                />
-              </ProfileQuestion>
-            </>
-          )}
-
-          {draft.student_status === "Non-Student" && (
-            <ProfileQuestion question="Employer">
-              <EmployerField
-                value={draft.employer}
-                error={errors.employer}
-                onChange={(v) => setDraft((d) => ({ ...d, employer: v }))}
-              />
-            </ProfileQuestion>
-          )}
-        </ProfileCard>
-
-        <ProfileCard>
-          <ProfileQuestion question="Have you competed in Science Olympiad before?">
-            <div>
-              <YesNoField
-                value={
-                  effectiveHasCompetitionExp ? true : (draft.has_competition_experience ?? null)
-                }
-                onChange={(val) => setDraft((d) => ({ ...d, has_competition_experience: val }))}
-                locked={competitionLocked}
-              />
-              {competitionLocked && (
-                <p
-                  style={{
-                    fontFamily: "var(--font-sans)",
-                    fontSize: "12px",
-                    color: "var(--color-text-tertiary)",
-                    marginTop: "6px",
-                  }}
-                >
-                  Remove all competition experience entries below to change this.
-                </p>
-              )}
-            </div>
-          </ProfileQuestion>
-
-          {effectiveHasCompetitionExp && (
-            <div ref={competitionSectionRef}>
-              <ProfileQuestion question="Competition experience">
-                <CompetitionExperienceSpreadsheet
-                  mode="edit"
-                  rows={competitionRows}
-                  onChange={(rows) => {
-                    setCompetitionRows(rows);
-                    setErrors((er) => ({ ...er, competition_exp: undefined }));
-                  }}
-                  showErrors={showCompetitionRowErrors}
-                  events={events}
-                />
-                {errors.competition_exp && (
+                {competitionLocked && (
                   <p
                     style={{
                       fontFamily: "var(--font-sans)",
-                      fontSize: "13px",
-                      color: "var(--color-danger)",
+                      fontSize: "12px",
+                      color: "var(--color-text-tertiary)",
                       marginTop: "6px",
                     }}
                   >
-                    {errors.competition_exp}
+                    Remove all competition experience entries below to change this.
                   </p>
                 )}
-              </ProfileQuestion>
-            </div>
-          )}
-        </ProfileCard>
+              </div>
+            </ProfileQuestion>
 
-        <ProfileCard>
-          <ProfileQuestion question="Have you volunteered for Science Olympiad before?">
-            <div>
-              <YesNoField
-                value={effectiveHasVolunteerExp ? true : (draft.has_volunteer_experience ?? null)}
-                onChange={(val) => setDraft((d) => ({ ...d, has_volunteer_experience: val }))}
-                locked={volunteerLocked}
-              />
-              {volunteerLocked && (
-                <p
-                  style={{
-                    fontFamily: "var(--font-sans)",
-                    fontSize: "12px",
-                    color: "var(--color-text-tertiary)",
-                    marginTop: "6px",
-                  }}
-                >
-                  Remove all volunteer experience entries below to change this.
-                </p>
-              )}
-            </div>
-          </ProfileQuestion>
+            {effectiveHasCompetitionExp && (
+              <div ref={competitionSectionRef}>
+                <ProfileQuestion question="Competition experience">
+                  <CompetitionExperienceSpreadsheet
+                    mode="edit"
+                    rows={competitionRows}
+                    onChange={(rows) => {
+                      setCompetitionRows(rows);
+                      setErrors((er) => ({ ...er, competition_exp: undefined }));
+                    }}
+                    showErrors={showCompetitionRowErrors}
+                    events={events}
+                  />
+                  {errors.competition_exp && (
+                    <p
+                      style={{
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "13px",
+                        color: "var(--color-danger)",
+                        marginTop: "6px",
+                      }}
+                    >
+                      {errors.competition_exp}
+                    </p>
+                  )}
+                </ProfileQuestion>
+              </div>
+            )}
+          </ProfileCard>
 
-          {effectiveHasVolunteerExp && (
-            <div ref={volunteerSectionRef}>
-              <ProfileQuestion question="Volunteer experience">
-                <VolunteerExperienceSpreadsheet
-                  mode="edit"
-                  rows={volunteerRows}
-                  onChange={(rows) => {
-                    setVolunteerRows(rows);
-                    setErrors((er) => ({ ...er, volunteering_exp: undefined }));
-                  }}
-                  showErrors={showVolunteerRowErrors}
-                  events={events}
+          <ProfileCard>
+            <ProfileQuestion question="Have you volunteered for Science Olympiad before?">
+              <div>
+                <YesNoField
+                  value={effectiveHasVolunteerExp ? true : (draft.has_volunteer_experience ?? null)}
+                  onChange={(val) => setDraft((d) => ({ ...d, has_volunteer_experience: val }))}
+                  locked={volunteerLocked}
                 />
-                {errors.volunteering_exp && (
+                {volunteerLocked && (
                   <p
                     style={{
                       fontFamily: "var(--font-sans)",
-                      fontSize: "13px",
-                      color: "var(--color-danger)",
+                      fontSize: "12px",
+                      color: "var(--color-text-tertiary)",
                       marginTop: "6px",
                     }}
                   >
-                    {errors.volunteering_exp}
+                    Remove all volunteer experience entries below to change this.
                   </p>
                 )}
-              </ProfileQuestion>
-            </div>
-          )}
-        </ProfileCard>
+              </div>
+            </ProfileQuestion>
 
-        <ProfileCard>
-          <ProfileQuestion question="Shirt size">
-            <ShirtSizeField
-              value={draft.shirt_size}
-              onChange={(v) => setDraft((d) => ({ ...d, shirt_size: v }))}
-            />
-          </ProfileQuestion>
+            {effectiveHasVolunteerExp && (
+              <div ref={volunteerSectionRef}>
+                <ProfileQuestion question="Volunteer experience">
+                  <VolunteerExperienceSpreadsheet
+                    mode="edit"
+                    rows={volunteerRows}
+                    onChange={(rows) => {
+                      setVolunteerRows(rows);
+                      setErrors((er) => ({ ...er, volunteering_exp: undefined }));
+                    }}
+                    showErrors={showVolunteerRowErrors}
+                    events={events}
+                  />
+                  {errors.volunteering_exp && (
+                    <p
+                      style={{
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "13px",
+                        color: "var(--color-danger)",
+                        marginTop: "6px",
+                      }}
+                    >
+                      {errors.volunteering_exp}
+                    </p>
+                  )}
+                </ProfileQuestion>
+              </div>
+            )}
+          </ProfileCard>
 
-          <ProfileQuestion question="Do you have any dietary restrictions?">
-            <YesNoField
-              value={hasDietary}
-              onChange={(val) => {
-                setHasDietary(val);
-                setDraft((d) => ({ ...d, dietary_restriction: val ? "" : "None" }));
-              }}
-            />
-          </ProfileQuestion>
-
-          {hasDietary && (
-            <ProfileQuestion question="List your dietary restrictions">
-              <DietaryRestrictionField
-                value={draft.dietary_restriction}
-                error={errors.dietary_restriction}
-                onChange={(v) => setDraft((d) => ({ ...d, dietary_restriction: v }))}
+          <ProfileCard>
+            <ProfileQuestion question="Shirt size">
+              <ShirtSizeField
+                value={draft.shirt_size}
+                onChange={(v) => setDraft((d) => ({ ...d, shirt_size: v }))}
               />
             </ProfileQuestion>
-          )}
-        </ProfileCard>
+
+            <ProfileQuestion question="Do you have any dietary restrictions?">
+              <YesNoField
+                value={hasDietary}
+                onChange={(val) => {
+                  setHasDietary(val);
+                  setDraft((d) => ({ ...d, dietary_restriction: val ? "" : "None" }));
+                }}
+              />
+            </ProfileQuestion>
+
+            {hasDietary && (
+              <ProfileQuestion question="List your dietary restrictions">
+                <DietaryRestrictionField
+                  value={draft.dietary_restriction}
+                  error={errors.dietary_restriction}
+                  onChange={(v) => setDraft((d) => ({ ...d, dietary_restriction: v }))}
+                />
+              </ProfileQuestion>
+            )}
+          </ProfileCard>
+        </div>
       </div>
 
       <FloatingSaveBar

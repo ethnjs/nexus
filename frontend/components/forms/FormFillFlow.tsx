@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { FloatingSubmitBar } from "@/components/forms/FloatingSubmitBar";
 import styles from "@/components/forms/FormFlow.module.css";
 import { QuestionRenderer } from "@/components/forms/QuestionRenderer";
+import shell from "@/components/layout/Shell.module.css";
 import { TOPBAR_HEIGHT } from "@/components/layout/Topbar";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -153,7 +154,10 @@ export function FormFillFlow({
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const safeTop = TOPBAR_HEIGHT + 12;
-    window.scrollTo({ top: window.scrollY + rect.top - safeTop - 8, behavior: "smooth" });
+    el.closest(`.${shell.standaloneScroll}`)?.scrollBy({
+      top: rect.top - safeTop - 8,
+      behavior: "smooth",
+    });
   }, [pendingScrollId]);
 
   useEffect(() => {
@@ -185,7 +189,9 @@ export function FormFillFlow({
         delta = rect.top - safeTop - 8;
       }
 
-      if (delta !== 0) window.scrollTo({ top: window.scrollY + delta, behavior: "smooth" });
+      if (delta !== 0) {
+        card.closest(`.${shell.standaloneScroll}`)?.scrollBy({ top: delta, behavior: "smooth" });
+      }
       setPendingBarClearanceId(null);
     };
     frame = requestAnimationFrame(() => {

@@ -17,6 +17,7 @@ import type { FilterGroup, TournamentDivision, TournamentEvent } from "@/lib/api
 import { eventFirstDay, eventName, eventNameWithDivision } from "@/lib/eventDisplay";
 import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
+import { randomId } from "@/lib/randomId";
 
 const UNCATEGORIZED = "__uncategorized__";
 
@@ -248,7 +249,7 @@ export function EventOptionsPickerModal({
     const newOptions: EditableOption[] = rows
       .filter((r) => checked.has(r.key))
       .map((r) => ({
-        clientKey: crypto.randomUUID(),
+        clientKey: randomId(),
         option_id: "",
         label: r.label,
         value: r.eventIds,

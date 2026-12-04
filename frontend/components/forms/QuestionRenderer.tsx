@@ -30,6 +30,7 @@ import {
   OTHER_TEXT_MAX_LENGTH,
   pickedOptionId,
 } from "@/lib/forms/otherAnswer";
+import { randomId } from "@/lib/randomId";
 import { formatTimeRange } from "@/lib/timeFormat";
 
 // Only what rendering actually needs — not the full persisted FormField
@@ -218,7 +219,7 @@ export function QuestionRenderer({
 type OtherDraft = { key: string; text: string; checked: boolean };
 
 function newOtherDraft(text = "", checked = false): OtherDraft {
-  return { key: crypto.randomUUID(), text, checked };
+  return { key: randomId(), text, checked };
 }
 
 // ResolvedEventOption[] is also an array of objects, so 'start' is what tells

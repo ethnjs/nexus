@@ -40,6 +40,7 @@ import {
   isCustomSection,
   resolveSections,
 } from "@/lib/panelSections";
+import { randomId } from "@/lib/randomId";
 import { useDisplayConfigDraft } from "@/lib/useDisplayConfigDraft";
 
 interface MemberPanelConfigModalProps {
@@ -87,7 +88,7 @@ const SECTION_NAME_BOX: React.CSSProperties = {
 };
 
 function newCustomSectionId(): string {
-  return `${CUSTOM_SECTION_PREFIX}${crypto.randomUUID().slice(0, 8)}`;
+  return `${CUSTOM_SECTION_PREFIX}${randomId().slice(0, 8)}`;
 }
 
 function SortableSection({

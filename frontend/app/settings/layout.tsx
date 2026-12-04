@@ -1,20 +1,26 @@
 "use client";
 
+import shell from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import styles from "@/components/settings/Settings.module.css";
 import { SettingsNav } from "@/components/settings/SettingsNav";
 import { NavDrawerProvider } from "@/lib/useNavDrawer";
+import { UnsavedChangesProvider } from "@/lib/useUnsavedChanges";
 
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <NavDrawerProvider>
-      <div className={styles.page}>
-        <Topbar showWordmark showAvatar showNavToggle />
-        <div className={styles.container}>
-          <SettingsNav />
-          <div className={styles.content}>{children}</div>
+      <UnsavedChangesProvider>
+        <div className={shell.standalone}>
+          <Topbar showWordmark showAvatar showNavToggle />
+          <div className={shell.standaloneScroll}>
+            <div className={styles.container}>
+              <SettingsNav />
+              <div className={styles.content}>{children}</div>
+            </div>
+          </div>
         </div>
-      </div>
+      </UnsavedChangesProvider>
     </NavDrawerProvider>
   );
 }

@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { Button } from "@/components/ui/Button";
@@ -23,6 +24,8 @@ interface UnsavedChangesValue {
   setGuard: (guard: NavGuard | null) => void;
   /** Wrap any programmatic navigation (router.push, logout) that leaves the guarded subtree. */
   guard: (proceed: () => void) => void;
+  /** Run a full-page navigation the user already chose to make, skipping the browser's leave prompt. */
+  leave: (navigate: () => void) => void;
 }
 
 // Default is a pass-through so Topbar/UserAvatar still work on routes that
@@ -30,6 +33,7 @@ interface UnsavedChangesValue {
 const UnsavedChangesContext = createContext<UnsavedChangesValue>({
   setGuard: () => {},
   guard: (proceed) => proceed(),
+  leave: (navigate) => navigate(),
 });
 
 export function useUnsavedChanges() {
@@ -49,6 +53,7 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [guardState, setGuardState] = useState<NavGuard | null>(null);
   const [pending, setPending] = useState<{ run: () => void } | null>(null);
+  const leavingRef = useRef(false);
 
   // useBlockNavigation only re-registers when these actually change, so the
   // listeners below aren't re-bound on every keystroke.
@@ -70,7 +75,10 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
   // is the only option here — it can't be swapped for our own modal.
   useEffect(() => {
     if (!dirty) return;
+    // Reset per dirty spell: after a discarded in-app link the provider stays mounted.
+    leavingRef.current = false;
     function handleBeforeUnload(e: BeforeUnloadEvent) {
+      if (leavingRef.current) return;
       e.preventDefault();
       e.returnValue = "";
     }
@@ -103,12 +111,18 @@ export function UnsavedChangesProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("click", handleClick, true);
   }, [dirty, stayWithin, router]);
 
-  const value = useMemo(() => ({ setGuard: setGuardState, guard }), [guard]);
+  const leave = useCallback((navigate: () => void) => {
+    leavingRef.current = true;
+    navigate();
+  }, []);
 
+  const value = useMemo(() => ({ setGuard: setGuardState, guard, leave }), [guard, leave]);
+
+  // Discarding already confirmed leaving; logout's reload mustn't prompt again.
   function handleLeave() {
     const run = pending?.run;
     setPending(null);
-    run?.();
+    if (run) leave(run);
   }
 
   return (

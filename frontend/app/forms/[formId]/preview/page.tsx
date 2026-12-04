@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { use, useEffect, useState } from "react";
 import { FormFillFlow } from "@/components/forms/FormFillFlow";
 import { NoFormAccess } from "@/components/forms/NoFormAccess";
+import shell from "@/components/layout/Shell.module.css";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -59,7 +60,7 @@ export default function FormPreviewPage({ params }: { params: Promise<{ formId: 
 
   function startOver() {
     setRunCount((n) => n + 1);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    document.querySelector(`.${shell.standaloneScroll}`)?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   return (

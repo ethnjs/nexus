@@ -26,6 +26,7 @@ import type { FormFieldOption, FormQuestionType } from "@/lib/api";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { useSuspendCardScroll } from "@/lib/forms/cardScroll";
 import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
+import { randomId } from "@/lib/randomId";
 
 // Same option shape the backend expects, plus a client-only stable id for
 // React/dnd-kit — option_id itself is blank ("") for a not-yet-saved option
@@ -34,7 +35,7 @@ import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
 export type EditableOption = FormFieldOption & { clientKey: string };
 
 export function newOption(): EditableOption {
-  return { clientKey: crypto.randomUUID(), option_id: "", value: "", label: "" };
+  return { clientKey: randomId(), option_id: "", value: "", label: "" };
 }
 
 function newOtherOption(): EditableOption {
