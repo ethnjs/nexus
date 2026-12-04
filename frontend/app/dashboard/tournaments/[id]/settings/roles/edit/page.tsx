@@ -58,7 +58,14 @@ export default function RoleEditorPage() {
   const tournamentId = Number(params.id);
   const editorPath = `/dashboard/tournaments/${tournamentId}/settings/roles/edit`;
 
-  const { canManageRoles, canCreateRoles, membershipLoading, lockReason, isLocked } = useRoleLock();
+  const {
+    canManageRoles,
+    canCreateRoles,
+    membershipLoading,
+    lockReason,
+    isLocked,
+    canGrantPermission,
+  } = useRoleLock();
 
   // Holds real (server) roles plus any unsaved temp-id drafts, in one list, so
   // the nav rail and the reorder hook need no notion of "not created yet".
@@ -441,6 +448,7 @@ export default function RoleEditorPage() {
                   draft={draftFor(activeRole)}
                   setDraft={setDraft}
                   locked={lockReason(activeRole) !== null}
+                  canGrantPermission={canGrantPermission}
                   memberCount={memberCounts[activeRole.id] ?? 0}
                   onDeleted={async () => {
                     await refreshRoles();

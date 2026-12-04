@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { MembershipView, Role } from "@/lib/api";
+import type { MembershipView, Permission, Role } from "@/lib/api";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
@@ -14,6 +14,10 @@ import { useTournament } from "@/lib/useTournament";
  *  your rank is, on anyone. */
 export const RANK_LOCK_REASON =
   "You can't touch a role that ties or outranks your own highest role.";
+
+/** Why `canGrantRole` said no when `canTouchRole` said yes. */
+export const PERMISSION_LOCK_REASON =
+  "This role has permissions you don't hold, so you can't grant it.";
 
 /** Why `canEditMember` said no, for a control that stays visible and locked
  *  rather than disappearing — a missing button says nothing about why. */
@@ -32,22 +36,9 @@ export interface MemberRoleLock {
   bypassRankBound: boolean;
   /** Whether `role` can be added to or removed from any member — mirrors validate_role_action check 1 (a role that ties or outranks the actor's own highest rank can never be touched, not even removing your own top role from yourself). */
   canTouchRole: (role: Role) => boolean;
-  /**
-   * Whether the actor can act on `target`'s membership row at all right
-   * now — gates both role editing (RolesCell) and removing them from the
-   * tournament, since the backend uses the same validate_member_target for
-   * both. Archived tournaments are always locked. The tournament owner's
-   * membership can never be a target for anyone but the owner/admin
-   * themselves, even if the owner holds no role (rank is opt-in, so
-   * relying on the rank comparison alone would leave an unranked owner
-   * unprotected). Otherwise mirrors validate_member_target's rank check:
-   * the target's highest-ranked role must not outrank the actor — ties are
-   * fine, so peers at the same rank can still act on each other. Exempt
-   * when target is the actor themselves (self is never blocked here; the
-   * members page still routes a self-removal click to a different flow —
-   * see the redirect modal on the members page — this hook only reports
-   * backend-permission, not UI routing).
-   */
+  /** Whether `role` can be added — canTouchRole plus the backend's validate_permission_bound: every permission the role carries must be one the actor holds. Removing needs only canTouchRole. */
+  canGrantRole: (role: Role) => boolean;
+  /** Whether the actor can act on `target`'s membership at all — gates role editing and removal alike, mirroring the backend's validate_member_target: never while archived, never the owner's row (even an unranked owner), never a member who outranks the actor; ties and self are fine. */
   canEditMember: (target: MembershipView) => boolean;
   /** The same rule as canEditMember, said out loud — undefined when editable. */
   memberLockReason: (target: MembershipView) => string | undefined;
@@ -72,6 +63,11 @@ export function useMemberRoleLock(): MemberRoleLock {
     if (bypassRankBound) return true;
     if (ownRank === null) return false;
     return role.rank > ownRank;
+  }
+
+  function canGrantRole(role: Role): boolean {
+    if (!canTouchRole(role)) return false;
+    return bypassRankBound || (role.permissions as Permission[]).every(hasPermission);
   }
 
   function canEditMember(target: MembershipView): boolean {
@@ -101,6 +97,7 @@ export function useMemberRoleLock(): MemberRoleLock {
     ownRank,
     bypassRankBound,
     canTouchRole,
+    canGrantRole,
     canEditMember,
     memberLockReason,
   };

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo } from "react";
-import type { Role } from "@/lib/api";
+import type { Permission, Role } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
 import { useTournament } from "@/lib/useTournament";
@@ -18,6 +18,8 @@ export interface RoleLock {
   ownRank: number | null;
   /** Owner and platform admins bypass rank-bound checks entirely — same rationale as the backend's validate_rank_bound/validate_role_action. */
   bypassRankBound: boolean;
+  /** Whether the viewer may add `p` to a role — mirrors the backend's validate_permission_bound. */
+  canGrantPermission: (p: Permission) => boolean;
 }
 
 export function useRoleLock(): RoleLock {
@@ -50,6 +52,11 @@ export function useRoleLock(): RoleLock {
 
   const isLocked = useCallback((role: Role) => lockReason(role) !== null, [lockReason]);
 
+  const canGrantPermission = useCallback(
+    (p: Permission) => isAdmin || isOwner || hasPermission(p),
+    [isAdmin, isOwner, hasPermission],
+  );
+
   return {
     canManageRoles,
     canCreateRoles,
@@ -58,5 +65,6 @@ export function useRoleLock(): RoleLock {
     isLocked,
     ownRank,
     bypassRankBound: isAdmin || isOwner,
+    canGrantPermission,
   };
 }

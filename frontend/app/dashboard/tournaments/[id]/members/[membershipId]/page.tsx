@@ -50,7 +50,8 @@ export default function MemberPage() {
 
   const { selectedTournament } = useTournament();
   const { membership: me } = useMyMembership();
-  const { canManageMembers, membershipLoading, canTouchRole, canEditMember } = useMemberRoleLock();
+  const { canManageMembers, membershipLoading, canTouchRole, canGrantRole, canEditMember } =
+    useMemberRoleLock();
 
   const [full, setFull] = useState<MembershipView | null>(null);
   const [shifts, setShifts] = useState<TournamentShift[]>([]);
@@ -184,6 +185,7 @@ export default function MemberPage() {
           onAssignmentsChanged={() => setReloadKey((key) => key + 1)}
           allRoles={allRoles}
           canTouchRole={canTouchRole}
+          canGrantRole={canGrantRole}
           rolesLocked={rolesLocked}
           collectIsOver18={!!selectedTournament?.collect_is_over_18}
           collectIsOver21={!!selectedTournament?.collect_is_over_21}

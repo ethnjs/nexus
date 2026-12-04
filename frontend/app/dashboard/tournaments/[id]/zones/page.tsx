@@ -419,7 +419,7 @@ export default function ZonesPage() {
     setFocusedMemberId(null);
     setFocusedEventId(id);
   }, []);
-  const { canTouchRole, canEditMember } = useMemberRoleLock();
+  const { canTouchRole, canGrantRole, canEditMember } = useMemberRoleLock();
 
   const { setPanel, clearPanel } = useSetLayoutPanel();
   useEffect(() => clearPanel, [clearPanel]);
@@ -479,6 +479,7 @@ export default function ZonesPage() {
               shifts={allShifts}
               tracks={tracks}
               canTouchRole={canTouchRole}
+              canGrantRole={canGrantRole}
               canEditMember={canEditMember}
               collectIsOver18={!!selectedTournament?.collect_is_over_18}
               collectIsOver21={!!selectedTournament?.collect_is_over_21}

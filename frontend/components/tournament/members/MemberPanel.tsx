@@ -38,6 +38,7 @@ interface MemberPanelProps {
   shifts?: TournamentShift[];
   tracks?: TournamentTrack[];
   canTouchRole: (role: Role) => boolean;
+  canGrantRole: (role: Role) => boolean;
   canEditMember: (target: MembershipFull) => boolean;
   /** Tournament's age-disclosure toggles — the Age field is dropped entirely when neither is on, since there's nothing to show for any member. */
   collectIsOver18: boolean;
@@ -76,6 +77,7 @@ export function MemberPanel({
   shifts: shiftsProp,
   tracks: tracksProp,
   canTouchRole,
+  canGrantRole,
   canEditMember,
   collectIsOver18,
   collectIsOver21,
@@ -283,6 +285,7 @@ export function MemberPanel({
               }}
               allRoles={allRoles}
               canTouchRole={canTouchRole}
+              canGrantRole={canGrantRole}
               rolesLocked={!canEditMember(full)}
               rolesLockedReason={memberLockReason(full)}
               collectIsOver18={collectIsOver18}
