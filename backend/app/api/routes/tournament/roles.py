@@ -442,15 +442,11 @@ def update_membership_roles(
 
     for role in roles_by_id.values():
         validate_role_action(current_user, tournament, m, role, db)
-    # Permissions are track-blind, so adding a role the member is granted on
-    # another scope gives nothing new; skipping it lets a role move between
-    # tracks. Staffing rows don't count: they end at unstaffing, a grant doesn't.
-    granted = {
-        a.role_id
-        for a in m.track_assignments
-        if a.tournament_event_id is None and a.zone_id is None
-    }
-    for role_id in set(payload.add) - granted:
+    # Permissions are track-blind, so adding a role the member holds anywhere,
+    # staffing included, grants nothing new; skipping it lets a role move
+    # between tracks. Same rule as authorize_role_grant.
+    held_anywhere = {a.role_id for a in m.track_assignments}
+    for role_id in set(payload.add) - held_anywhere:
         validate_permission_bound(current_user, tournament, roles_by_id[role_id].permissions, db)
 
     if payload.track_id is not None:

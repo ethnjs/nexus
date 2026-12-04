@@ -829,11 +829,9 @@ def test_assign_roles_can_only_add_roles_whose_permissions_actor_holds(
     )
 
 
-def test_assign_roles_staffing_hold_does_not_skip_permission_check(
-    client, td_user, other_tournament, db
-):
-    """Being staffed in a role ends at unstaffing, so it doesn't let an actor
-    lacking the role's permissions grant it tournament-wide."""
+def test_assign_roles_staffing_hold_counts_as_held(client, td_user, other_tournament, db):
+    """A role held only through staffing is already held, so widening it needs
+    no permissions the actor lacks, matching authorize_role_grant."""
     make_role(db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_MEMBERS])
     supervisor = make_role(db, other_tournament, "Supervisor", rank=5, permissions=[MANAGE_EVENTS])
     grant_role(db, other_tournament, td_user, "Coordinator")
@@ -854,8 +852,7 @@ def test_assign_roles_staffing_hold_does_not_skip_permission_check(
         f"/tournaments/{other_tournament.id}/members/{target.id}/roles/",
         json={"add": [supervisor.id], "is_tournament_wide": True},
     )
-    assert response.status_code == 403
-    assert "manage_events" in response.json()["detail"]
+    assert response.status_code == 200
 
 
 def test_assign_roles_cannot_touch_role_that_outranks_actor(
