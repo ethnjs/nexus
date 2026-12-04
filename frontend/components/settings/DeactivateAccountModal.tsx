@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { ApiError, usersApi } from "@/lib/api";
+import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 const CONFIRM_PHRASE = "DEACTIVATE";
 
@@ -17,6 +18,7 @@ export function DeactivateAccountModal({ onClose }: DeactivateAccountModalProps)
   const [confirmText, setConfirmText] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(false);
+  const { leave } = useUnsavedChanges();
 
   const canSubmit = password.length > 0 && confirmText === CONFIRM_PHRASE;
 
@@ -28,9 +30,10 @@ export function DeactivateAccountModal({ onClose }: DeactivateAccountModalProps)
     setLoading(true);
     try {
       await usersApi.deactivateAccount(password);
-      // Backend already revoked the session — local auth state is stale,
-      // so a full reload (not router.push) is needed to clear it.
-      window.location.href = "/";
+      // Backend already revoked the session, so only a full reload clears local auth state.
+      leave(() => {
+        window.location.href = "/";
+      });
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
       setLoading(false);

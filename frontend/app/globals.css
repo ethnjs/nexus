@@ -126,8 +126,9 @@ html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  /* Pages outside the app shell scroll the document itself, and its bounce
-     drags the sticky Topbar down over fixed elements like the settings nav. */
+  /* Global on purpose: every page outside the app shell scrolls the document,
+     and its bounce drags the sticky Topbar down over fixed elements like the
+     settings nav. The shell's document never scrolls, so this doesn't touch it. */
   overscroll-behavior-y: none;
 }
 
