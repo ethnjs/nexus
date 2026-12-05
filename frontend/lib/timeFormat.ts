@@ -96,8 +96,10 @@ export function deviceTimeZone(): string {
 // `timeZone` on `day` (YYYY-MM-DD, default today), else null.
 export function zoneHint(timeZone: string, day?: string): string | null {
   const at = day ? `${day}T12:00:00Z` : Date.now();
-  const label = zoneLabel(timeZone, at);
-  return label === zoneLabel(deviceTimeZone(), at) ? null : `Times are in ${label}.`;
+  const here = wallClock(at, deviceTimeZone());
+  const there = wallClock(at, timeZone);
+  if (here.day === there.day && here.time === there.time) return null;
+  return `Times are in ${zoneLabel(timeZone, at)}.`;
 }
 
 // "PDT" — `timeZone`'s short name at `iso`, which picks daylight vs standard.
