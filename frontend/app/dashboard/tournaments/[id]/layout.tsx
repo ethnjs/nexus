@@ -76,7 +76,7 @@ function TournamentShell({
   children: ReactNode;
 }) {
   const [notFound, setNotFound] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedId, setFailedId] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { selectedTournament, setSelectedTournament } = useTournament();
   const { membership, setMembership } = useMyMembership();
@@ -88,18 +88,24 @@ function TournamentShell({
   const onSettingsRoute = pathname.startsWith(`/dashboard/tournaments/${tournamentId}/settings`);
 
   useEffect(() => {
-    setLoadFailed(false);
+    // Switching tournaments quickly can land an older response last; drop it.
+    let current = true;
+    const id = Number(tournamentId);
     tournamentsApi
-      .get(Number(tournamentId))
-      .then(setSelectedTournament)
+      .get(id)
+      .then((t) => current && setSelectedTournament(t))
       .catch((err) => {
+        if (!current) return;
         if (err instanceof ApiError && err.status === 404) {
           setNotFound(true);
         } else {
           console.error(err);
-          setLoadFailed(true);
+          setFailedId(id);
         }
       });
+    return () => {
+      current = false;
+    };
   }, [tournamentId, setSelectedTournament, attempt]);
 
   // The backend exempts anyone holding a tournament permission, so staff never land here.
@@ -146,13 +152,19 @@ function TournamentShell({
         <main className={styles.main}>
           {selectedTournament?.id === Number(tournamentId) ? (
             children
-          ) : loadFailed ? (
+          ) : failedId === Number(tournamentId) ? (
             <EmptyState
               icon={<IconWarning size={28} />}
               title="Couldn't load this tournament"
               description="Check your connection and try again."
               action={
-                <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setFailedId(null);
+                    setAttempt((n) => n + 1);
+                  }}
+                >
                   Try again
                 </Button>
               }

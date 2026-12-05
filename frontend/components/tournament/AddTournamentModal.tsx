@@ -249,7 +249,8 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
   const [levelText, setLevelText] = useState("");
   const [matchedLevel, setMatchedLevel] = useState<LevelOption | null>(null);
   const [timeZone, setTimeZone] = useState(deviceUsTimeZone);
-  const today = toDateInput(new Date().toISOString(), timeZone || deviceTimeZone());
+  const dateZone = timeZone || deviceTimeZone();
+  const today = toDateInput(new Date().toISOString(), dateZone);
   const [division, setDivision] = useState<TournamentDivision[]>([]);
   // Simple mode's own TBD switches, mirroring the two in TrackFields. A blank
   // date or venue is still an error; TBD is the way to say it isn't decided.
@@ -1008,7 +1009,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                                     // up after creation, in tournament settings.
                                     roles={[]}
                                     locked={false}
-                                    timeZone={timeZone || deviceTimeZone()}
+                                    timeZone={dateZone}
                                     onChange={(updates) => updateTrackRow(row.key, updates)}
                                   />
                                 </div>

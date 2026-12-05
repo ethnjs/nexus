@@ -68,7 +68,7 @@ export interface AuditLogDescription {
   summary: ReactNode;
   /** Present only for multi-field/list entries — UI shows a chevron to expand into these lines. */
   details?: ReactNode[];
-  /** True for system-triggered entries (e.g. the daily auto-archive job) — the logged actor_id isn't who actually did this, so the row shouldn't attribute it to them. */
+  /** True for system-triggered entries (e.g. the hourly auto-archive job) — the logged actor_id isn't who actually did this, so the row shouldn't attribute it to them. */
   hideActor?: boolean;
 }
 
