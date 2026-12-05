@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { CompoundButton } from "@/components/ui/CompoundButton";
 import { DateRangePicker } from "@/components/ui/DateRangePicker";
+import { Dropdown } from "@/components/ui/Dropdown";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -31,6 +32,7 @@ import {
   universitiesApi,
 } from "@/lib/api";
 import { todayLocalDateString } from "@/lib/date";
+import { deviceTimeZone, zoneLabel } from "@/lib/timeFormat";
 import { TBD } from "@/lib/tournamentDisplay";
 import {
   EMPTY_TRACK_DRAFT,
@@ -82,6 +84,26 @@ const LEVEL_OPTIONS: LevelOption[] = TOURNAMENT_LEVELS.map((l) => ({
   label: l[0].toUpperCase() + l.slice(1),
 }));
 const STATE_OPTIONS: TournamentState[] = [...TOURNAMENT_STATES];
+
+const TIME_ZONE_OPTIONS = [
+  { value: "America/New_York", label: "Eastern" },
+  { value: "America/Chicago", label: "Central" },
+  { value: "America/Denver", label: "Mountain" },
+  { value: "America/Phoenix", label: "Arizona (no daylight saving)" },
+  { value: "America/Los_Angeles", label: "Pacific" },
+  { value: "America/Anchorage", label: "Alaska" },
+  { value: "Pacific/Honolulu", label: "Hawaii" },
+];
+
+/** The option keeping this device's clock in both winter and summer (so
+ *  America/Detroit is Eastern), or "" when none does. */
+function deviceUsTimeZone(): string {
+  const year = new Date().getFullYear();
+  const clock = (tz: string) =>
+    [`${year}-01-15`, `${year}-07-15`].map((d) => zoneLabel(tz, `${d}T12:00:00Z`)).join();
+  const device = clock(deviceTimeZone());
+  return TIME_ZONE_OPTIONS.find((o) => clock(o.value) === device)?.value ?? "";
+}
 
 // One track being drafted in advanced mode. Keyed rather than indexed so a
 // removal doesn't shuffle React's identity for the rows below it.
@@ -227,6 +249,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
   const [matchedState, setMatchedState] = useState<TournamentState | null>(null);
   const [levelText, setLevelText] = useState("");
   const [matchedLevel, setMatchedLevel] = useState<LevelOption | null>(null);
+  const [timeZone, setTimeZone] = useState(deviceUsTimeZone);
   const [division, setDivision] = useState<TournamentDivision[]>([]);
   // Simple mode's own TBD switches, mirroring the two in TrackFields. A blank
   // date or venue is still an error; TBD is the way to say it isn't decided.
@@ -324,6 +347,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
       fieldErrors.name = "Name must not contain numbers — the year is added automatically";
     if (!matchedState) fieldErrors.state = "State is required — pick one from the list";
     if (!matchedLevel) fieldErrors.level = "Level is required — pick one from the list";
+    if (!timeZone) fieldErrors.timeZone = "Time zone is required";
     return fieldErrors;
   }
 
@@ -423,7 +447,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
         short_name: shortName.trim() || null,
         state: matchedState,
         level: matchedLevel.value,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        timezone: timeZone,
         tracks: tracks.map(trackDraftPayload),
       });
       onCreated(t);
@@ -665,6 +689,17 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                           error={shownDetails.level}
                           placeholder="Invitational"
                           font="sans"
+                        />
+                        <Dropdown
+                          label="Time zone"
+                          required
+                          fullWidth
+                          value={timeZone}
+                          onChange={setTimeZone}
+                          options={TIME_ZONE_OPTIONS}
+                          placeholder="Pick a time zone"
+                          error={shownDetails.timeZone}
+                          helper="Shift times are shown in this zone. It can't be changed after the tournament is created."
                         />
                       </>
                     )}

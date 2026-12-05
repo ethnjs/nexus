@@ -728,7 +728,7 @@ export interface TournamentCreate {
   state: TournamentState;
   level: TournamentLevel;
   tracks: TournamentTrackCreate[];
-  // IANA name — set once from the creator's browser timezone, no update path.
+  // IANA name, picked once at creation; there is no update path.
   timezone: string;
   is_public?: boolean;
 }

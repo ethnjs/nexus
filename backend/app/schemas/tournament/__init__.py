@@ -142,8 +142,8 @@ class TournamentCreate(TournamentFieldValidators, BaseModel):
     level: str
     is_public: bool = False
     tracks: list[TournamentTrackCreate]
-    # Set once from the creator's browser timezone — no update path exists,
-    # this field is intentionally absent from TournamentUpdate.
+    # Picked once at creation and intentionally absent from TournamentUpdate:
+    # shifts are stored as instants, so changing it would move them.
     timezone: str
 
     @field_validator("timezone")
