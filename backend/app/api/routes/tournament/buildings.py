@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.discord.marks import mark_servers
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
-from app.core.tournament.permissions import MANAGE_EVENTS, require_permission
+from app.core.tournament.permissions import (
+    MANAGE_EVENTS,
+    MANAGE_MEMBERS,
+    require_any_permission,
+    require_permission,
+)
 from app.db.session import get_db
 from app.models.models import (
     TournamentBuilding,
@@ -112,7 +117,8 @@ def _placements_in(
 def list_buildings(
     tournament_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission(MANAGE_EVENTS)),
+    # MANAGE_MEMBERS too: the zones page names rooms when staffing. Building writes stay MANAGE_EVENTS.
+    current_user: User = Depends(require_any_permission(MANAGE_EVENTS, MANAGE_MEMBERS)),
 ):
     get_tournament(tournament_id, db)
     buildings = (

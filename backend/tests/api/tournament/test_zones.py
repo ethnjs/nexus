@@ -5,6 +5,8 @@ routes around it — validation, the rules-versus-contents split in the response
 and staffing.
 """
 
+from app.core.tournament.permissions import MANAGE_MEMBERS
+from app.models.models import TournamentRole
 from tests.conftest import grant_role, login, primary_track_id
 
 
@@ -739,7 +741,7 @@ def test_deleting_a_zone_removes_its_assignments(
 # ---------------------------------------------------------------------------
 
 
-def test_zone_routes_require_manage_events(client, db, td_user, other_tournament):
+def test_zone_routes_deny_volunteers(client, db, td_user, other_tournament):
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
     base = f"/tournaments/{other_tournament.id}/zones/"
@@ -755,6 +757,31 @@ def test_zone_assignment_routes_require_manage_members(client, db, td_user, othe
     base = f"/tournaments/{other_tournament.id}/zone-assignments/"
     assert client.get(base).status_code == 403
     assert client.post(base, json={"zone_id": 1, "membership_id": 1}).status_code == 403
+    assert client.delete(f"{base}1/").status_code == 403
+
+
+def test_manage_members_alone_can_list_zones_but_not_edit_them(
+    client, db, td_user, other_tournament
+):
+    db.add(
+        TournamentRole(
+            tournament_id=other_tournament.id,
+            label="Roster Only",
+            permissions=[MANAGE_MEMBERS],
+            rank=25,
+        )
+    )
+    db.commit()
+    grant_role(db, other_tournament, td_user, "Roster Only")
+    login(client, "td@test.com", "tdpass")
+    base = f"/tournaments/{other_tournament.id}/zones/"
+    track = _track(db, other_tournament)
+
+    assert client.get(f"{base}?track_id={track}").status_code == 200
+    assert client.post(base, json={"track_id": track, "name": "Sneaky"}).status_code == 403
+    assert client.patch(f"{base}1/", json={"name": "Nope"}).status_code == 403
+    rule = {"kind": "event", "tournament_event_id": 1}
+    assert client.post(f"{base}1/rules/", json=rule).status_code == 403
     assert client.delete(f"{base}1/").status_code == 403
 
 

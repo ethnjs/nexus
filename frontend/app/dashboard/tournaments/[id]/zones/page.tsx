@@ -30,6 +30,7 @@ import { IconLocation, IconLock, IconPlus } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { MasonryGrid } from "@/components/ui/MasonryGrid";
 import { TabStrip } from "@/components/ui/TabStrip";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   ApiError,
   buildingsApi,
@@ -90,6 +91,7 @@ export default function ZonesPage() {
   const canManageEvents = isPrivileged || hasPermission("manage_events");
   const canManageTournament = isPrivileged || hasPermission("manage_tournament");
   const canManageMembers = isPrivileged || hasPermission("manage_members");
+  const canViewZones = canManageEvents || canManageMembers;
   const { isArchived, archivedReason } = useArchiveLock();
   const { tracks, selectedTournament, setSelectedTournament } = useTournament();
   const { show } = useToast();
@@ -122,7 +124,7 @@ export default function ZonesPage() {
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!canManageEvents || activeTrackId === null) return;
+    if (!canViewZones || activeTrackId === null) return;
     let cancelled = false;
     setLoadError(undefined);
     zonesApi
@@ -138,18 +140,18 @@ export default function ZonesPage() {
     return () => {
       cancelled = true;
     };
-  }, [tournamentId, activeTrackId, canManageEvents]);
+  }, [tournamentId, activeTrackId, canViewZones]);
 
   // Roles need manage_members, manage_roles or manage_forms; without them the
   // picker just has no options to show.
   const [roles, setRoles] = useState<Role[]>([]);
   useEffect(() => {
-    if (!canManageEvents) return;
+    if (!canViewZones) return;
     rolesApi
       .list(tournamentId)
       .then(setRoles)
       .catch(() => setRoles([]));
-  }, [tournamentId, canManageEvents]);
+  }, [tournamentId, canViewZones]);
 
   async function setZoneRole(track: TournamentTrack, roleId: number | null) {
     try {
@@ -170,7 +172,7 @@ export default function ZonesPage() {
   const [buildings, setBuildings] = useState<TournamentBuilding[]>([]);
   const [events, setEvents] = useState<TournamentEvent[]>([]);
   useEffect(() => {
-    if (!canManageEvents) return;
+    if (!canViewZones) return;
     buildingsApi
       .list(tournamentId)
       .then(setBuildings)
@@ -179,7 +181,7 @@ export default function ZonesPage() {
       .list(tournamentId)
       .then(setEvents)
       .catch(() => setEvents([]));
-  }, [tournamentId, canManageEvents]);
+  }, [tournamentId, canViewZones]);
   const dayBuildings = useMemo(
     () => buildings.filter((b) => activeTrackId !== null && b.track_ids.includes(activeTrackId)),
     [buildings, activeTrackId],
@@ -426,8 +428,8 @@ export default function ZonesPage() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the panel's handlers are recreated each render
   useEffect(() => {
-    if (!canManageEvents || !activeTrack) return;
-    const tab = canManageMembers ? sideTab : "locations";
+    if (!canViewZones || !activeTrack) return;
+    const tab = !canManageEvents ? "members" : canManageMembers ? sideTab : "locations";
     const index = focusedEvent ? panelList.findIndex((e) => e.id === focusedEvent.id) : -1;
     const memberIndex = focusedMember ? belt.findIndex((m) => m.id === focusedMember.id) : -1;
     const detailWidth = focusedMember ? MEMBER_PANEL_WIDTH : focusedEvent ? EVENT_PANEL_WIDTH : 0;
@@ -437,7 +439,7 @@ export default function ZonesPage() {
         headerActions={tab === "members" ? beltHeaderActions : undefined}
       >
         <ZonePanelDropZone>
-          {canManageMembers && (
+          {canManageEvents && canManageMembers && (
             <div style={{ padding: "12px 12px 0" }}>
               <TabStrip
                 tabs={[
@@ -508,7 +510,7 @@ export default function ZonesPage() {
               key={focusedEvent.id}
               tournamentId={tournamentId}
               event={focusedEvent}
-              locked={isArchived}
+              locked={isArchived || !canManageEvents}
               canonicalEvents={canonicalEvents}
               allShifts={allShifts}
               tracks={tracks}
@@ -547,6 +549,7 @@ export default function ZonesPage() {
       { content: list, width: LIST_PANEL_WIDTH },
     );
   }, [
+    canViewZones,
     canManageEvents,
     canManageMembers,
     activeTrack,
@@ -641,7 +644,7 @@ export default function ZonesPage() {
     return <LoadingState />;
   }
 
-  if (!canManageEvents) {
+  if (!canViewZones) {
     return (
       <div>
         <CollapsibleHeader heading="Zones" />
@@ -649,7 +652,7 @@ export default function ZonesPage() {
           card
           icon={<IconLock size={28} />}
           title="No access"
-          description="You need the manage events permission to view this page."
+          description="You need the manage events or manage members permission to view this page."
         />
       </div>
     );
@@ -714,23 +717,34 @@ export default function ZonesPage() {
             >
               Zone role
             </span>
-            <Dropdown
-              value={
-                activeTrack.zone_default_role_id === null
-                  ? NO_ZONE_ROLE
-                  : String(activeTrack.zone_default_role_id)
+            <Tooltip
+              variant="info"
+              message={
+                isArchived
+                  ? (archivedReason ?? "")
+                  : canManageTournament
+                    ? ""
+                    : "You need the manage tournament permission to change the zone role."
               }
-              onChange={(v) => setZoneRole(activeTrack, v === NO_ZONE_ROLE ? null : Number(v))}
-              options={[
-                { value: NO_ZONE_ROLE, label: "None" },
-                ...roles.map((r) => ({ value: String(r.id), label: r.label })),
-              ]}
-              locked={isArchived || !canManageTournament}
-              variant="secondary"
-              size="md"
-              width={180}
-            />
-            {!isArchived && zones.length > 0 && (
+            >
+              <Dropdown
+                value={
+                  activeTrack.zone_default_role_id === null
+                    ? NO_ZONE_ROLE
+                    : String(activeTrack.zone_default_role_id)
+                }
+                onChange={(v) => setZoneRole(activeTrack, v === NO_ZONE_ROLE ? null : Number(v))}
+                options={[
+                  { value: NO_ZONE_ROLE, label: "None" },
+                  ...roles.map((r) => ({ value: String(r.id), label: r.label })),
+                ]}
+                locked={isArchived || !canManageTournament}
+                variant="secondary"
+                size="md"
+                width={180}
+              />
+            </Tooltip>
+            {!isArchived && canManageEvents && zones.length > 0 && (
               <Button type="button" variant="primary" size="md" onClick={() => setAdding(true)}>
                 <IconPlus size={14} /> New zone
               </Button>
@@ -746,18 +760,24 @@ export default function ZonesPage() {
           card
           icon={<IconLocation size={28} />}
           title="No zones yet"
-          description="Group buildings, floors, rooms and events into zones, then add the members who cover them."
+          description={
+            canManageEvents
+              ? "Group buildings, floors, rooms and events into zones, then add the members who cover them."
+              : "Someone with the manage events permission creates zones; then you can staff them here."
+          }
           action={
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setAdding(true)}
-              disabled={isArchived}
-              title={archivedReason}
-            >
-              <IconPlus size={12} /> New zone
-            </Button>
+            canManageEvents && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setAdding(true)}
+                disabled={isArchived}
+                title={archivedReason}
+              >
+                <IconPlus size={12} /> New zone
+              </Button>
+            )
           }
         />
       ) : (
@@ -770,8 +790,14 @@ export default function ZonesPage() {
               <ZoneCard
                 key={zone.id}
                 zone={zone}
-                locked={isArchived}
-                lockedReason={archivedReason}
+                locked={isArchived || !canManageEvents}
+                lockedReason={
+                  isArchived
+                    ? (archivedReason ?? "")
+                    : "You need the manage events permission to edit zones."
+                }
+                membersLocked={isArchived}
+                membersLockedReason={archivedReason}
                 locations={zone.members.map((rule) => ({
                   key: ruleKey(rule),
                   dragId: zoneDragId({
