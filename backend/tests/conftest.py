@@ -485,7 +485,7 @@ def emailed_code() -> str:
     """The code in the last email sent through the autouse email mock."""
     from app.services import email_service
 
-    body = email_service._send.call_args.args[2]  # ty: ignore[unresolved-attribute]
+    body = email_service._send.call_args.args[2]  # ty: ignore[missing-attribute]
     match = re.search(r"Your code: (\d{6})", body)
     assert match is not None, body
     return match.group(1)
@@ -509,7 +509,7 @@ def login(client: TestClient, email: str, password: str):
         },
     )
     # So tests that count sends see only their own.
-    email_service._send.reset_mock()  # ty: ignore[unresolved-attribute]
+    email_service._send.reset_mock()  # ty: ignore[missing-attribute]
     return verify
 
 

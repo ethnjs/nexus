@@ -282,10 +282,10 @@ class MembershipFullResponse(MembershipBaseResponse):
     than by a second schema. Only reachable with manage_members."""
 
     # Required here, unlike on the base — this route always has a row.
-    id: int
-    created_at: datetime
-    updated_at: datetime
-    user: UserFullResponse
+    id: int  # ty: ignore[incompatible-mutable-override]
+    created_at: datetime  # ty: ignore[incompatible-mutable-override]
+    updated_at: datetime  # ty: ignore[incompatible-mutable-override]
+    user: UserFullResponse  # ty: ignore[incompatible-mutable-override]
 
     tournament_id: int
     source: str
