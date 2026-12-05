@@ -110,7 +110,7 @@ class EventTrackDetailRead(EventTrackDetail):
     building_name: str | None = None
     building_short_name: str | None = None
     rooms: list[TournamentRoomRead] = []
-    needs: list[EventStaffingNeedRead] = []  # ty: ignore[invalid-attribute-override]
+    needs: list[EventStaffingNeedRead] = []  # ty: ignore[incompatible-attribute-override]
 
     @classmethod
     def from_row(cls, detail) -> EventTrackDetailRead:
