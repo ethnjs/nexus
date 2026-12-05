@@ -85,6 +85,7 @@ const LEVEL_OPTIONS: LevelOption[] = TOURNAMENT_LEVELS.map((l) => ({
 const STATE_OPTIONS: TournamentState[] = [...TOURNAMENT_STATES];
 
 const TIME_ZONE_OPTIONS = [
+  { value: "America/Puerto_Rico", label: "Atlantic (Puerto Rico, Virgin Islands)" },
   { value: "America/New_York", label: "Eastern" },
   { value: "America/Chicago", label: "Central" },
   { value: "America/Denver", label: "Mountain" },
@@ -92,6 +93,8 @@ const TIME_ZONE_OPTIONS = [
   { value: "America/Los_Angeles", label: "Pacific" },
   { value: "America/Anchorage", label: "Alaska" },
   { value: "Pacific/Honolulu", label: "Hawaii" },
+  { value: "Pacific/Pago_Pago", label: "Samoa" },
+  { value: "Pacific/Guam", label: "Chamorro (Guam, Northern Mariana Islands)" },
 ];
 
 /** The option keeping this device's clock in both winter and summer (so

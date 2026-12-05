@@ -1,9 +1,9 @@
 """
 Hourly auto-archive job — tournaments whose last day is over in their own
-timezone are archived automatically, same as a manual archive/ but attributed to the owner and
-flagged as automatic in extra_data. Skips tournaments already archived and
-ones with an archive_override_at set (a human already unarchived a past-due
-tournament — see Tournament.archive_override_at for the full rationale).
+timezone are archived automatically, same as POST /archive/ but attributed to
+the owner and flagged as automatic in extra_data. Skips tournaments already
+archived and ones with an archive_override_at set (a human already unarchived
+a past-due tournament — see Tournament.archive_override_at for the rationale).
 """
 
 from __future__ import annotations

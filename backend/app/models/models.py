@@ -532,8 +532,8 @@ class Tournament(Base):
         String(32)
     )  # "regionals" | "state" | "nationals" | "invitational"
 
-    # IANA name (e.g. "America/Los_Angeles"). Set once at creation from the
-    # creator's browser timezone — immutable after, no update path.
+    # IANA name (e.g. "America/Los_Angeles"), picked at creation. No update
+    # path: shifts are stored as instants, so changing it would move them.
     timezone: Mapped[str] = mapped_column(String(64))
 
     # Null once the owner's account is deleted — the tournament outlives them

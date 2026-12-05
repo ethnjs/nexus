@@ -95,7 +95,8 @@ function TournamentShell({
       .then((t) => current && setSelectedTournament(t))
       .catch((err) => {
         if (!current) return;
-        if (err instanceof ApiError && err.status === 404) {
+        // 422 is a malformed id, which can't name a tournament either.
+        if (err instanceof ApiError && (err.status === 404 || err.status === 422)) {
           setNotFound(true);
         } else {
           console.error(err);
