@@ -19,7 +19,7 @@ import {
   scopeOf,
   WIDE_SCOPE,
 } from "@/lib/roles/roleScope";
-import { RANK_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
+import { PERMISSION_LOCK_REASON, RANK_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
 import { useTournament } from "@/lib/useTournament";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
@@ -133,8 +133,10 @@ interface MassRoleEditorProps {
   tournamentId: number;
   memberships: MembershipFull[];
   allRoles: Role[];
-  /** Role-level rank gate, same as RolesCell — only roles this returns true for are offered here at all, so there's no per-member lock UI to build: a role you can't touch never appears as an option regardless of which member holds it. */
+  /** Role-level rank gate, same as RolesCell. Roles it refuses are shown locked in both pickers. */
   canTouchRole: (role: Role) => boolean;
+  /** Gate for the "Add role" picker, except for roles every selected member already holds. */
+  canGrantRole: (role: Role) => boolean;
   onClose: () => void;
   /** Called once per membership that saved successfully, so the caller can patch its local list the same way RolesCell's onUpdated does. */
   onUpdated: (updated: MembershipFull) => void;
@@ -147,6 +149,7 @@ export function MassRoleEditor({
   memberships,
   allRoles,
   canTouchRole,
+  canGrantRole,
   onClose,
   onUpdated,
   onDirtyChange,
@@ -172,6 +175,14 @@ export function MassRoleEditor({
 
   function rankLockReason(): string {
     return RANK_LOCK_REASON;
+  }
+
+  // Adding a role every selected member already holds only changes where it
+  // applies, which the backend checks against rank alone.
+  function addLockReason(role: Role): string | undefined {
+    if (!canTouchRole(role)) return RANK_LOCK_REASON;
+    const heldByAll = memberships.every((m) => (m.roles ?? []).some((r) => r.id === role.id));
+    return heldByAll || canGrantRole(role) ? undefined : PERMISSION_LOCK_REASON;
   }
 
   // One track makes "where" a question with one answer, so the pill is left
@@ -331,8 +342,8 @@ export function MassRoleEditor({
                 }
                 roles={allRoles}
                 isSelected={(r) => rolesToAdd.has(r.id)}
-                isDisabled={(r) => !canTouchRole(r)}
-                disabledReason={rankLockReason}
+                isDisabled={(r) => addLockReason(r) !== undefined}
+                disabledReason={addLockReason}
                 onToggle={toggleAddRole}
                 emptyMessage="No roles yet."
               />

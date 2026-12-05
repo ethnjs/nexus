@@ -22,6 +22,7 @@ from app.models.models import (
     TournamentShift,
     TournamentTrack,
     TournamentTrackAssignment,
+    User,
 )
 from app.schemas.tournament.assignment import AssignmentRead
 from tests.conftest import grant_role, login, primary_track_id
@@ -703,6 +704,44 @@ class TestCreateRoute:
 
         assert response.status_code == 403
         assert _staffing_count(db) == 0
+
+    def test_an_auto_grant_of_permissions_the_actor_lacks_is_refused(
+        self, client, db, td_tournament, other_user
+    ):
+        """A coordinator can't staff themselves in a lower role that carries a
+        permission they lack, but can still re-staff someone who already holds it."""
+        runner = (
+            db.query(TournamentRole).filter_by(tournament_id=td_tournament.id, label="Runner").one()
+        )
+        runner.permissions = ["manage_tournament"]
+        grant_role(db, td_tournament, other_user, "Volunteer Coordinator")
+        holder_user = User(email="holder@test.com", first_name="Ho", last_name="Lder")
+        db.add(holder_user)
+        db.flush()
+        holder = grant_role(db, td_tournament, holder_user, "Runner")
+        event = _make_event(db, td_tournament)
+        login(client, "other@test.com", "otherpass")
+
+        escalate = _post(
+            client,
+            db,
+            td_tournament,
+            tournament_event_id=event.id,
+            membership_id=_membership_id(db, td_tournament, other_user),
+            role_id=runner.id,
+        )
+        assert escalate.status_code == 403
+        assert _staffing_count(db) == 0
+
+        restaff = _post(
+            client,
+            db,
+            td_tournament,
+            tournament_event_id=event.id,
+            membership_id=holder.id,
+            role_id=runner.id,
+        )
+        assert restaff.status_code == 201
 
     def test_a_shift_not_on_the_event_is_rejected(
         self, client, db, td_user, td_tournament, other_user

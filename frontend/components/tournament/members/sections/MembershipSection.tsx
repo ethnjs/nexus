@@ -16,6 +16,7 @@ interface MembershipSectionProps {
   membership: MembershipView;
   allRoles: Role[];
   canTouchRole: (role: Role) => boolean;
+  canGrantRole: (role: Role) => boolean;
   locked: boolean;
   /** Why, for the roles cell's locked add control. */
   lockedReason?: string;
@@ -38,6 +39,7 @@ export function MembershipSection({
   membership,
   allRoles,
   canTouchRole,
+  canGrantRole,
   locked,
   lockedReason,
   collectIsOver18,
@@ -125,6 +127,7 @@ export function MembershipSection({
                     membership={membership}
                     allRoles={allRoles}
                     canTouchRole={canTouchRole}
+                    canGrantRole={canGrantRole}
                     locked={locked}
                     lockedReason={lockedReason}
                     emptyLabel="None"

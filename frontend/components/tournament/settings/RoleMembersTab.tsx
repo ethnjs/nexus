@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/Button";
 import { IconLock, IconSearch, IconX } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { ApiError, type MembershipFull, membersApi, type Role } from "@/lib/api";
+import { Tooltip } from "@/components/ui/Tooltip";
+import { ApiError, type MembershipFull, membersApi, type Permission, type Role } from "@/lib/api";
 import { changeRoleScope, NO_SCOPE, type RoleScope, scopeOf } from "@/lib/roles/roleScope";
+import { PERMISSION_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
 import { useRoleLock } from "@/lib/roles/useRoleLock";
 import { useAuth } from "@/lib/useAuth";
 import { useTournament } from "@/lib/useTournament";
@@ -32,7 +34,8 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
   const [loadKey, setLoadKey] = useState(0);
 
   const { user: currentUser } = useAuth();
-  const { ownRank, bypassRankBound } = useRoleLock();
+  const { ownRank, bypassRankBound, canGrantPermission } = useRoleLock();
+  const canGrant = (role.permissions as Permission[]).every(canGrantPermission);
   // One track means "held here" and "held everywhere" are the same, so the
   // scope pill only earns its place on a multi-track tournament.
   const { tracks, isSimple } = useTournament();
@@ -106,11 +109,18 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
             fullWidth
           />
         </div>
-        {!locked && (
-          <Button type="button" variant="primary" size="md" onClick={() => setShowAdd(true)}>
-            Add Members
-          </Button>
-        )}
+        {!locked &&
+          (canGrant ? (
+            <Button type="button" variant="primary" size="md" onClick={() => setShowAdd(true)}>
+              Add Members
+            </Button>
+          ) : (
+            <Tooltip variant="info" message={PERMISSION_LOCK_REASON} showIcon={false}>
+              <Button type="button" variant="primary" size="md" disabled>
+                <IconLock size={12} /> Add Members
+              </Button>
+            </Tooltip>
+          ))}
       </div>
 
       {error && (

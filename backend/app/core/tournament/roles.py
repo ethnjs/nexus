@@ -1,8 +1,8 @@
 """
-Rank-bound authority checks for TournamentRole (lower rank = higher
-authority; ties are peers who can't edit each other). Final rank values for
-drag-to-reorder are computed client-side and applied via a bulk endpoint —
-this module just guards who's allowed to touch which ranks.
+Authority checks for TournamentRole. Every role change is rank-bound (lower
+rank = higher authority; ties are peers who can't edit each other). Grants,
+meaning a permission added to a role or a role new to a member, are also
+permission-bound: you can only grant permissions you hold.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.tournament.permissions import get_highest_rank
+from app.core.tournament.permissions import get_highest_rank, get_user_permissions
 
 if TYPE_CHECKING:
     from app.models.models import Tournament, TournamentMembership, TournamentRole, User
@@ -60,13 +60,9 @@ def with_member_counts(db: Session, roles: list[TournamentRole]) -> list[Tournam
 
 def validate_rank_bound(user: User, tournament: Tournament, rank: int, db: Session) -> None:
     """
-    A MANAGE_ROLES holder can never create or edit a role that outranks (or
-    ties) their own highest role. Only the Owner and platform admins are
-    exempt. MANAGE_TOURNAMENT holders don't even reach this check — role
-    routes are gated on MANAGE_ROLES alone, MANAGE_TOURNAMENT is not a
-    tournament-admin override. The Tournament Director role holds both and
-    sits at the top rank, so it can still modify every role — that falls out
-    of being the highest rank, not a permission bypass.
+    Refuses a role definition at or above the actor's highest rank. The Owner
+    and platform admins are exempt; they also hold every permission, which
+    validate_permission_bound relies on.
     """
     from app.models.models import TournamentRole
 
@@ -94,6 +90,20 @@ def validate_rank_bound(user: User, tournament: Tournament, rank: int, db: Sessi
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot create or edit a role above the tournament's highest existing role",
+        )
+
+
+def validate_permission_bound(
+    user: User, tournament: Tournament, permissions: list[str] | set[str], db: Session
+) -> None:
+    """Refuses to grant `permissions` unless the actor holds every one of them."""
+    if not permissions:
+        return
+    missing = set(permissions) - get_user_permissions(user, tournament.id, db)
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Cannot grant permissions you don't hold: {', '.join(sorted(missing))}",
         )
 
 
@@ -157,10 +167,9 @@ def validate_role_action(
 ) -> None:
     """
     Rank-bound checks for assigning/removing `role` on `membership`. Owner and
-    platform admins bypass the rank checks below — same rationale as
-    validate_rank_bound above: this route is gated on MANAGE_MEMBERS alone,
-    MANAGE_TOURNAMENT is not a bypass. The owner-target check is not part of
-    that bypass, so it runs first and unconditionally.
+    platform admins bypass the rank checks below, but not the owner-target
+    check, which runs first. Callers that add a role also call
+    validate_permission_bound with its permissions.
 
     Two independent checks with different strictness, both must pass:
       1. Whether the target member can be acted on at all — delegated to

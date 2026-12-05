@@ -605,6 +605,32 @@ def test_assigning_grants_a_role_the_member_lacks(
     assert runner in held
 
 
+def test_assigning_refuses_a_role_with_permissions_the_actor_lacks(
+    client,
+    db,
+    td_user,
+    other_user,
+    td_tournament,
+):
+    from app.models.models import TournamentRole, TournamentTrackAssignment
+
+    login(client, "td@test.com", "tdpass")
+    track = _track(db, td_tournament)
+    runner = _role(client, td_tournament.id, "Runner")
+    _set_zone_role(client, td_tournament.id, track, runner)
+    zone = _zone(client, td_tournament.id, track).json()
+    db.query(TournamentRole).filter_by(id=runner).one().permissions = ["manage_tournament"]
+    membership = grant_role(db, td_tournament, other_user, "Volunteer Coordinator")
+    login(client, "other@test.com", "otherpass")
+
+    response = client.post(
+        f"/tournaments/{td_tournament.id}/zone-assignments/",
+        json={"zone_id": zone["id"], "membership_id": membership.id},
+    )
+    assert response.status_code == 403
+    assert not db.query(TournamentTrackAssignment).filter_by(role_id=runner).count()
+
+
 def test_a_day_with_no_zone_role_needs_one_named(
     client,
     db,

@@ -17,7 +17,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.tournament import get_scoped_or_404
-from app.core.tournament.roles import validate_role_action
+from app.core.tournament.roles import validate_permission_bound, validate_role_action
 from app.models.models import (
     Tournament,
     TournamentEvent,
@@ -40,25 +40,17 @@ def authorize_role_grant(
 ) -> None:
     """Check that `actor` may put `membership` in `role`, if this would be new.
 
-    Replaces resolve_membership_role. There is no join row to resolve any
-    more: since #83 the assignment row *is* the record that the member holds
-    the role, so nothing has to be created first and nothing is returned.
-
-    What survives is the guard. Staffing someone in a role they don't hold
-    still grants it — that is what makes "assign Priya as a Test Writer" one
-    action — and a grant is a real privilege change, so it goes through the
-    same rank check the roles route uses: you cannot hand out a role that
-    ties or outranks your own, and the owner's membership is untouchable.
-
-    Skipped when the member already holds the role anywhere in the
-    tournament. Re-staffing someone in a role they have held for weeks is not
-    a grant, and making it re-run the rank check would stop a coordinator
-    moving their own peers between events.
+    Staffing someone in a role they don't hold grants it, so it goes through
+    the same rank and permission checks as the roles route. Skipped when the
+    member already holds the role anywhere in the tournament: re-staffing is
+    not a grant, and re-checking would stop a coordinator moving their own
+    peers between events.
     """
     already_held = any(assignment.role_id == role.id for assignment in membership.track_assignments)
     if already_held:
         return
     validate_role_action(actor, tournament, membership, role, db)
+    validate_permission_bound(actor, tournament, role.permissions, db)
 
 
 def validate_shift_on_event(
@@ -146,8 +138,9 @@ def reassign_track_role(
     without committing, and return the rows moved.
 
     A bar is one member on one event. One that holds any other role as well
-    was set up by hand, so it is left alone. Every member is rank-checked
-    before any row changes, so a refusal leaves them all alone.
+    was set up by hand, so it is left alone. Every member is rank- and
+    permission-checked before any row changes, so a refusal leaves them all
+    alone.
     """
     rows = (
         db.query(TournamentTrackAssignment)

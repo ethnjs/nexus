@@ -22,7 +22,7 @@ import {
   scopeOf,
   WIDE_SCOPE,
 } from "@/lib/roles/roleScope";
-import { RANK_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
+import { PERMISSION_LOCK_REASON, RANK_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
 import { useToast } from "@/lib/useToast";
 import { useTournament } from "@/lib/useTournament";
 
@@ -32,6 +32,8 @@ interface RolesCellProps {
   allRoles: Role[];
   /** Role-level rank gate — whether `role` can be added or removed at all (independent of which member holds it). */
   canTouchRole: (role: Role) => boolean;
+  /** Whether `role` can be added to a member who doesn't hold it yet — canTouchRole plus holding every permission it carries. */
+  canGrantRole: (role: Role) => boolean;
   /** Member-level gate — false hides the add control and every chip's remove "x" entirely, e.g. tournament archived or this member's own roles outrank the actor. Independent of canTouchRole: when the member IS editable, individual chips still lock (with a lock icon in place of "x") for roles that tie or outrank the actor's own rank. */
   locked: boolean;
   /**
@@ -64,6 +66,7 @@ export function RolesCell({
   membership,
   allRoles,
   canTouchRole,
+  canGrantRole,
   locked,
   lockedReason,
   readOnly = false,
@@ -93,6 +96,12 @@ export function RolesCell({
 
   function rankLockReason(role: Role): string | undefined {
     return canTouchRole(role) ? undefined : RANK_LOCK_REASON;
+  }
+
+  // Held roles in the picker only ever untick, which needs canTouchRole alone.
+  function pickerLockReason(role: Role): string | undefined {
+    if (heldIds.has(role.id) || !canTouchRole(role)) return rankLockReason(role);
+    return canGrantRole(role) ? undefined : PERMISSION_LOCK_REASON;
   }
 
   /** Moves a role from one scope to another and reports it. Throws on failure,
@@ -195,8 +204,8 @@ export function RolesCell({
             trigger={addButton}
             roles={allRoles}
             isSelected={(role) => heldIds.has(role.id)}
-            isDisabled={(role) => !canTouchRole(role)}
-            disabledReason={rankLockReason}
+            isDisabled={(role) => pickerLockReason(role) !== undefined}
+            disabledReason={pickerLockReason}
             onToggle={(role) => {
               const current = held.find((r) => r.id === role.id);
               return current ? handleRemove(current) : handleAdd(role, WIDE_SCOPE);

@@ -47,6 +47,7 @@ export interface MemberSectionsProps {
   onAssignmentsChanged?: () => void;
   allRoles: Role[];
   canTouchRole: (role: Role) => boolean;
+  canGrantRole: (role: Role) => boolean;
   /** Role editing off. Not the same as "can't act on this member": someone
       viewing their own page passes canEditMember but still can't hand
       themselves a role. */
@@ -114,6 +115,7 @@ const RENDERERS: Record<
       membership={p.membership}
       allRoles={p.allRoles}
       canTouchRole={p.canTouchRole}
+      canGrantRole={p.canGrantRole}
       locked={p.rolesLocked}
       lockedReason={p.rolesLockedReason}
       collectIsOver18={p.collectIsOver18}

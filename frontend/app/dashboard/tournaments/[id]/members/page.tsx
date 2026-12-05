@@ -123,6 +123,7 @@ const MemberRow = memo(function MemberRow({
   membership,
   allRoles,
   canTouchRole,
+  canGrantRole,
   locked,
   lockedReason,
   isSelf,
@@ -143,6 +144,7 @@ const MemberRow = memo(function MemberRow({
   membership: MembershipFull;
   allRoles: Role[];
   canTouchRole: (role: Role) => boolean;
+  canGrantRole: (role: Role) => boolean;
   /** Shared gate for both role editing and removal — mirrors the backend's validate_member_target: archived, target is the tournament owner, or target outranks the actor. */
   locked: boolean;
   /** Which of those it was, for the roles cell's locked add control. */
@@ -245,6 +247,7 @@ const MemberRow = memo(function MemberRow({
           membership={membership}
           allRoles={allRoles}
           canTouchRole={canTouchRole}
+          canGrantRole={canGrantRole}
           locked={locked}
           lockedReason={lockedReason}
           readOnly={rolesReadOnly}
@@ -297,6 +300,7 @@ export default function MembersPage() {
     isArchived,
     membershipLoading,
     canTouchRole,
+    canGrantRole,
     canEditMember,
     memberLockReason,
   } = useMemberRoleLock();
@@ -375,12 +379,16 @@ export default function MembersPage() {
   // useMemberRoleLock hands back fresh closures every render, which would
   // re-register the docked panel in a loop if they went straight into the
   // effect's deps. These wrappers are stable and read the latest ones.
-  const roleLockRef = useRef({ canTouchRole, canEditMember });
+  const roleLockRef = useRef({ canTouchRole, canGrantRole, canEditMember });
   useEffect(() => {
-    roleLockRef.current = { canTouchRole, canEditMember };
+    roleLockRef.current = { canTouchRole, canGrantRole, canEditMember };
   });
   const canTouchRoleStable = useCallback(
     (role: Role) => roleLockRef.current.canTouchRole(role),
+    [],
+  );
+  const canGrantRoleStable = useCallback(
+    (role: Role) => roleLockRef.current.canGrantRole(role),
     [],
   );
   const canEditMemberStable = useCallback(
@@ -637,6 +645,7 @@ export default function MembersPage() {
           membershipId={membership.id}
           allRoles={allRoles}
           canTouchRole={canTouchRoleStable}
+          canGrantRole={canGrantRoleStable}
           canEditMember={canEditMemberStable}
           collectIsOver18={!!selectedTournament?.collect_is_over_18}
           collectIsOver21={!!selectedTournament?.collect_is_over_21}
@@ -666,6 +675,7 @@ export default function MembersPage() {
           membershipId={selectedMembers[0].id}
           allRoles={allRoles}
           canTouchRole={canTouchRoleStable}
+          canGrantRole={canGrantRoleStable}
           canEditMember={canEditMemberStable}
           collectIsOver18={!!selectedTournament?.collect_is_over_18}
           collectIsOver21={!!selectedTournament?.collect_is_over_21}
@@ -688,6 +698,7 @@ export default function MembersPage() {
           memberships={selectedMembers}
           allRoles={allRoles}
           canTouchRole={canTouchRoleStable}
+          canGrantRole={canGrantRoleStable}
           onClose={clearSelection}
           onDirtyChange={setPanelDirty}
           onUpdated={handleMemberUpdated}
@@ -713,6 +724,7 @@ export default function MembersPage() {
     setPanelDirty,
     displayConfigVersion,
     canTouchRoleStable,
+    canGrantRoleStable,
     canEditMemberStable,
     handleMemberUpdated,
     isArchived,
@@ -959,6 +971,7 @@ export default function MembersPage() {
                   membership={m}
                   allRoles={allRoles}
                   canTouchRole={canTouchRoleStable}
+                  canGrantRole={canGrantRoleStable}
                   locked={!canEditMember(m)}
                   lockedReason={memberLockReason(m)}
                   isSelf={currentUser?.id === m.user.id}

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { Input } from "@/components/ui/Input";
 import { Switch } from "@/components/ui/Switch";
+import { Tooltip } from "@/components/ui/Tooltip";
 import { ALL_PERMISSIONS, PERMISSION_INFO, type Permission, type Role } from "@/lib/api";
 import { EXTERNAL_SYSTEMS, type ExternalRoleValues } from "@/lib/exports/externalSystems";
 
@@ -14,6 +15,8 @@ export interface RoleDraft extends ExternalRoleValues {
   label: string;
   permissions: Permission[];
 }
+
+const PERMISSION_GRANT_LOCK_REASON = "You can't grant a permission you don't hold.";
 
 // "" stands in for null: Dropdown values are strings.
 const NONE = "";
@@ -24,6 +27,8 @@ interface RoleEditorFormProps {
   draft: RoleDraft;
   setDraft: (roleId: number, patch: Partial<RoleDraft>) => void;
   locked: boolean;
+  /** False for a permission the viewer can't add; one the saved role already has stays switchable. */
+  canGrantPermission: (p: Permission) => boolean;
   memberCount: number;
   onDeleted: () => void;
   /** Set for a role that hasn't been created yet — removing it is local, so no modal and no DELETE. */
@@ -36,6 +41,7 @@ export function RoleEditorForm({
   draft,
   setDraft,
   locked,
+  canGrantPermission,
   memberCount,
   onDeleted,
   onDiscard,
@@ -65,21 +71,33 @@ export function RoleEditorForm({
       </SettingsSection>
 
       <SettingsSection title="Permissions">
-        {ALL_PERMISSIONS.map((p, i) => (
-          <SettingsRow
-            key={p}
-            label={PERMISSION_INFO[p].label}
-            helper={PERMISSION_INFO[p].description}
-            last={i === ALL_PERMISSIONS.length - 1}
-            alignEnd
-          >
+        {ALL_PERMISSIONS.map((p, i) => {
+          const ungrantable = !locked && !canGrantPermission(p) && !role.permissions.includes(p);
+          const toggle = (
             <Switch
               checked={draft.permissions.includes(p)}
               onChange={() => togglePermission(p)}
-              locked={locked}
+              locked={locked || ungrantable}
             />
-          </SettingsRow>
-        ))}
+          );
+          return (
+            <SettingsRow
+              key={p}
+              label={PERMISSION_INFO[p].label}
+              helper={PERMISSION_INFO[p].description}
+              last={i === ALL_PERMISSIONS.length - 1}
+              alignEnd
+            >
+              {ungrantable ? (
+                <Tooltip variant="info" message={PERMISSION_GRANT_LOCK_REASON} showIcon={false}>
+                  {toggle}
+                </Tooltip>
+              ) : (
+                toggle
+              )}
+            </SettingsRow>
+          );
+        })}
       </SettingsSection>
 
       {EXTERNAL_SYSTEMS.map((system) => (

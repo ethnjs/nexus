@@ -5,19 +5,23 @@ from app.core.tournament.audit import ROLE_CREATED, ROLE_UPDATED
 from app.core.tournament.permissions import (
     DEFAULT_ROLES,
     MANAGE_DISCORD,
+    MANAGE_EVENTS,
     MANAGE_MEMBERS,
     MANAGE_ROLES,
+    MANAGE_TOURNAMENT,
 )
 from app.core.tournament.roles import DUOSMIUM_ROLES, TORUS_ROLES
 from app.models.models import (
     AuditLogEntry,
     Tournament,
+    TournamentEvent,
+    TournamentEventTrack,
     TournamentMembership,
     TournamentRole,
     TournamentTrackAssignment,
     User,
 )
-from tests.conftest import future_date, grant_role, login
+from tests.conftest import future_date, grant_role, login, primary_track_id
 
 
 def make_role(
@@ -287,7 +291,7 @@ def test_create_role_td_can_create(client, td_user, td_tournament):
         f"/tournaments/{td_tournament.id}/roles/",
         json={
             "label": "Photographer",
-            "permissions": [],
+            "permissions": [MANAGE_TOURNAMENT],
             "rank": 5,
         },
     )
@@ -295,6 +299,16 @@ def test_create_role_td_can_create(client, td_user, td_tournament):
     data = response.json()
     assert data["label"] == "Photographer"
     assert data["rank"] == 5
+    assert data["permissions"] == [MANAGE_TOURNAMENT]
+
+
+def test_create_role_admin_can_grant_any_permission(client, admin_user, td_tournament):
+    login(client, "admin@test.com", "adminpass")
+    response = client.post(
+        f"/tournaments/{td_tournament.id}/roles/",
+        json={"label": "Photographer", "permissions": [MANAGE_TOURNAMENT], "rank": 5},
+    )
+    assert response.status_code == 201
 
 
 def test_create_role_duplicate_label_conflict(client, td_user, td_tournament):
@@ -384,6 +398,26 @@ def test_create_role_manage_roles_holder_cannot_create_same_or_higher_rank(
     assert response.status_code == 403
 
 
+def test_create_role_manage_roles_holder_can_only_grant_permissions_they_hold(
+    client, td_user, other_tournament, db
+):
+    make_role(db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_ROLES])
+    grant_role(db, other_tournament, td_user, "Coordinator")
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{other_tournament.id}/roles/"
+
+    held = client.post(url, json={"label": "Deputy", "permissions": [MANAGE_ROLES], "rank": 5})
+    assert held.status_code == 201
+
+    lacked = client.post(
+        url,
+        json={"label": "Helper", "permissions": [MANAGE_ROLES, MANAGE_TOURNAMENT], "rank": 5},
+    )
+    assert lacked.status_code == 403
+    assert lacked.json()["detail"] == "Cannot grant permissions you don't hold: manage_tournament"
+    assert db.query(TournamentRole).filter_by(label="Helper").first() is None
+
+
 # ---------------------------------------------------------------------------
 # PATCH /tournaments/{tournament_id}/roles/{role_id}/ — manage_roles (rank-bound)
 # ---------------------------------------------------------------------------
@@ -430,6 +464,40 @@ def test_update_role_manage_roles_holder_cannot_uprank_to_own_rank(
         f"/tournaments/{other_tournament.id}/roles/{target.id}/", json={"rank": 2}
     )
     assert response.status_code == 403
+
+
+def test_update_role_manage_roles_holder_can_only_add_permissions_they_hold(
+    client, td_user, other_tournament, db
+):
+    """Only added permissions are checked: a lower role can keep or lose a
+    permission the editor lacks, but not gain one."""
+    make_role(db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_ROLES])
+    target = make_role(
+        db, other_tournament, "Deputy", rank=5, permissions=[MANAGE_TOURNAMENT, MANAGE_EVENTS]
+    )
+    grant_role(db, other_tournament, td_user, "Coordinator")
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{other_tournament.id}/roles/{target.id}/"
+
+    kept = client.patch(
+        url,
+        json={"label": "Renamed", "permissions": [MANAGE_TOURNAMENT, MANAGE_EVENTS, MANAGE_ROLES]},
+    )
+    assert kept.status_code == 200
+
+    added = client.patch(
+        url,
+        json={"permissions": [MANAGE_TOURNAMENT, MANAGE_EVENTS, MANAGE_ROLES, MANAGE_DISCORD]},
+    )
+    assert added.status_code == 403
+    assert "manage_discord" in added.json()["detail"]
+
+    removed = client.patch(url, json={"permissions": [MANAGE_ROLES]})
+    assert removed.status_code == 200
+    assert removed.json()["permissions"] == [MANAGE_ROLES]
+
+    readded = client.patch(url, json={"permissions": [MANAGE_ROLES, MANAGE_TOURNAMENT]})
+    assert readded.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -707,6 +775,84 @@ def test_assign_roles_self_promotion_blocked(client, td_user, other_tournament, 
         json={"add": [higher.id], "is_tournament_wide": True},
     )
     assert response.status_code == 403
+
+
+def test_assign_roles_can_only_add_roles_whose_permissions_actor_holds(
+    client, td_user, other_tournament, db
+):
+    """A lower-ranked role carrying a permission the actor lacks can't be added,
+    to themselves or anyone else, but can still be moved or removed."""
+    make_role(
+        db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_ROLES, MANAGE_MEMBERS]
+    )
+    helper = make_role(db, other_tournament, "Helper", rank=5, permissions=[MANAGE_TOURNAMENT])
+    usher = make_role(db, other_tournament, "Usher", rank=5, permissions=[MANAGE_MEMBERS])
+    own = grant_role(db, other_tournament, td_user, "Coordinator")
+    holder = grant_role(db, other_tournament, make_plain_user(db, "holder@test.com"), "Helper")
+    login(client, "td@test.com", "tdpass")
+    base = f"/tournaments/{other_tournament.id}/members"
+
+    escalate = client.patch(
+        f"{base}/{own.id}/roles/", json={"add": [helper.id], "is_tournament_wide": True}
+    )
+    assert escalate.status_code == 403
+    assert "manage_tournament" in escalate.json()["detail"]
+    # A refused batch adds nothing, including the role that would have passed.
+    mixed = client.patch(
+        f"{base}/{own.id}/roles/",
+        json={"add": [usher.id, helper.id], "is_tournament_wide": True},
+    )
+    assert mixed.status_code == 403
+    held = {r.role_id for r in db.query(TournamentTrackAssignment).filter_by(membership_id=own.id)}
+    assert helper.id not in held and usher.id not in held
+
+    subset = client.patch(
+        f"{base}/{own.id}/roles/", json={"add": [usher.id], "is_tournament_wide": True}
+    )
+    assert subset.status_code == 200
+
+    # Moving a held role to another scope grants nothing new: the frontend
+    # adds the new scope before removing the old one.
+    track_id = primary_track_id(db, other_tournament.id)
+    url = f"{base}/{holder.id}/roles/"
+    moved = client.patch(url, json={"add": [helper.id], "track_id": track_id})
+    assert moved.status_code == 200
+    left = client.patch(url, json={"remove": [helper.id], "is_tournament_wide": True})
+    assert left.status_code == 200
+
+    removal = client.patch(url, json={"remove": [helper.id], "track_id": track_id})
+    assert removal.status_code == 200
+    assert (
+        not db.query(TournamentTrackAssignment)
+        .filter_by(membership_id=holder.id, role_id=helper.id)
+        .count()
+    )
+
+
+def test_assign_roles_staffing_hold_counts_as_held(client, td_user, other_tournament, db):
+    """A role held only through staffing is already held, so widening it needs
+    no permissions the actor lacks, matching authorize_role_grant."""
+    make_role(db, other_tournament, "Coordinator", rank=2, permissions=[MANAGE_MEMBERS])
+    supervisor = make_role(db, other_tournament, "Supervisor", rank=5, permissions=[MANAGE_EVENTS])
+    grant_role(db, other_tournament, td_user, "Coordinator")
+    target = grant_role(db, other_tournament, make_plain_user(db, "staffed@test.com"), "Supervisor")
+    row = db.query(TournamentTrackAssignment).filter_by(membership_id=target.id).one()
+    event = TournamentEvent(tournament_id=other_tournament.id, name="Boomilever", division="C")
+    db.add(event)
+    db.flush()
+    track_id = primary_track_id(db, other_tournament.id)
+    db.add(TournamentEventTrack(tournament_event_id=event.id, track_id=track_id))
+    row.is_tournament_wide = False
+    row.tournament_event_id = event.id
+    row.tournament_track_id = track_id
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    response = client.patch(
+        f"/tournaments/{other_tournament.id}/members/{target.id}/roles/",
+        json={"add": [supervisor.id], "is_tournament_wide": True},
+    )
+    assert response.status_code == 200
 
 
 def test_assign_roles_cannot_touch_role_that_outranks_actor(

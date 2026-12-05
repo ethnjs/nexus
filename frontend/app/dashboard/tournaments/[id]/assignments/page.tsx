@@ -174,7 +174,8 @@ export default function AssignmentsPage() {
   const { user: currentUser } = useAuth();
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
   const { selectedTournament } = useTournament();
-  const { canManageMembers, isArchived, canTouchRole, canEditMember } = useMemberRoleLock();
+  const { canManageMembers, isArchived, canTouchRole, canGrantRole, canEditMember } =
+    useMemberRoleLock();
 
   const isAdmin = currentUser?.role === "admin";
   const isOwner = !!membership?.is_owner;
@@ -1192,7 +1193,7 @@ export default function AssignmentsPage() {
 
   // The belt docks beside the board it drags onto; the panel stack floats
   // over the board's right edge.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshMemberRows, canTouchRole and canEditMember are recreated each render
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshMemberRows, canTouchRole, canGrantRole and canEditMember are recreated each render
   useEffect(() => {
     const index = focused ? belt.findIndex((m) => m.id === focused.id) : -1;
     // Through the board's own order, filters and tab included — the arrows
@@ -1219,6 +1220,7 @@ export default function AssignmentsPage() {
               shifts={allShifts}
               tracks={tracks}
               canTouchRole={canTouchRole}
+              canGrantRole={canGrantRole}
               canEditMember={canEditMember}
               collectIsOver18={!!selectedTournament?.collect_is_over_18}
               collectIsOver21={!!selectedTournament?.collect_is_over_21}
