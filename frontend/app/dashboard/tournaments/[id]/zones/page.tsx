@@ -30,6 +30,7 @@ import { IconLocation, IconLock, IconPlus } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { MasonryGrid } from "@/components/ui/MasonryGrid";
 import { TabStrip } from "@/components/ui/TabStrip";
+import { Tooltip } from "@/components/ui/Tooltip";
 import {
   ApiError,
   buildingsApi,
@@ -715,22 +716,33 @@ export default function ZonesPage() {
             >
               Zone role
             </span>
-            <Dropdown
-              value={
-                activeTrack.zone_default_role_id === null
-                  ? NO_ZONE_ROLE
-                  : String(activeTrack.zone_default_role_id)
+            <Tooltip
+              variant="info"
+              message={
+                isArchived
+                  ? (archivedReason ?? "")
+                  : canManageTournament
+                    ? ""
+                    : "You need the manage tournament permission to change the zone role."
               }
-              onChange={(v) => setZoneRole(activeTrack, v === NO_ZONE_ROLE ? null : Number(v))}
-              options={[
-                { value: NO_ZONE_ROLE, label: "None" },
-                ...roles.map((r) => ({ value: String(r.id), label: r.label })),
-              ]}
-              locked={isArchived || !canManageTournament}
-              variant="secondary"
-              size="md"
-              width={180}
-            />
+            >
+              <Dropdown
+                value={
+                  activeTrack.zone_default_role_id === null
+                    ? NO_ZONE_ROLE
+                    : String(activeTrack.zone_default_role_id)
+                }
+                onChange={(v) => setZoneRole(activeTrack, v === NO_ZONE_ROLE ? null : Number(v))}
+                options={[
+                  { value: NO_ZONE_ROLE, label: "None" },
+                  ...roles.map((r) => ({ value: String(r.id), label: r.label })),
+                ]}
+                locked={isArchived || !canManageTournament}
+                variant="secondary"
+                size="md"
+                width={180}
+              />
+            </Tooltip>
             {!isArchived && canManageEvents && zones.length > 0 && (
               <Button type="button" variant="primary" size="md" onClick={() => setAdding(true)}>
                 <IconPlus size={14} /> New zone
@@ -780,7 +792,7 @@ export default function ZonesPage() {
                 locked={isArchived || !canManageEvents}
                 lockedReason={
                   isArchived
-                    ? archivedReason
+                    ? (archivedReason ?? "")
                     : "You need the manage events permission to edit zones."
                 }
                 membersLocked={isArchived}
