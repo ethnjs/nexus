@@ -19,9 +19,11 @@ from app.models.models import (
 from tests.conftest import (
     FUTURE_YEAR,
     TOURNAMENT_REQUIRED_FIELDS,
+    end_on_local_day,
     future_date,
     grant_role,
     login,
+    pin_utc_hour,
 )
 
 # Required fields every TournamentCreate payload needs now (state/level/division
@@ -977,6 +979,19 @@ def test_unarchive_tournament_writes_audit_entry(client, td_user, td_tournament,
         .one()
     )
     assert entry.actor_id == td_user.id
+
+
+def test_unarchive_owner_allowed_on_last_day_in_tournament_timezone(
+    client, td_user, td_tournament, db, monkeypatch
+):
+    """At 05:00 UTC, Honolulu's today is UTC's yesterday; it hasn't ended until it ends there."""
+    now = pin_utc_hour(monkeypatch, 5)
+    login(client, "td@test.com", "tdpass")
+    client.post(f"/tournaments/{td_tournament.id}/archive/")
+    end_on_local_day(db, td_tournament, "Pacific/Honolulu", 0, now)
+
+    response = client.post(f"/tournaments/{td_tournament.id}/unarchive/")
+    assert response.status_code == 200
 
 
 # ---------------------------------------------------------------------------

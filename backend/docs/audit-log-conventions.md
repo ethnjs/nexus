@@ -28,7 +28,7 @@ Shapes differ between actions, and sometimes between variants of one action. Che
 | `join_code_deactivated` | `{"code": str}` |
 | `staff_invite_sent` | `{"emails": [str], "join_code": str, "failed": [str]}`. `failed` is left out entirely when nothing failed. |
 | `tournament_verified` | `{"is_verified": bool}` |
-| `tournament_archived` | `None` when archived by hand. The daily auto-archive job logs `{"auto_archived": true}`. |
+| `tournament_archived` | `None` when archived by hand. The hourly auto-archive job logs `{"auto_archived": true}`. |
 | `tournament_unarchived` | `None` |
 | `ownership_transferred` | `{"old": {"id": int \| null, "name": str}, "new": {"id": int, "name": str}}` |
 | `track_delete_pending` | `{"name": str, "blocked_by": [str]}` when shifts, events or form fields still point at the track. A track with no blockers is deleted at once and logs `{"name": str, "blocked_by": [], "purged_immediately": true}`. |

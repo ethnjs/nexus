@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -263,10 +263,8 @@ def unarchive_tournament(
     if not has_any_membership(current_user, tournament_id, db):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found")
 
-    has_ended = tournament.last_day is not None and tournament.last_day < date.today()
-
     if current_user.role != "admin":
-        if has_ended:
+        if tournament.has_ended:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only an admin can unarchive a tournament that has already ended",
@@ -279,7 +277,7 @@ def unarchive_tournament(
 
     tournament.is_archived = False
 
-    if has_ended:
+    if tournament.has_ended:
         tournament.archive_override_at = datetime.now(UTC)
 
     log_action(

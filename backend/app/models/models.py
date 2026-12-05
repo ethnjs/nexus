@@ -553,7 +553,7 @@ class Tournament(Base):
     # unarchive; admin-only once past end_date. Independent of is_public.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Set on a past-due unarchive so the daily job (tournament/scheduler.py)
+    # Set on a past-due unarchive so the hourly job (tournament/scheduler.py)
     # won't re-archive it. Cleared on re-archive.
     archive_override_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -674,6 +674,15 @@ class Tournament(Base):
     def last_day(self) -> date | None:
         days = self.dates
         return days[-1] if days else None
+
+    @property
+    def local_today(self) -> date:
+        return datetime.now(ZoneInfo(self.timezone)).date()
+
+    @property
+    def has_ended(self) -> bool:
+        """Its last day is over in its own timezone."""
+        return self.last_day is not None and self.last_day < self.local_today
 
     @property
     def season_year(self) -> int | None:
@@ -896,7 +905,7 @@ class TournamentMembership(Base):
         first_day = self.tournament.first_day
         if first_day is not None:
             return first_day
-        return datetime.now(ZoneInfo(self.tournament.timezone)).date()
+        return self.tournament.local_today
 
     @hybrid_property
     def is_over_18(self) -> bool | None:

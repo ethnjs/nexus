@@ -30,6 +30,7 @@ import {
   type TournamentState,
   tournamentsApi,
 } from "@/lib/api";
+import { toDateInput } from "@/lib/timeFormat";
 import { EMPTY_TRACK_DRAFT } from "@/lib/trackDraft";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
@@ -71,7 +72,7 @@ export default function GeneralSettingsPage() {
   const router = useRouter();
   const tournamentId = Number(params.id);
   const { user: currentUser } = useAuth();
-  const { selectedTournament, setSelectedTournament, isArchived, isSimple, soleTrack } =
+  const { selectedTournament, setSelectedTournament, isArchived, isSimple, soleTrack, timeZone } =
     useTournament();
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
 
@@ -108,9 +109,10 @@ export default function GeneralSettingsPage() {
   const isAdmin = currentUser?.role === "admin";
   const isOwnerOrAdmin = !!membership?.is_owner || isAdmin;
   // The last day it runs — `dates` is already sorted, and its final entry is
-  // the real end even when the days aren't contiguous.
+  // the real end even when the days aren't contiguous. Over once that day is
+  // over in the tournament's timezone, as the backend judges it.
   const lastDay = selectedTournament?.dates.at(-1);
-  const hasEnded = !!lastDay && lastDay < new Date().toISOString().slice(0, 10);
+  const hasEnded = !!lastDay && lastDay < toDateInput(new Date().toISOString(), timeZone);
   const unarchiveNeedsAdmin = !!selectedTournament?.is_archived && hasEnded && !isAdmin;
 
   // The tournament's own dates, location and division are derived from its
