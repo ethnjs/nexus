@@ -263,8 +263,11 @@ def unarchive_tournament(
     if not has_any_membership(current_user, tournament_id, db):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found")
 
+    # Read once: the check and the override must agree even if midnight passes between them.
+    has_ended = tournament.has_ended
+
     if current_user.role != "admin":
-        if tournament.has_ended:
+        if has_ended:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only an admin can unarchive a tournament that has already ended",
@@ -277,7 +280,7 @@ def unarchive_tournament(
 
     tournament.is_archived = False
 
-    if tournament.has_ended:
+    if has_ended:
         tournament.archive_override_at = datetime.now(UTC)
 
     log_action(

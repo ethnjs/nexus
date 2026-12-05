@@ -76,7 +76,7 @@ function TournamentShell({
   children: ReactNode;
 }) {
   const [notFound, setNotFound] = useState(false);
-  const [failedId, setFailedId] = useState<number | null>(null);
+  const [failedId, setFailedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { selectedTournament, setSelectedTournament } = useTournament();
   const { membership, setMembership } = useMyMembership();
@@ -90,9 +90,8 @@ function TournamentShell({
   useEffect(() => {
     // Switching tournaments quickly can land an older response last; drop it.
     let current = true;
-    const id = Number(tournamentId);
     tournamentsApi
-      .get(id)
+      .get(Number(tournamentId))
       .then((t) => current && setSelectedTournament(t))
       .catch((err) => {
         if (!current) return;
@@ -100,7 +99,7 @@ function TournamentShell({
           setNotFound(true);
         } else {
           console.error(err);
-          setFailedId(id);
+          setFailedId(tournamentId);
         }
       });
     return () => {
@@ -152,7 +151,7 @@ function TournamentShell({
         <main className={styles.main}>
           {selectedTournament?.id === Number(tournamentId) ? (
             children
-          ) : failedId === Number(tournamentId) ? (
+          ) : failedId === tournamentId ? (
             <EmptyState
               icon={<IconWarning size={28} />}
               title="Couldn't load this tournament"

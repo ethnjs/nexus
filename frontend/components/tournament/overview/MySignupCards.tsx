@@ -20,6 +20,8 @@ import {
   tournamentShiftsApi,
 } from "@/lib/api";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
+import { toDateInput, zoneHint } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 // Its own getMe rather than widening useMyMembership's: that provider loads
 // on every page, and only this card needs availability and lunch.
@@ -87,6 +89,8 @@ function TrackSignupCard({
   eventPreference: MembershipEventPreference | null;
   onView: () => void;
 }) {
+  const { timeZone } = useTournament();
+  const zoneNote = zoneHint(timeZone, toDateInput(shifts[0]?.start ?? null, timeZone) || undefined);
   const pending = track.status === "pending";
   // Details don't matter once they've said no, and don't exist before they answer.
   const summary = pending
@@ -106,7 +110,10 @@ function TrackSignupCard({
             {availability.length === 0 ? (
               <FieldValue muted>No info yet</FieldValue>
             ) : (
-              <AvailabilityDays availability={availability} allShifts={shifts} stacked />
+              <>
+                <AvailabilityDays availability={availability} allShifts={shifts} stacked />
+                {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
+              </>
             )}
           </PanelField>
           <PanelField label="Lunch">

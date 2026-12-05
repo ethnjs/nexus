@@ -31,7 +31,7 @@ import {
   pickedOptionId,
 } from "@/lib/forms/otherAnswer";
 import { randomId } from "@/lib/randomId";
-import { deviceTimeZone, formatTimeRange } from "@/lib/timeFormat";
+import { deviceTimeZone, formatTimeRange, toDateInput, zoneHint } from "@/lib/timeFormat";
 
 // Only what rendering actually needs — not the full persisted FormField
 // (id, form_id, timestamps, ...), so an in-progress/unsaved draft field in
@@ -147,6 +147,9 @@ export function QuestionRenderer({
   answerNote,
 }: QuestionRendererProps) {
   const config = field.config ?? {};
+  const firstShift = (config.options ?? []).map((o) => resolvedShifts(o.value)?.[0]).find(Boolean);
+  const zoneNote =
+    timeZone && firstShift ? zoneHint(timeZone, toDateInput(firstShift.start, timeZone)) : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -185,6 +188,18 @@ export function QuestionRenderer({
               }}
             >
               <FormattedText markdown={field.description} variant="rich" />
+            </div>
+          )}
+          {zoneNote && (
+            <div
+              style={{
+                fontFamily: "var(--font-sans)",
+                fontSize: "14px",
+                color: "var(--color-text-secondary)",
+                marginTop: "4px",
+              }}
+            >
+              {zoneNote}
             </div>
           )}
         </div>
