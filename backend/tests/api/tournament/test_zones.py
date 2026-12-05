@@ -715,7 +715,7 @@ def test_deleting_a_zone_removes_its_assignments(
 # ---------------------------------------------------------------------------
 
 
-def test_zone_routes_require_manage_events(client, db, td_user, other_tournament):
+def test_zone_routes_deny_volunteers(client, db, td_user, other_tournament):
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
     base = f"/tournaments/{other_tournament.id}/zones/"

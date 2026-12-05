@@ -90,7 +90,6 @@ export default function ZonesPage() {
   const canManageEvents = isPrivileged || hasPermission("manage_events");
   const canManageTournament = isPrivileged || hasPermission("manage_tournament");
   const canManageMembers = isPrivileged || hasPermission("manage_members");
-  // Editing zones is manage_events; staffing them is manage_members.
   const canViewZones = canManageEvents || canManageMembers;
   const { isArchived, archivedReason } = useArchiveLock();
   const { tracks, selectedTournament, setSelectedTournament } = useTournament();
@@ -748,7 +747,11 @@ export default function ZonesPage() {
           card
           icon={<IconLocation size={28} />}
           title="No zones yet"
-          description="Group buildings, floors, rooms and events into zones, then add the members who cover them."
+          description={
+            canManageEvents
+              ? "Group buildings, floors, rooms and events into zones, then add the members who cover them."
+              : "Someone with the manage events permission creates zones; then you can staff them here."
+          }
           action={
             canManageEvents && (
               <Button

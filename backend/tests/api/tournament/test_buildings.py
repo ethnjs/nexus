@@ -269,7 +269,7 @@ def test_unknown_field_rejected(client, td_user, td_tournament):
     assert _make_building(client, td_tournament.id, room="210").status_code == 422
 
 
-def test_buildings_require_manage_events(client, db, td_user, other_tournament):
+def test_buildings_deny_volunteers(client, db, td_user, other_tournament):
     """Unlike shifts, there is no member-readable listing: where an event
     physically happens stays staff-side until the day."""
     grant_role(db, other_tournament, td_user, "Volunteer")
