@@ -1008,6 +1008,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                                     // up after creation, in tournament settings.
                                     roles={[]}
                                     locked={false}
+                                    timeZone={timeZone || deviceTimeZone()}
                                     onChange={(updates) => updateTrackRow(row.key, updates)}
                                   />
                                 </div>

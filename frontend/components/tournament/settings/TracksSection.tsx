@@ -38,6 +38,7 @@ import {
   trackToDraft,
   validateTrackDraft,
 } from "@/lib/trackDraft";
+import { useTournament } from "@/lib/useTournament";
 
 // A row the TD added but hasn't saved. Keyed by a negative id so it shares
 // one keyspace with real track ids in `drafts`/`errors` without colliding.
@@ -576,6 +577,7 @@ function TrackRow({
   onRestored: (track: TournamentTrack) => void;
   onDelete: () => void;
 }) {
+  const { timeZone } = useTournament();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const rowRef = useRef<HTMLDivElement>(null);
@@ -769,6 +771,7 @@ function TrackRow({
             universities={universities}
             roles={roles}
             locked={readOnly}
+            timeZone={timeZone}
             onChange={onDraftChange}
           />
           {error && (

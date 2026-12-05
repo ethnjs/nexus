@@ -15,7 +15,7 @@ import {
   type TournamentDivision,
   type University,
 } from "@/lib/api";
-import { todayLocalDateString } from "@/lib/date";
+import { toDateInput } from "@/lib/timeFormat";
 import { formatDayRange, TBD } from "@/lib/tournamentDisplay";
 import type { TrackDraft } from "@/lib/trackDraft";
 
@@ -35,6 +35,7 @@ export function TrackFields({
   universities,
   roles,
   locked,
+  timeZone,
   onChange,
   showPrimaryToggle = true,
 }: {
@@ -43,13 +44,15 @@ export function TrackFields({
   universities: University[];
   roles: Role[];
   locked: boolean;
+  /** Where "today", the earliest pickable date, is judged. */
+  timeZone: string;
   onChange: (updates: Partial<TrackDraft>) => void;
   /** Off in simple mode, where the sole track is necessarily a competition
    *  day — the backend refuses to leave a tournament without one, so the
    *  toggle would offer an action that can only 409. */
   showPrimaryToggle?: boolean;
 }) {
-  const today = todayLocalDateString();
+  const today = toDateInput(new Date().toISOString(), timeZone);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>

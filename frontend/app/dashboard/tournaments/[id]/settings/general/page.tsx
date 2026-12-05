@@ -298,6 +298,7 @@ export default function GeneralSettingsPage() {
                 universities={trackEditor.universities}
                 roles={trackEditor.roles}
                 locked={isArchived}
+                timeZone={timeZone}
                 showPrimaryToggle={false}
                 onChange={(updates) => trackEditor.setDraft(soleTrack.id, updates)}
               />

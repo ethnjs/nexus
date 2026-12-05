@@ -38,7 +38,7 @@ const GROUP_MODE_OPTIONS = [
   { value: "related", label: "Related" },
 ];
 
-function sortValue(e: TournamentEvent, field: SortField): string | number {
+function sortValue(e: TournamentEvent, field: SortField, timeZone: string): string | number {
   switch (field) {
     case "name":
       return eventName(e).toLowerCase();
@@ -47,7 +47,7 @@ function sortValue(e: TournamentEvent, field: SortField): string | number {
     // An event has no time of its own — its schedule is its shifts, so
     // the first day it runs is what there is to sort by.
     case "day":
-      return eventFirstDay(e);
+      return eventFirstDay(e, timeZone);
   }
 }
 
@@ -214,12 +214,12 @@ export function EventOptionsPickerModal({
       return matchesFilter(e, filter, filterFieldMap);
     });
     return [...filtered].sort((a, b) => {
-      const av = sortValue(a, sortField);
-      const bv = sortValue(b, sortField);
+      const av = sortValue(a, sortField, timeZone);
+      const bv = sortValue(b, sortField, timeZone);
       const cmp = typeof av === "string" ? av.localeCompare(bv as string) : av - (bv as number);
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [browsableEvents, search, filter, filterFieldMap, sortField, sortDir]);
+  }, [browsableEvents, search, filter, filterFieldMap, sortField, sortDir, timeZone]);
 
   const rows = useMemo(() => computeRows(visibleEvents, groupMode), [visibleEvents, groupMode]);
 

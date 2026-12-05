@@ -1,4 +1,5 @@
 import type { TournamentEvent } from "@/lib/api";
+import { toDateInput } from "@/lib/timeFormat";
 
 /** The minimum an event has to carry to be named. Stated structurally rather
  *  than as TournamentEvent so the slimmer refs nested on other responses
@@ -52,12 +53,9 @@ export function trackLocationLabel(
   return [building, detail.rooms.map((room) => room.name).join(", ")].filter(Boolean).join(" ");
 }
 
-// The first day an event runs. An event has no dates of its own — its
-// schedule is the union of its shifts — so this is the earliest shift's
-// date, and "" for an event with none (anything on a cosmetic track).
+// The tournament day of an event's earliest shift, "" when it has none.
 // Date-only and ISO, so it sorts as a string.
-export function eventFirstDay(e: TournamentEvent): string {
-  return e.shifts
-    .reduce((earliest, s) => (!earliest || s.start < earliest ? s.start : earliest), "")
-    .slice(0, 10);
+export function eventFirstDay(e: TournamentEvent, timeZone: string): string {
+  const earliest = e.shifts.reduce((min, s) => (!min || s.start < min ? s.start : min), "");
+  return toDateInput(earliest || null, timeZone);
 }
