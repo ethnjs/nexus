@@ -2,13 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { IconChevronDown } from "@/components/ui/Icons";
 import { useNavDrawer } from "@/lib/useNavDrawer";
 import styles from "./Sidebar.module.css";
-
-export const COLLAPSED_W = 52;
-export const EXPANDED_W = 192;
 
 export interface SidebarSubitem {
   href: string;
@@ -38,7 +35,6 @@ export interface SidebarItem {
 
 interface SidebarProps {
   items: SidebarItem[];
-  onExpandedChange?: (expanded: boolean) => void;
   /** Href for the wordmark. */
   homeHref?: string;
   /**
@@ -66,16 +62,10 @@ function cx(...names: (string | false | undefined)[]): string {
  *
  * The viewport switch is CSS, not a useIsMobile() branch, so the first painted
  * frame is already correct — see the note at the top of the stylesheet. The
- * only state here is interaction state (hover, open drawer, open group), which
- * can't exist before hydration anyway.
+ * only state here is interaction state (open drawer, open group), which can't
+ * exist before hydration anyway.
  */
-export function Sidebar({
-  items,
-  onExpandedChange,
-  homeHref = "/dashboard",
-  navHeader,
-}: SidebarProps) {
-  const [hovered, setHovered] = useState(false);
+export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarProps) {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const pathname = usePathname();
   // The toggle lives in the Topbar, so the open state is shared through a
@@ -92,14 +82,6 @@ export function Sidebar({
   // A group's own route locks the rail open rather than leaving its sub-nav
   // labels readable only while the mouse stays parked on the rail.
   const activeGroup = items.find((i) => i.subitems && isActive(i)) ?? null;
-  const expanded = hovered || activeGroup !== null;
-
-  useEffect(() => {
-    // Drives the desktop Topbar's padding for the overlaying rail. Hover can't
-    // happen before hydration and the mobile drawer overlays nothing the
-    // Topbar must compensate for, so this staying false on a phone is correct.
-    onExpandedChange?.(expanded);
-  }, [expanded, onExpandedChange]);
 
   return (
     <>
@@ -109,8 +91,6 @@ export function Sidebar({
       />
 
       <aside
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
         className={cx(
           styles.aside,
           activeGroup !== null && styles.locked,
@@ -130,9 +110,8 @@ export function Sidebar({
           {items.map((item) => {
             const active = isActive(item);
             const isGroup = !!item.subitems;
-            // Open on its own route, or when clicked. Unlike before, this no
-            // longer gates on `expanded`: the subitems are hidden by the same
-            // CSS that hides the labels when the rail is narrow.
+            // Open on its own route, or when clicked. CSS hides the subitems
+            // while the rail is narrow, as it does the labels.
             const showSub = isGroup && (active || openGroup === item.key);
 
             return (

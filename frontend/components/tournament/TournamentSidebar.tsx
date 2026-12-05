@@ -19,16 +19,14 @@ import { useMyMembership } from "@/lib/useMyMembership";
 import { useSettingsPages } from "@/lib/useSettingsPages";
 
 interface TournamentSidebarProps {
-  onExpandedChange?: (expanded: boolean) => void;
   tournamentId: string | number;
 }
 
 /**
- * The tournament rail's item set. Sheets is deliberately absent — the route
- * still exists but the feature is deprecated, so the nav entry went rather
- * than being left as a dead link.
+ * The tournament rail's item set. Sheets is deliberately absent: the route
+ * still exists, but the feature is deprecated.
  */
-export function TournamentSidebar({ onExpandedChange, tournamentId }: TournamentSidebarProps) {
+export function TournamentSidebar({ tournamentId }: TournamentSidebarProps) {
   const base = `/dashboard/tournaments/${tournamentId}`;
   const settingsBase = `${base}/settings`;
 
@@ -95,7 +93,6 @@ export function TournamentSidebar({ onExpandedChange, tournamentId }: Tournament
   return (
     <Sidebar
       items={items}
-      onExpandedChange={onExpandedChange}
       // Mobile only — the drawer is where the switcher goes when the Topbar
       // is too narrow for it. Sidebar hides this slot on desktop.
       navHeader={<TournamentDropdown tournamentId={tournamentId} fullWidth />}

@@ -23,17 +23,20 @@
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  /*
-   * COLLAPSED_W. Reserved as a margin so the rail widening on hover overlays
-   * the page rather than reflowing it.
-   */
+  /* The collapsed rail's width, reserved so the hover-widened rail overlays
+     the page rather than reflowing it. */
   margin-left: 52px;
   transition: margin-left 0.2s ease;
 }
 
 /* Settings routes lock the rail open, so its full width is reserved instead. */
 .columnWide {
-  margin-left: 192px; /* EXPANDED_W */
+  margin-left: 192px; /* the expanded rail's width */
+}
+
+/* Slides the Topbar's content clear of the hover-widened rail. */
+.shell:has(> aside:hover) > .column:not(.columnWide) > header {
+  --sidebar-offset: calc(192px - 52px);
 }
 
 /* No rail rendered at all — see the dashboard layout's admin check. */

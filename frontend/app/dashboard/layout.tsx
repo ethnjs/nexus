@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { LayoutPanelSlot } from "@/components/layout/LayoutPanelSlot";
 import styles from "@/components/layout/Shell.module.css";
@@ -24,7 +24,6 @@ import { NavDrawerProvider } from "@/lib/useNavDrawer";
  */
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const { user } = useAuth();
 
   // AdminSidebar's only non-admin entry is Home, which on /dashboard is the
@@ -47,7 +46,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
     <NavDrawerProvider>
       <LayoutPanelProvider>
         <div className={styles.shell}>
-          {showRail && <AdminSidebar onExpandedChange={setSidebarExpanded} />}
+          {showRail && <AdminSidebar />}
           <div className={showRail ? styles.column : `${styles.column} ${styles.columnBare}`}>
             {/* With a rail, it carries the wordmark on desktop and the bar only
                 takes over on mobile, where the rail is an off-canvas drawer.
@@ -55,7 +54,6 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
             <Topbar
               showWordmark={showRail ? "mobile-only" : true}
               showAvatar
-              sidebarExpanded={sidebarExpanded}
               showNavToggle={showRail}
             />
             <main className={styles.main}>{children}</main>

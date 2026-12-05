@@ -73,7 +73,6 @@ function TournamentShell({
   tournamentId: string;
   children: ReactNode;
 }) {
-  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const { selectedTournament, setSelectedTournament } = useTournament();
   const { membership, setMembership } = useMyMembership();
@@ -125,7 +124,7 @@ function TournamentShell({
 
   return (
     <div className={styles.shell}>
-      <TournamentSidebar onExpandedChange={setSidebarExpanded} tournamentId={tournamentId} />
+      <TournamentSidebar tournamentId={tournamentId} />
       <div className={onSettingsRoute ? `${styles.column} ${styles.columnWide}` : styles.column}>
         {/* The rail carries the wordmark on desktop, but it's an off-canvas
             drawer on mobile — so the bar takes over there, and the tournament
@@ -135,7 +134,6 @@ function TournamentShell({
           showDropdown
           tournamentId={tournamentId}
           showAvatar
-          sidebarExpanded={sidebarExpanded && !onSettingsRoute}
           showNavToggle
         />
         <main className={styles.main}>{children}</main>
