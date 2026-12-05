@@ -98,7 +98,8 @@ async def built(db, link, guild, scope, td_user):
     db.commit()
     guild.join(TD_DISCORD)
     assert claim_build(db, link.id)
-    assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (None, None)
+    error, _ = await run_build(link.id, reset=False, target=None, session_scope=scope)
+    assert error is None
     db.refresh(link)
     await _sync(scope)
     return link
@@ -554,7 +555,7 @@ class TestStructure:
                 channel["parent_id"] = None
         await self._full(db, built, scope)
         new = guild.channel("Rowland Hall", GUILD_CATEGORY)
-        assert sorted(guild.children(new)) == ["circuit-lab-b", "circuit-lab-c", "general"]
+        assert sorted(guild.children(new)) == ["circuit-lab-b", "circuit-lab-c", "rowland-hall"]
 
     async def test_a_deleted_fixed_channel_comes_back_read_only(self, db, built, guild, scope):
         old = guild.channel("announcements")
@@ -576,7 +577,7 @@ class TestStructure:
                 channel["parent_id"] = None
         await self._full(db, built, scope)
         new = guild.channel("Volunteers", GUILD_CATEGORY)
-        assert sorted(guild.children(new)) == ["general", "random"]
+        assert sorted(guild.children(new)) == ["general", "help", "random"]
 
     async def test_a_staff_overwrite_comes_back_with_posting_in_information(
         self, db, built, guild, scope, mock_discord_rest
@@ -705,7 +706,7 @@ class TestStructure:
         assert sorted(guild.children(guild.channels[orphan])) == [
             "circuit-lab-b",
             "circuit-lab-c",
-            "general",
+            "rowland-hall",
         ]
         assert "create_channel" not in [kind for kind, _ in mock_discord_rest.writes]
 
@@ -730,9 +731,9 @@ class TestLayout:
             guild.channel("circuit-lab-c")["position"],
             guild.channel("circuit-lab-b")["position"],
         )
-        assert guild.children(rowland) == ["general", "circuit-lab-c", "circuit-lab-b"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-c", "circuit-lab-b"]
         await self._structure(db, built, scope)
-        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-b", "circuit-lab-c"]
 
     async def _merge(self, db, built, scope, events, merge=True):
         if events["Circuit Lab B"].event_id is None:
@@ -779,13 +780,13 @@ class TestLayout:
         await self._merge(db, built, scope, events, merge=False)
         assert circuit_b["name"] == "circuit-lab-b"
         rowland = guild.channel("Rowland Hall", GUILD_CATEGORY)
-        assert guild.children(rowland) == ["general", "circuit-lab-b", "circuit-lab-c"]
+        assert guild.children(rowland) == ["rowland-hall", "circuit-lab-b", "circuit-lab-c"]
 
     async def test_a_deleted_buildings_category_is_deleted(self, db, built, guild, scope, events):
         db.delete(events["Circuit Lab B"].track_details[0].building)
         await self._structure(db, built, scope)
         assert "Rowland Hall" not in guild.category_names()
-        assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["general"]
+        assert guild.children(guild.channel("Archived", GUILD_CATEGORY)) == ["rowland-hall"]
         assert guild.children(guild.channel("Events", GUILD_CATEGORY)) == [
             "anatomy-c",
             "circuit-lab-b",
@@ -838,7 +839,17 @@ class TestLayout:
         db.flush()
         db.add(TournamentBuildingTrack(building_id=steinhaus.id, track_id=track_id))
         await self._structure(db, built, scope)
-        assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["general"]
+        assert guild.children(guild.channel("Steinhaus", GUILD_CATEGORY)) == ["steinhaus"]
+
+    async def test_a_buildings_short_name_names_its_category_and_channel(
+        self, db, built, guild, scope, events
+    ):
+        category = guild.channel("Rowland Hall", GUILD_CATEGORY)
+        channel = guild.channel("rowland-hall")
+        events["Circuit Lab B"].track_details[0].building.short_name = "RH"
+        await self._structure(db, built, scope)
+        assert (category["name"], channel["name"]) == ("RH", "rh")
+        assert guild.children(category) == ["rh", "circuit-lab-b", "circuit-lab-c"]
 
     async def test_grouping_by_format(self, db, built, guild, scope, events):
         events["Anatomy C"].format = "test"
@@ -846,12 +857,12 @@ class TestLayout:
         built.category_grouping = "format"
         await self._structure(db, built, scope)
         assert guild.children(guild.channel("Build Events", GUILD_CATEGORY)) == [
-            "general",
+            "build-events",
             "circuit-lab-b",
         ]
-        assert guild.children(guild.channel("Hybrid Events", GUILD_CATEGORY)) == ["general"]
+        assert guild.children(guild.channel("Hybrid Events", GUILD_CATEGORY)) == ["hybrid-events"]
         assert guild.children(guild.channel("Test Events", GUILD_CATEGORY)) == [
-            "general",
+            "test-events",
             "anatomy-c",
         ]
         assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["circuit-lab-c"]
@@ -869,12 +880,12 @@ class TestLayout:
         built.category_grouping = "category"
         await self._structure(db, built, scope)
         assert guild.children(guild.channel("Lab", GUILD_CATEGORY)) == [
-            "general",
+            "lab",
             "circuit-lab-b",
             "circuit-lab-c",
         ]
         earth = guild.channel("Earth & Space Science", GUILD_CATEGORY)
-        assert guild.children(earth) == ["general"]
+        assert guild.children(earth) == ["earth-space-science"]
         assert guild.children(guild.channel("Other Events", GUILD_CATEGORY)) == ["anatomy-c"]
 
     async def test_a_held_rename_waits_for_a_later_sync(
@@ -907,7 +918,7 @@ class TestLayout:
         [general] = [
             c
             for c in guild.channels.values()
-            if c["parent_id"] == rowland["id"] and c["name"] == "general"
+            if c["parent_id"] == rowland["id"] and c["name"] == "rowland-hall"
         ]
         return general
 
@@ -926,10 +937,8 @@ class TestMergedChannels:
         link.merge_divisions = True
         db.commit()
         assert claim_build(db, link.id)
-        assert await run_build(link.id, reset=False, target=None, session_scope=scope) == (
-            None,
-            None,
-        )
+        error, _ = await run_build(link.id, reset=False, target=None, session_scope=scope)
+        assert error is None
         await _sync(scope)
         return catalog
 

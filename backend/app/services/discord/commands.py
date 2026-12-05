@@ -6,6 +6,7 @@ from typing import Any, Protocol
 MANAGE_CHANNELS = 1 << 4
 GUILD_TEXT = 0
 GUILD_CATEGORY = 4
+GUILD_FORUM = 15
 OPTION_CHANNEL = 7
 OPTION_ROLE = 8
 
@@ -25,6 +26,11 @@ COMMANDS: list[dict[str, Any]] = [
     {
         "name": "whoami",
         "description": "Show your linked NEXUS account and your roles in this tournament",
+        **_IN_SERVERS,
+    },
+    {
+        "name": "reopen",
+        "description": "Reopen a resolved help request. Run it in the request's post in #help.",
         **_IN_SERVERS,
     },
     {
@@ -56,7 +62,7 @@ COMMANDS: list[dict[str, Any]] = [
                 "name": "channel",
                 "description": "Reset only this NEXUS channel or category",
                 "required": False,
-                "channel_types": [GUILD_TEXT, GUILD_CATEGORY],
+                "channel_types": [GUILD_TEXT, GUILD_CATEGORY, GUILD_FORUM],
             },
         ],
     },
@@ -67,6 +73,25 @@ COMMANDS: list[dict[str, Any]] = [
         **_STAFF_ONLY,
     },
 ]
+
+
+# Command name -> its id, for clickable mentions. Ids differ per application, and in dev per
+# server, so each process looks them up once (remember_ids).
+_ids: dict[str, int] = {}
+
+
+def remember_ids(registered: list[dict[str, Any]]) -> None:
+    _ids.update({c["name"]: int(c["id"]) for c in registered})
+
+
+def ids_known() -> bool:
+    return bool(_ids)
+
+
+def mention(name: str) -> str:
+    """A command as Discord shows it clickable, `</name:id>`, or plain `/name` if its id isn't
+    known. Only Discord renders these; never use one in text NEXUS's own pages show."""
+    return f"</{name}:{_ids[name]}>" if name in _ids else f"/{name}"
 
 
 class CommandsHTTP(Protocol):
