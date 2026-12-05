@@ -4,10 +4,6 @@ import { Sidebar, type SidebarItem } from "@/components/layout/Sidebar";
 import { IconEvents, IconHome, IconMembers, IconSchool, IconTrophy } from "@/components/ui/Icons";
 import { useAuth } from "@/lib/useAuth";
 
-interface AdminSidebarProps {
-  onExpandedChange?: (expanded: boolean) => void;
-}
-
 const ADMIN_ITEMS: SidebarItem[] = [
   {
     key: "tournaments",
@@ -33,7 +29,7 @@ const ADMIN_ITEMS: SidebarItem[] = [
  * Hiding the entries is cosmetic; each admin page gates itself, and the
  * routes behind them are admin-only server-side.
  */
-export function AdminSidebar({ onExpandedChange }: AdminSidebarProps) {
+export function AdminSidebar() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
 
@@ -44,5 +40,5 @@ export function AdminSidebar({ onExpandedChange }: AdminSidebarProps) {
     ...(isAdmin ? ADMIN_ITEMS : []),
   ];
 
-  return <Sidebar items={items} onExpandedChange={onExpandedChange} />;
+  return <Sidebar items={items} />;
 }

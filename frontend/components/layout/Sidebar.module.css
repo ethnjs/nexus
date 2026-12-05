@@ -30,7 +30,7 @@
   position: fixed;
   top: 0;
   left: 0;
-  width: 52px; /* COLLAPSED_W */
+  width: 52px;
   background: var(--color-surface);
   border-right: 1px solid var(--color-border);
   display: flex;
@@ -48,7 +48,7 @@
  */
 .aside:hover,
 .aside.locked {
-  width: 192px; /* EXPANDED_W */
+  width: 192px;
 }
 
 .header {
@@ -160,11 +160,7 @@
   color: var(--color-text-primary);
 }
 
-/*
- * Hover paints the row only when it isn't already the active one. Previously
- * done with onMouseEnter/onMouseLeave writing inline styles, which left a row
- * stuck on its hovered colours when it became active mid-hover.
- */
+/* Hover paints the row only when it isn't already the active one. */
 .row:not(.active):hover {
   background: var(--color-accent-subtle);
   color: var(--color-text-primary);

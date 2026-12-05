@@ -1,6 +1,5 @@
 "use client";
 
-import { COLLAPSED_W, EXPANDED_W } from "@/components/layout/Sidebar";
 import { TopbarCrumb } from "@/components/layout/TopbarCrumb";
 import { TournamentDropdown } from "@/components/layout/TournamentDropdown";
 import { Button } from "@/components/ui/Button";
@@ -27,7 +26,6 @@ interface TopbarProps {
    */
   showAvatar?: boolean | "logout-only";
   tournamentId?: string | number;
-  sidebarExpanded?: boolean;
   /**
    * Render the mobile nav drawer's toggle as the bar's first item. Needs a
    * NavDrawerProvider above this Topbar and the drawer it controls.
@@ -40,20 +38,12 @@ export function Topbar({
   showDropdown = false,
   showAvatar = true,
   tournamentId,
-  sidebarExpanded = false,
   showNavToggle = false,
 }: TopbarProps) {
   const { open, setOpen } = useNavDrawer();
 
   return (
-    <header
-      className={styles.topbar}
-      style={{
-        // Only the hover-driven part stays inline — it's interaction state,
-        // which can't exist before hydration. The rest is in the stylesheet.
-        ["--sidebar-offset" as string]: sidebarExpanded ? `${EXPANDED_W - COLLAPSED_W}px` : "0px",
-      }}
-    >
+    <header className={styles.topbar}>
       {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
           for why. Hidden on desktop, where the rail expands on hover. */}
       {showNavToggle && (
