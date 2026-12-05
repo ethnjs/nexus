@@ -31,8 +31,7 @@ import {
   type University,
   universitiesApi,
 } from "@/lib/api";
-import { todayLocalDateString } from "@/lib/date";
-import { deviceTimeZone, zoneLabel } from "@/lib/timeFormat";
+import { deviceTimeZone, toDateInput, zoneLabel } from "@/lib/timeFormat";
 import { TBD } from "@/lib/tournamentDisplay";
 import {
   EMPTY_TRACK_DRAFT,
@@ -250,6 +249,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
   const [levelText, setLevelText] = useState("");
   const [matchedLevel, setMatchedLevel] = useState<LevelOption | null>(null);
   const [timeZone, setTimeZone] = useState(deviceUsTimeZone);
+  const today = toDateInput(new Date().toISOString(), timeZone || deviceTimeZone());
   const [division, setDivision] = useState<TournamentDivision[]>([]);
   // Simple mode's own TBD switches, mirroring the two in TrackFields. A blank
   // date or venue is still an error; TBD is the way to say it isn't decided.
@@ -366,8 +366,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
       if (!datesTbd) {
         if (!startDate) fields.startDate = "Required, or mark the date TBD";
         // YYYY-MM-DD strings compare lexicographically in chronological order
-        else if (startDate < todayLocalDateString())
-          fields.startDate = "Start date cannot be in the past";
+        else if (startDate < today) fields.startDate = "Start date cannot be in the past";
         if (!endDate) fields.endDate = "End date is required";
         else if (startDate && endDate < startDate)
           fields.endDate = "End date cannot be before start date";
@@ -747,7 +746,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                             to={datesTbd ? "" : endDate}
                             placeholder={datesTbd ? TBD : "Pick dates"}
                             locked={datesTbd}
-                            min={todayLocalDateString()}
+                            min={today}
                             onChange={(from, to) => {
                               setStartDate(from);
                               setEndDate(to);
