@@ -6,7 +6,6 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
-from uvicorn.logging import DefaultFormatter
 
 from app.api.routes import (
     auth,
@@ -43,17 +42,13 @@ from app.api.routes.tournament import setup_checklist as tournament_setup_checkl
 from app.api.routes.tournament import shifts as tournament_shifts
 from app.api.routes.tournament import tracks as tournament_tracks
 from app.api.routes.tournament import zones as tournament_zones
-from app.core.config import DEV_OAUTH_STATE_SECRET, get_settings
+from app.core.config import get_settings
+from app.core.log_handler import log_handler
 from app.core.security import verify_api_key
 from app.db.init_db import init_db, seed_dev_data
 
 settings = get_settings()
 DEV_DOCS = settings.app_env in ("development", "preview")
-
-if settings.app_env == "production" and settings.oauth_state_secret == DEV_OAUTH_STATE_SECRET:
-    raise RuntimeError("OAUTH_STATE_SECRET must be set in production")
-if settings.app_env == "production" and settings.discord_dev_guild_id:
-    raise RuntimeError("DISCORD_DEV_GUILD_ID is for development only; unset it in production")
 
 
 def _read_app_version() -> str:
@@ -64,9 +59,6 @@ def _read_app_version() -> str:
     except OSError:
         return "0.0.0-unknown"
 
-
-_log_handler = logging.StreamHandler()
-_log_handler.setFormatter(DefaultFormatter("%(levelprefix)s [%(name)s] %(message)s"))
 
 # What discord.py's Client.connect logs, with the traceback, before retrying a dropped gateway.
 DISCORD_RECONNECT = "Attempting a reconnect in %.2fs"
@@ -93,13 +85,15 @@ _quiet_reconnects = QuietReconnects()
 
 
 def _configure_logging() -> None:
-    """uvicorn configures only its own loggers; this surfaces the app's and discord.py's."""
-    for name in ("app", "discord"):
-        logger = logging.getLogger(name)
-        logger.setLevel(logging.INFO)
-        if _log_handler not in logger.handlers:
-            logger.addHandler(_log_handler)
-        logger.propagate = False
+    """uvicorn configures only its own loggers. This sends the rest through the same format: the
+    app's, discord.py's, and alembic's migration steps at INFO, and every other library's warnings."""
+    root = logging.getLogger()
+    if log_handler not in root.handlers:
+        root.addHandler(log_handler)
+    for name in ("app", "discord", "alembic.runtime.migration"):
+        logging.getLogger(name).setLevel(logging.INFO)
+    # SQL_ECHO gives SQLAlchemy its own handler; without this, each statement would print twice.
+    logging.getLogger("sqlalchemy.engine.Engine").propagate = False
     client = logging.getLogger("discord.client")
     if _quiet_reconnects not in client.filters:
         client.addFilter(_quiet_reconnects)
@@ -109,19 +103,21 @@ def _configure_logging() -> None:
 async def lifespan(app: FastAPI):
     import os
 
+    testing = os.environ.get("PYTEST_CURRENT_TEST") is not None
+    if not testing:
+        _configure_logging()
     if not get_settings().login_codes_required:
         logging.getLogger(__name__).warning(
             "LOGIN_CODES_REQUIRED is false: sign-in and sensitive actions skip email codes"
         )
 
     leader = None
-    if os.environ.get("PYTEST_CURRENT_TEST") is None:
+    if not testing:
         from app.core.discord.leader import start_leader
         from app.db.seed_canon_events import seed_events_and_categories
         from app.db.seed_universities import seed_universities
         from app.db.session import SessionLocal
 
-        _configure_logging()
         is_dev = get_settings().app_env in ("development", "preview")
         # Production migrates in the Procfile before uvicorn starts.
         if is_dev:

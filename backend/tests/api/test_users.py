@@ -7,6 +7,8 @@ from app.models.models import (
     EmailCode,
     Event,
     EventCategory,
+    OAuthIdentity,
+    OAuthProvider,
     University,
     User,
     UserCompetitionExperience,
@@ -634,13 +636,21 @@ class TestAdminSendPasswordReset:
         assert to == alice.email
         assert subject == "Reset your password on NEXUS"
 
-    def test_user_without_password_rejected(self, client, admin_user, db, mock_send_email):
-        """No password means the account was never set up — that needs the
-        account-setup invite, not a reset."""
+    def test_unclaimed_user_rejected_and_google_only_user_allowed(
+        self, client, admin_user, db, mock_send_email
+    ):
         alice = _db_user(db, hashed_password=None)
         login(client, "admin@test.com", "adminpass")
         assert client.post(f"/admin/users/{alice.id}/password-reset/").status_code == 400
         assert not mock_send_email.called
+
+        db.add(
+            OAuthIdentity(
+                user_id=alice.id, provider=OAuthProvider.google, provider_account_id="alice-sub"
+            )
+        )
+        db.commit()
+        assert client.post(f"/admin/users/{alice.id}/password-reset/").status_code == 200
 
     def test_deactivated_user_allowed(self, client, admin_user, db, mock_send_email):
         """Status isn't a gate — reset-then-reactivate is a real sequence."""

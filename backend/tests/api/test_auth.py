@@ -14,6 +14,8 @@ import app.core.email_codes as email_codes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.models.models import (
     EmailCode,
+    OAuthIdentity,
+    OAuthProvider,
     TournamentMembership,
     User,
     UserSession,
@@ -1074,6 +1076,19 @@ class TestRequestPasswordReset:
         assert res.status_code == 200
         assert not mock_send_email.called
 
+    def test_google_only_user_sends_email(self, client, db, volunteer_no_password, mock_send_email):
+        db.add(
+            OAuthIdentity(
+                user_id=volunteer_no_password.id,
+                provider=OAuthProvider.google,
+                provider_account_id="vol-sub",
+            )
+        )
+        db.commit()
+        res = client.post("/auth/password/reset/request/", json={"email": "vol@test.com"})
+        assert res.status_code == 200
+        assert _sent(mock_send_email) == [("vol@test.com", "Reset your password on NEXUS")]
+
     def test_deactivated_user_excluded_no_email_sent(self, client, inactive_user, mock_send_email):
         res = client.post("/auth/password/reset/request/", json={"email": "inactive@test.com"})
         assert res.status_code == 200
@@ -1104,6 +1119,18 @@ class TestConfirmPasswordReset:
         assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS password was changed")]
         assert login(client, "td@test.com", "tdpass").status_code == 401
         assert login(client, "td@test.com", VALID_PASSWORD).status_code == 200
+
+    def test_first_password_sends_the_added_notice(
+        self, client, db, volunteer_no_password, mock_send_email
+    ):
+        token = create_verification_token(db, volunteer_no_password.id, "password_reset")
+        res = client.post(
+            "/auth/password/reset/confirm/", json={"token": token, "new_password": VALID_PASSWORD}
+        )
+        assert res.status_code == 200
+        assert _sent(mock_send_email) == [
+            ("vol@test.com", "A password was added to your NEXUS account")
+        ]
 
     def test_invalid_token_rejected(self, client):
         res = client.post(
@@ -1342,3 +1369,45 @@ class TestOffEventLoop:
         )
         assert res.status_code == 200
         assert _ran_off_loop(loop_spy, "hash_password")
+
+
+# ---------------------------------------------------------------------------
+# POST /auth/password/set/
+# ---------------------------------------------------------------------------
+
+
+class TestSetPassword:
+    def test_set_password_then_login(self, client, db, volunteer_no_password, mock_send_email):
+        from app.core.auth import create_session
+
+        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        client.cookies.set("access_token", token)
+        assert client.get("/users/me/").json()["has_password"] is False
+
+        res = client.post("/auth/password/set/", json={"new_password": VALID_PASSWORD})
+        assert res.status_code == 200
+        db.refresh(volunteer_no_password)
+        assert volunteer_no_password.hashed_password is not None
+        assert client.get("/users/me/").json()["has_password"] is True
+        assert _sent(mock_send_email) == [
+            ("vol@test.com", "A password was added to your NEXUS account")
+        ]
+
+        client.post("/auth/logout/")
+        assert login(client, "vol@test.com", VALID_PASSWORD).status_code == 200
+
+    def test_set_password_needs_a_recent_code(self, client, db, volunteer_no_password):
+        from app.core.auth import create_session
+
+        client.cookies.set("access_token", create_session(db, volunteer_no_password.id))
+        res = client.post("/auth/password/set/", json={"new_password": VALID_PASSWORD})
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+        db.refresh(volunteer_no_password)
+        assert volunteer_no_password.hashed_password is None
+
+    def test_set_password_rejected_when_one_exists(self, client, td_user):
+        login(client, "td@test.com", "tdpass")
+        assert client.get("/users/me/").json()["has_password"] is True
+        res = client.post("/auth/password/set/", json={"new_password": VALID_PASSWORD})
+        assert res.status_code == 400

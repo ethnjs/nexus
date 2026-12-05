@@ -281,7 +281,7 @@ def admin_delete_user(
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
     responses={
-        400: {"description": "User has no password to reset"},
+        400: {"description": "User hasn't set up their account"},
         429: {"description": "Reset requested too recently"},
     },
 )
@@ -302,12 +302,10 @@ def admin_send_password_reset(
     """
     user = find_user_by_id(db, user_id)
 
-    # No password means the account was never set up — that needs the
-    # account-setup invite, not a reset. Same exclusion the public route makes.
-    if not user.hashed_password:
+    if not user.can_reset_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="User has no password set",
+            detail="User hasn't set up their account",
         )
 
     token = create_verification_token(db, user.id, "password_reset")
@@ -521,12 +519,14 @@ def list_my_identities(
     response_model=MessageResponse,
     responses={
         400: {"description": "No password set, or Google is not connected"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
     },
 )
 def unlink_google(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
 ):
     row = (
         db.query(OAuthIdentity)
@@ -535,7 +535,7 @@ def unlink_google(
     )
     if row is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Google is not connected")
-    if not user.hashed_password:
+    if not user.has_password:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )

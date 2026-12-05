@@ -5,6 +5,7 @@ import { Suspense, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { CredentialsForm } from "@/components/auth/CredentialsForm";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
 import { safeRedirectPath } from "@/lib/auth";
@@ -73,6 +74,7 @@ function SignUpContent() {
             title="Create your account"
             subtitle="Volunteer at tournaments, or run your own."
           />
+          <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
           <CredentialsForm
             email={email}
             onEmailChange={setEmail}
