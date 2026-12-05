@@ -11,6 +11,7 @@ import type { BoardHandlers } from "@/lib/assignments/board";
 import type { Flag } from "@/lib/assignments/flags";
 import type { Lane } from "@/lib/assignments/lanes";
 import { formatTime } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 // The bar's own horizontal gutter, so two bars in neighbouring columns don't
 // touch. Folded into the offsets below so a resize puts the chip's *border*
@@ -237,6 +238,7 @@ export function TrackShiftGrid({
   /** The empty state's action while nobody is on these shifts. */
   emptyAction?: ReactNode;
 }) {
+  const { timeZone } = useTournament();
   const columns = shifts.length;
   const gridColumns = `repeat(${columns}, minmax(0, 1fr))`;
   // Starts sit right of their divider and ends left of it. Back-to-back shifts
@@ -328,7 +330,7 @@ export function TrackShiftGrid({
               whiteSpace: "nowrap",
             }}
           >
-            {formatTime(at)}
+            {formatTime(at, timeZone)}
           </span>
         ))}
         {shifts.map((shift) => (

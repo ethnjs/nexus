@@ -23,6 +23,7 @@ import { staffingLines } from "@/lib/assignments/staffing";
 import { trackLocationLabel } from "@/lib/eventDisplay";
 import { formatTime } from "@/lib/timeFormat";
 import { placeOfTrack } from "@/lib/tournamentDisplay";
+import { useTournament } from "@/lib/useTournament";
 
 function MetaLine({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
@@ -85,6 +86,7 @@ export function TrackSection({
   handlers: BoardHandlers;
 }) {
   const hasShifts = shifts.length > 0;
+  const { timeZone } = useTournament();
   // A track with columns is aimed at through them; a shiftless one is aimed
   // at whole, so only it registers as a target.
   const { setNodeRef, isOver } = useDroppable({
@@ -102,7 +104,7 @@ export function TrackSection({
   // Derived, not stored — an event has no times of its own, only the union of
   // the shifts on it (see TournamentEvent in models.py).
   const span = hasShifts
-    ? `${formatTime(shifts[0].start)} – ${formatTime(shifts[shifts.length - 1].end)}`
+    ? `${formatTime(shifts[0].start, timeZone)} – ${formatTime(shifts[shifts.length - 1].end, timeZone)}`
     : null;
   const lines = staffingLines(detail, rowAssignments);
   const addChip = (trigger: "row" | "icon" | "button") => (

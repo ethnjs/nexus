@@ -89,7 +89,7 @@ export default function BuildingsPage() {
   const canManageEvents =
     currentUser?.role === "admin" || !!membership?.is_owner || hasPermission("manage_events");
   const { isArchived, archivedReason } = useArchiveLock();
-  const { tracks } = useTournament();
+  const { tracks, timeZone } = useTournament();
   const { show } = useToast();
 
   const days = useMemo(() => tracks.filter((t) => t.is_primary), [tracks]);
@@ -305,8 +305,9 @@ export default function BuildingsPage() {
       eventFilterFields(dayEvents, {
         showsTrack: (id) => id === activeTrackId,
         withTracks: false,
+        timeZone,
       }),
-    [dayEvents, activeTrackId],
+    [dayEvents, activeTrackId, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
 

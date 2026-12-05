@@ -15,6 +15,7 @@ import {
   type TournamentTrack,
   tournamentsApi,
 } from "./api";
+import { deviceTimeZone } from "./timeFormat";
 
 /**
  * Whether a tournament renders in simple mode: exactly one live track.
@@ -61,6 +62,9 @@ interface TournamentContextValue {
    *  preselect and what the Details rows write through to — so a caller never
    *  has to repeat the `tracks[0]` reach, or guess when it's safe. */
   soleTrack: TournamentTrack | null;
+  /** The tournament's IANA timezone, which every shift time is shown and
+   *  entered in. Pages render only once the tournament has loaded. */
+  timeZone: string;
   loading: boolean;
   refresh: () => Promise<void>;
 }
@@ -113,6 +117,7 @@ export function TournamentProvider({ children }: { children: ReactNode }) {
         tracks,
         isSimple,
         soleTrack: isSimple ? tracks[0] : null,
+        timeZone: selectedTournament?.timezone ?? deviceTimeZone(),
         loading,
         refresh,
       }}

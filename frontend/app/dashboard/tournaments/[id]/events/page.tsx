@@ -162,7 +162,7 @@ export default function EventsPage() {
   const canManageEvents = isAdmin || isOwner || hasPermission("manage_events");
 
   const router = useRouter();
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, timeZone } = useTournament();
   const { isArchived, archivedReason } = useArchiveLock();
   const divisions = selectedTournament?.division ?? [];
   const hasDivisions = divisions.length > 0;
@@ -493,17 +493,22 @@ export default function EventsPage() {
         tracks: tracks.filter((t) => !t.is_archived),
         assignmentsFor: (eventId) => byEvent.get(eventId) ?? NO_ASSIGNMENTS,
         edit: editContext,
+        timeZone,
       }),
-    [columnKeys, tracks, byEvent, editContext],
+    [columnKeys, tracks, byEvent, editContext, timeZone],
   );
   // Off-default is what the Display button reports, compared after expansion
   // so a saved copy of the defaults doesn't read as a change.
   const defaultColumnKeys = useMemo(
     () =>
-      resolveEventColumns(DEFAULT_EVENT_COLUMNS, { tracks, assignmentsFor: () => NO_ASSIGNMENTS })
+      resolveEventColumns(DEFAULT_EVENT_COLUMNS, {
+        tracks,
+        assignmentsFor: () => NO_ASSIGNMENTS,
+        timeZone,
+      })
         .map((c) => c.key)
         .join(),
-    [tracks],
+    [tracks, timeZone],
   );
   const displayActive = tableColumns.map((c) => c.key).join() !== defaultColumnKeys;
   const resetDisplay = useCallback(() => {
@@ -540,8 +545,9 @@ export default function EventsPage() {
         divisions: selectedTournament?.division,
         showsTrack: ALL_TRACKS,
         assignmentsFor: (id) => byEvent.get(id) ?? NO_ASSIGNMENTS,
+        timeZone,
       }),
-    [events, selectedTournament, byEvent],
+    [events, selectedTournament, byEvent, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
 

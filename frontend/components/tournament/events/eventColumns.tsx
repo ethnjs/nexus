@@ -108,6 +108,8 @@ export interface EventColumnContext {
   assignmentsFor: (eventId: number) => readonly Assignment[];
   /** Given, editable columns edit in place. */
   edit?: EventEditContext;
+  /** The tournament's, which shift times display in. */
+  timeZone: string;
 }
 
 // Mirrors EVENT_TRACK_COLUMN_FAMILIES in core/tournament/display_config.py:
@@ -210,8 +212,8 @@ function renderTrackCell(
         !!track.start_date && !!track.end_date && track.start_date !== track.end_date;
       const shifts = trackShifts(e, track);
       const shiftTime = (s: { start: string; end: string }) => {
-        const time = `${formatTime(s.start)} – ${formatTime(s.end)}`;
-        return multiDay ? `${formatDayLabel(toDateInput(s.start))} · ${time}` : time;
+        const time = `${formatTime(s.start, ctx.timeZone)} – ${formatTime(s.end, ctx.timeZone)}`;
+        return multiDay ? `${formatDayLabel(toDateInput(s.start, ctx.timeZone))} · ${time}` : time;
       };
       const display =
         shifts.length === 0 ? (
@@ -324,14 +326,16 @@ function renderTrackCell(
 function EventTimeLines({
   event,
   tracks,
+  timeZone,
 }: {
   event: TournamentEvent;
   tracks: readonly TournamentTrack[];
+  timeZone: string;
 }) {
   const named = tracks.filter((t) => t.is_primary).length > 1;
   const days = new Map<string, { trackId: number; start: string; end: string }>();
   for (const s of [...event.shifts].sort((a, b) => a.start.localeCompare(b.start))) {
-    const key = `${s.track_id}|${toDateInput(s.start)}`;
+    const key = `${s.track_id}|${toDateInput(s.start, timeZone)}`;
     const day = days.get(key);
     if (!day) days.set(key, { trackId: s.track_id, start: s.start, end: s.end });
     else if (s.end > day.end) day.end = s.end;
@@ -341,7 +345,7 @@ function EventTimeLines({
     <span style={{ display: "flex", flexDirection: "column", gap: "2px", minWidth: 0 }}>
       {[...days.values()].map((day) => {
         const trackName = tracks.find((t) => t.id === day.trackId)?.name;
-        const line = `${formatDayLabel(toDateInput(day.start))} ${formatTime(day.start)} – ${formatTime(day.end)}`;
+        const line = `${formatDayLabel(toDateInput(day.start, timeZone))} ${formatTime(day.start, timeZone)} – ${formatTime(day.end, timeZone)}`;
         return (
           <span
             key={`${day.trackId}${day.start}`}
@@ -532,7 +536,7 @@ function eventColumn(key: string, ctx: EventColumnContext): EventColumn | null {
         label: "Time",
         width: WIDTHS.time,
         align: "start",
-        render: (e) => <EventTimeLines event={e} tracks={ctx.tracks} />,
+        render: (e) => <EventTimeLines event={e} tracks={ctx.tracks} timeZone={ctx.timeZone} />,
       };
     case "category":
       return {

@@ -49,12 +49,15 @@ function compareResponses(sort: ResponseSort, a: FormResponseManager, b: FormRes
 // read-only (ResponseAnswers, shared with a member viewing their own).
 export function ResponsesView({
   fields,
+  timeZone,
   responses,
   deleteLockedReason,
   onDelete,
 }: {
   /** Every question, archived ones included, with option values hydrated (formsApi.get). */
   fields: FormField[];
+  /** The tournament's; null for a chapter form. */
+  timeZone: string | null;
   responses: FormResponseManager[];
   /** Set when deleting isn't allowed — shown as the button's tooltip. */
   deleteLockedReason?: string;
@@ -180,6 +183,7 @@ export function ResponsesView({
         {selected ? (
           <ResponseDetail
             fields={fields}
+            timeZone={timeZone}
             response={selected}
             deleteLockedReason={deleteLockedReason}
             onBack={() => setSelectedId(null)}
@@ -204,12 +208,14 @@ export function ResponsesView({
 
 function ResponseDetail({
   fields,
+  timeZone,
   response,
   deleteLockedReason,
   onBack,
   onDelete,
 }: {
   fields: FormField[];
+  timeZone: string | null;
   response: FormResponseManager;
   deleteLockedReason?: string;
   onBack: () => void;
@@ -272,7 +278,7 @@ function ResponseDetail({
         </Button>
       </Card>
 
-      <ResponseAnswers fields={fields} answers={response.answers} />
+      <ResponseAnswers fields={fields} answers={response.answers} timeZone={timeZone} />
     </>
   );
 }

@@ -167,6 +167,7 @@ interface EventOptionsPickerModalProps {
   existingEventIds: Set<number>;
   onClose: () => void;
   onConfirm: (newOptions: EditableOption[]) => void;
+  timeZone: string;
 }
 
 // Bulk alternative to the per-option "+ Events" popover (EntityOptionsEditor's
@@ -177,6 +178,7 @@ interface EventOptionsPickerModalProps {
 export function EventOptionsPickerModal({
   events,
   existingEventIds,
+  timeZone,
   onClose,
   onConfirm,
 }: EventOptionsPickerModalProps) {
@@ -200,8 +202,8 @@ export function EventOptionsPickerModal({
 
   // The events table's fields, every track counting.
   const filterFields = useMemo(
-    () => eventFilterFields(browsableEvents, { showsTrack: () => true }),
-    [browsableEvents],
+    () => eventFilterFields(browsableEvents, { showsTrack: () => true, timeZone }),
+    [browsableEvents, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
 

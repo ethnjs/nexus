@@ -9,7 +9,9 @@ import { BoardDndProvider } from "@/components/tournament/assignments/BoardDnd";
 import { AgeDisclosureModal } from "@/components/tournament/members/AgeDisclosureModal";
 import { TournamentSidebar } from "@/components/tournament/TournamentSidebar";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
 import { IconWarning } from "@/components/ui/Icons";
+import { LoadingState } from "@/components/ui/LoadingState";
 import { Spinner } from "@/components/ui/Spinner";
 import { ApiError, tournamentsApi } from "@/lib/api";
 import { HeaderCollapseProvider } from "@/lib/useHeaderCollapse";
@@ -74,6 +76,8 @@ function TournamentShell({
   children: ReactNode;
 }) {
   const [notFound, setNotFound] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { selectedTournament, setSelectedTournament } = useTournament();
   const { membership, setMembership } = useMyMembership();
   const pathname = usePathname();
@@ -84,6 +88,7 @@ function TournamentShell({
   const onSettingsRoute = pathname.startsWith(`/dashboard/tournaments/${tournamentId}/settings`);
 
   useEffect(() => {
+    setLoadFailed(false);
     tournamentsApi
       .get(Number(tournamentId))
       .then(setSelectedTournament)
@@ -92,9 +97,10 @@ function TournamentShell({
           setNotFound(true);
         } else {
           console.error(err);
+          setLoadFailed(true);
         }
       });
-  }, [tournamentId, setSelectedTournament]);
+  }, [tournamentId, setSelectedTournament, attempt]);
 
   // The backend exempts anyone holding a tournament permission, so staff never land here.
   const needsOnboarding = !!membership?.needs_onboarding;
@@ -136,7 +142,25 @@ function TournamentShell({
           showAvatar
           showNavToggle
         />
-        <main className={styles.main}>{children}</main>
+        {/* Pages wait for the tournament: shift times read and write in its timezone. */}
+        <main className={styles.main}>
+          {selectedTournament?.id === Number(tournamentId) ? (
+            children
+          ) : loadFailed ? (
+            <EmptyState
+              icon={<IconWarning size={28} />}
+              title="Couldn't load this tournament"
+              description="Check your connection and try again."
+              action={
+                <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
+                  Try again
+                </Button>
+              }
+            />
+          ) : (
+            <LoadingState />
+          )}
+        </main>
       </div>
       <LayoutPanelSlot />
 

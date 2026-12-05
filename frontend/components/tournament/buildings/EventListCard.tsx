@@ -10,6 +10,7 @@ import { EVENT_FORMAT_LABELS, type TournamentEvent } from "@/lib/api";
 import { eventNameWithDivision, trackLocationLabel } from "@/lib/eventDisplay";
 import { trackDetail } from "@/lib/eventTrackDetails";
 import { formatDayLabel, formatTimeRange, toDateInput } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 /** The details a card can show besides name and division, which always show. */
 export const EVENT_CARD_FIELDS = [
@@ -63,6 +64,7 @@ export const EventListCard = memo(function EventListCard({
   onOpen,
   aside,
 }: EventListCardProps) {
+  const { timeZone } = useTournament();
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: eventDragId(event.id),
     disabled: locked,
@@ -72,7 +74,7 @@ export const EventListCard = memo(function EventListCard({
   const shifts = (event.shifts ?? [])
     .filter((s) => s.track_id === trackId)
     .sort((a, b) => a.start.localeCompare(b.start));
-  const days = [...new Set(shifts.map((s) => toDateInput(s.start)))];
+  const days = [...new Set(shifts.map((s) => toDateInput(s.start, timeZone)))];
   const badges = [
     shows("type") && event.event_type === "trial" && "Trial",
     shows("format") && event.format && EVENT_FORMAT_LABELS[event.format],
@@ -125,7 +127,7 @@ export const EventListCard = memo(function EventListCard({
             </span>
             <span style={META_TEXT}>
               <IconClock size={12} />
-              {formatTimeRange(shifts)}
+              {formatTimeRange(shifts, timeZone)}
             </span>
           </span>
         )}

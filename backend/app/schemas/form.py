@@ -295,6 +295,8 @@ class FormRead(BaseModel):
     tournament_id: int | None = None
     # Null for a chapter form, which has no tournament to be archived.
     tournament_is_archived: bool | None = None
+    # The tournament's IANA timezone, which availability shift times display in.
+    tournament_timezone: str | None = None
     chapter_id: int | None = None
     # Null once the creator's account is deleted.
     created_by: int | None = None

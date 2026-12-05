@@ -18,30 +18,92 @@ const DATE_TIME_FMT = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   minute: "2-digit",
 });
-const TIME_FMT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+
+// Per-zone formatters, cached for the same reason as the ones above.
+const zoneFormats = new Map<string, Intl.DateTimeFormat>();
+function zoneFormat(timeZone: string, kind: "parts" | "time" | "zone"): Intl.DateTimeFormat {
+  const key = `${kind}|${timeZone}`;
+  let format = zoneFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(
+      "en-US",
+      kind === "parts"
+        ? {
+            timeZone,
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+          }
+        : kind === "time"
+          ? { timeZone, hour: "numeric", minute: "2-digit" }
+          : { timeZone, timeZoneName: "short" },
+    );
+    zoneFormats.set(key, format);
+  }
+  return format;
+}
+
+// An instant's wall clock in `timeZone`: its day ("YYYY-MM-DD") and time ("HH:mm").
+function wallClock(instant: string | number, timeZone: string): { day: string; time: string } {
+  const p: Record<string, string> = {};
+  for (const part of zoneFormat(timeZone, "parts").formatToParts(new Date(instant))) {
+    p[part.type] = part.value;
+  }
+  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
 
 export function formatDate(iso: string): string {
   return DATE_FMT.format(new Date(iso));
 }
 
-// An ISO datetime's local day ("YYYY-MM-DD") and time of day ("HH:mm"), the
-// values the date and time pickers hold, and back again with fromDayAndTime.
-export function toDateInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+// An ISO datetime's day ("YYYY-MM-DD") and time of day ("HH:mm") in
+// `timeZone`, the values the date and time pickers hold, and back again with
+// fromDayAndTime. Shift times always go through the tournament's timezone,
+// never the viewer's.
+export function toDateInput(iso: string | null, timeZone: string): string {
+  return iso ? wallClock(iso, timeZone).day : "";
 }
 
-export function toTimeInput(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export function toTimeInput(iso: string | null, timeZone: string): string {
+  return iso ? wallClock(iso, timeZone).time : "";
 }
 
-export function fromDayAndTime(day: string, time: string): string | null {
-  return day && time ? new Date(`${day}T${time}`).toISOString() : null;
+// The offset is looked up for that day, so DST is right whatever today is. In
+// zones behind UTC (all US zones), a time skipped by spring-forward lands an
+// hour later and a repeated fall-back time takes its first occurrence.
+export function fromDayAndTime(day: string, time: string, timeZone: string): string | null {
+  if (!day || !time) return null;
+  const asUtc = Date.parse(`${day}T${time}:00Z`);
+  const offsetAt = (t: number) => {
+    const w = wallClock(t, timeZone);
+    return Date.parse(`${w.day}T${w.time}:00Z`) - t;
+  };
+  const first = asUtc - offsetAt(asUtc);
+  const second = asUtc - offsetAt(first);
+  const exact = wallClock(second, timeZone);
+  return new Date(exact.day === day && exact.time === time ? second : first).toISOString();
+}
+
+// The viewer's own timezone, for comparing against a tournament's.
+export function deviceTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+// "Times are in PDT." when the viewer's device keeps a different clock than
+// `timeZone` on `day` (YYYY-MM-DD, default today), else null.
+export function zoneHint(timeZone: string, day?: string): string | null {
+  const at = day ? `${day}T12:00:00Z` : Date.now();
+  const label = zoneLabel(timeZone, at);
+  return label === zoneLabel(deviceTimeZone(), at) ? null : `Times are in ${label}.`;
+}
+
+// "PDT" — `timeZone`'s short name at `iso`, which picks daylight vs standard.
+export function zoneLabel(timeZone: string, iso: string | number = Date.now()): string {
+  const parts = zoneFormat(timeZone, "zone").formatToParts(new Date(iso));
+  return parts.find((p) => p.type === "timeZoneName")?.value ?? timeZone;
 }
 
 // A bare "HH:mm" with no date attached as "2:30 PM".
@@ -101,8 +163,8 @@ export function formatDateTime(iso: string): string {
 // Time only, no date — for compact display where the date is already
 // established by context (e.g. a shift chip inside an event whose own
 // start/end date is already shown above it).
-export function formatTime(iso: string): string {
-  return TIME_FMT.format(new Date(iso));
+export function formatTime(iso: string, timeZone: string): string {
+  return zoneFormat(timeZone, "time").format(new Date(iso));
 }
 
 export function parseUserAgent(ua: string | null): string {
@@ -181,10 +243,13 @@ export function formatCountdown(msRemaining: number): string {
 // The clock times several windows cover together, earliest start to latest
 // end: "7:00 AM–5:00 PM". ISO strings from the backend share one format and
 // timezone, so they compare as strings in time order.
-export function formatTimeRange(windows: { start: string; end: string }[]): string {
+export function formatTimeRange(
+  windows: { start: string; end: string }[],
+  timeZone: string,
+): string {
   const start = windows.reduce((min, w) => (w.start < min ? w.start : min), windows[0].start);
   const end = windows.reduce((max, w) => (w.end > max ? w.end : max), windows[0].end);
-  return `${formatTime(start)}–${formatTime(end)}`;
+  return `${formatTime(start, timeZone)}–${formatTime(end, timeZone)}`;
 }
 
 // How long a start→end window lasts: "45m", "2h", "1h 30m". Not

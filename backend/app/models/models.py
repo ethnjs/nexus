@@ -2205,6 +2205,10 @@ class Form(Base):
         """Lets the builder lock itself. None for a chapter form — no tournament."""
         return self.tournament.is_archived if self.tournament else None
 
+    @property
+    def tournament_timezone(self) -> str | None:
+        return self.tournament.timezone if self.tournament else None
+
     __table_args__ = (
         CheckConstraint(
             "(owner_type = 'tournament' AND tournament_id IS NOT NULL AND chapter_id IS NULL) OR "

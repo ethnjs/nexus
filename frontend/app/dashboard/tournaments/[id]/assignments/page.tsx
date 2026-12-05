@@ -173,7 +173,7 @@ export default function AssignmentsPage() {
 
   const { user: currentUser } = useAuth();
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, timeZone } = useTournament();
   const { canManageMembers, isArchived, canTouchRole, canGrantRole, canEditMember } =
     useMemberRoleLock();
 
@@ -556,8 +556,9 @@ export default function AssignmentsPage() {
         showsTrack,
         assignmentsFor: (id) => byEvent.get(id) ?? [],
         withTracks: activeTrackId === null,
+        timeZone,
       }),
-    [boardEvents, showsTrack, byEvent, activeTrackId],
+    [boardEvents, showsTrack, byEvent, activeTrackId, timeZone],
   );
   const eventFieldMap = useMemo(() => fieldMap(eventFields), [eventFields]);
 

@@ -18,6 +18,7 @@ import {
   TRACK_PREFIX,
 } from "@/lib/memberColumnKeys";
 import { userAffiliation, userName, userYearLevel } from "@/lib/personDisplay";
+import { toTimeInput } from "@/lib/timeFormat";
 
 // The export column registry. Column names are the members table's
 // ("email", "track:3", "field_key:shirt_size") plus export-only ones, so a name
@@ -115,22 +116,6 @@ function yesNo(value: boolean | null | undefined): string {
   return "";
 }
 
-const timeFormats = new Map<string, Intl.DateTimeFormat>();
-
-function hhmm(iso: string, timezone: string): string {
-  let format = timeFormats.get(timezone);
-  if (!format) {
-    format = new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-      timeZone: timezone,
-    });
-    timeFormats.set(timezone, format);
-  }
-  return format.format(new Date(iso));
-}
-
 // What both an assigned shift and an availability row can be read as.
 interface ShiftLike {
   id: number;
@@ -145,7 +130,9 @@ function shiftTexts(shifts: ShiftLike[], mode: ExportColumnMode, timezone: strin
   return [...byId.values()]
     .sort((a, b) => a.start.localeCompare(b.start))
     .map((s) =>
-      mode === "times" ? `${hhmm(s.start, timezone)}-${hhmm(s.end, timezone)}` : s.label,
+      mode === "times"
+        ? `${toTimeInput(s.start, timezone)}-${toTimeInput(s.end, timezone)}`
+        : s.label,
     );
 }
 

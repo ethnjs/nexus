@@ -45,6 +45,7 @@ import { eventNameWithDivision } from "@/lib/eventDisplay";
 import { userAffiliation, userYearLevel } from "@/lib/personDisplay";
 import { unslug } from "@/lib/textFormat";
 import { formatDayLabel, toDateInput } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 const HOUR_MS = 3600000;
 
@@ -503,14 +504,17 @@ function VolunteerField({ member }: FieldProps) {
  *  Saturday are separate tracks with separate shifts, so keying on the date
  *  alone drew both on one bar — and the bar's window is the union of the
  *  two, which is a day neither track actually offered. */
-function dayKey(trackId: number, start: string) {
-  return `${trackId}|${toDateInput(start)}`;
+function dayKey(trackId: number, start: string, timeZone: string) {
+  return `${trackId}|${toDateInput(start, timeZone)}`;
 }
 
-function groupByDay<T extends { start: string; track_id: number }>(slots: T[]): Map<string, T[]> {
+function groupByDay<T extends { start: string; track_id: number }>(
+  slots: T[],
+  timeZone: string,
+): Map<string, T[]> {
   const byDay = new Map<string, T[]>();
   for (const slot of slots) {
-    const day = dayKey(slot.track_id, slot.start);
+    const day = dayKey(slot.track_id, slot.start, timeZone);
     const group = byDay.get(day);
     if (group) group.push(slot);
     else byDay.set(day, [slot]);
@@ -678,10 +682,11 @@ function CustomFieldsField({ member, display }: FieldProps) {
 }
 
 function AvailabilityField({ member, display, allShifts }: FieldProps) {
+  const { timeZone } = useTournament();
   const slots = (member.availability ?? []).filter((slot) =>
     trackShown(display, "availability", slot.track_id),
   );
-  const offeredByDay = groupByDay(allShifts);
+  const offeredByDay = groupByDay(allShifts, timeZone);
   const trackNames = new Map(
     (member.track_statuses ?? []).map((track) => [track.track_id, track.name]),
   );
@@ -697,7 +702,7 @@ function AvailabilityField({ member, display, allShifts }: FieldProps) {
           onPointerDown={(e) => e.stopPropagation()}
           style={{ display: "flex", flexDirection: "column", gap: "6px" }}
         >
-          {[...groupByDay(slots).entries()]
+          {[...groupByDay(slots, timeZone).entries()]
             // By date first, so two tracks sharing a Saturday sit together
             // rather than in whatever order the tracks were created.
             .sort(([a], [b]) => a.split("|")[1].localeCompare(b.split("|")[1]))

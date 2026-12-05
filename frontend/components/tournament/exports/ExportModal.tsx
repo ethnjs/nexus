@@ -359,10 +359,10 @@ export function ExportModal({
       choice,
       members,
       events,
-      eventIdsFor(choice, eventFilter, events, assignments),
+      eventIdsFor(choice, eventFilter, events, assignments, tournament.timezone),
       ctx,
     );
-  }, [choice, members, loadingMembers, ctx, eventFilter, events, assignments]);
+  }, [choice, members, loadingMembers, ctx, eventFilter, events, assignments, tournament.timezone]);
 
   // ---- The filter modals -------------------------------------------------
   const openMemberFilters = useCallback(() => {
@@ -384,8 +384,9 @@ export function ExportModal({
         choice && choice.kind !== "email_list" ? choice.trackId : null,
         events,
         assignments,
+        tournament.timezone,
       ),
-    [choice, events, assignments],
+    [choice, events, assignments, tournament.timezone],
   );
 
   // ---- Output ------------------------------------------------------------

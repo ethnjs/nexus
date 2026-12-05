@@ -81,12 +81,13 @@ function entityLabel(
   fieldKey: Exclude<EntityFieldKey, "track_status">,
   entity: Entity,
   isMultiDay: boolean,
+  timeZone: string,
 ): string {
   if (fieldKey === "availability") {
     const shift = entity as TournamentShift;
     return isMultiDay
-      ? `${shift.label} (${formatDayLabel(toDateInput(shift.start))})`
-      : `${shift.label} (${formatTime(shift.start)}-${formatTime(shift.end)})`;
+      ? `${shift.label} (${formatDayLabel(toDateInput(shift.start, timeZone))})`
+      : `${shift.label} (${formatTime(shift.start, timeZone)}-${formatTime(shift.end, timeZone)})`;
   }
   return eventNameWithDivision(entity as TournamentEvent);
 }
@@ -95,22 +96,24 @@ function entityTooltip(
   fieldKey: Exclude<EntityFieldKey, "track_status">,
   entity: Entity,
   isMultiDay: boolean,
+  timeZone: string,
 ): string | undefined {
   if (fieldKey !== "availability" || !isMultiDay) return undefined;
   const shift = entity as TournamentShift;
-  return `${formatTime(shift.start)}-${formatTime(shift.end)}`;
+  return `${formatTime(shift.start, timeZone)}-${formatTime(shift.end, timeZone)}`;
 }
 
 function entityPickerLabel(
   fieldKey: Exclude<EntityFieldKey, "track_status">,
   entity: Entity,
   isMultiDay: boolean,
+  timeZone: string,
 ): string {
   if (fieldKey === "availability") {
     const shift = entity as TournamentShift;
-    const time = `${formatTime(shift.start)}-${formatTime(shift.end)}`;
+    const time = `${formatTime(shift.start, timeZone)}-${formatTime(shift.end, timeZone)}`;
     return isMultiDay
-      ? `${shift.label} (${formatDayLabel(toDateInput(shift.start))}, ${time})`
+      ? `${shift.label} (${formatDayLabel(toDateInput(shift.start, timeZone))}, ${time})`
       : `${shift.label} (${time})`;
   }
   return eventNameWithDivision(entity as TournamentEvent);
@@ -312,6 +315,7 @@ export function EntityOptionsEditor({
                 }
                 fieldKey={fieldKey as Exclude<EntityFieldKey, "track_status">}
                 isMultiDay={tournament.is_multi_day}
+                timeZone={tournament.timezone}
                 emptyMessage={emptyMessage}
                 onToggle={(id) => toggleEntity(option.clientKey, id)}
                 disabledReason={offTrackReason}
@@ -348,6 +352,7 @@ export function EntityOptionsEditor({
       )}
       {showPicker && (
         <EventOptionsPickerModal
+          timeZone={tournament.timezone}
           events={(loaded as TournamentEvent[]).filter((event) => !offTrackReason(event))}
           existingEventIds={existingEventIds}
           onClose={() => setShowPicker(false)}
@@ -369,6 +374,7 @@ function EntityPicker({
   pickable,
   fieldKey,
   isMultiDay,
+  timeZone,
   emptyMessage,
   onToggle,
   disabledReason,
@@ -380,6 +386,7 @@ function EntityPicker({
   pickable: Entity[];
   fieldKey: Exclude<EntityFieldKey, "track_status">;
   isMultiDay: boolean;
+  timeZone: string;
   emptyMessage: string;
   onToggle: (id: number) => void;
   /** Why an entity can't be picked, or undefined when it can. */
@@ -390,16 +397,16 @@ function EntityPicker({
 }) {
   const selectedEntities = entities.filter((entity) => selectedIds.includes(entity.id));
   const entityForChip = (chip: string) =>
-    selectedEntities.find((item) => entityLabel(fieldKey, item, isMultiDay) === chip);
+    selectedEntities.find((item) => entityLabel(fieldKey, item, isMultiDay, timeZone) === chip);
   function handleChipsChange(chips: string[]) {
     const removed = selectedEntities.find(
-      (entity) => !chips.includes(entityLabel(fieldKey, entity, isMultiDay)),
+      (entity) => !chips.includes(entityLabel(fieldKey, entity, isMultiDay, timeZone)),
     );
     if (removed) onToggle(removed.id);
   }
   return (
     <ChipInput
-      value={selectedEntities.map((entity) => entityLabel(fieldKey, entity, isMultiDay))}
+      value={selectedEntities.map((entity) => entityLabel(fieldKey, entity, isMultiDay, timeZone))}
       onChange={handleChipsChange}
       disableInput
       variant="transparent"
@@ -412,7 +419,7 @@ function EntityPicker({
       getChipTooltip={(chip) => {
         const entity = entityForChip(chip);
         if (!entity) return undefined;
-        return disabledReason?.(entity) ?? entityTooltip(fieldKey, entity, isMultiDay);
+        return disabledReason?.(entity) ?? entityTooltip(fieldKey, entity, isMultiDay, timeZone);
       }}
       addButton={
         onRequireTrack ? (
@@ -428,7 +435,7 @@ function EntityPicker({
             }
             items={pickable}
             getKey={(entity) => entity.id}
-            renderLabel={(entity) => entityPickerLabel(fieldKey, entity, isMultiDay)}
+            renderLabel={(entity) => entityPickerLabel(fieldKey, entity, isMultiDay, timeZone)}
             onToggle={(entity) => onToggle(entity.id)}
             isSelected={(entity) => selectedIds.includes(entity.id)}
             isDisabled={(entity) => !!disabledReason?.(entity)}

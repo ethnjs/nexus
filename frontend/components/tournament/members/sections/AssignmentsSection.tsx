@@ -51,6 +51,7 @@ import { eventNameWithDivision } from "@/lib/eventDisplay";
 import { byName } from "@/lib/memberSort";
 import { formatDayLabel, formatTimeRange, toDateInput } from "@/lib/timeFormat";
 import { useToast } from "@/lib/useToast";
+import { useTournament } from "@/lib/useTournament";
 
 interface AssignmentsSectionProps {
   tournamentId: number;
@@ -519,6 +520,7 @@ function DayTimeline({
   onRemove: (lane: Lane) => void;
   onResize: (lane: Lane, from: number, to: number) => void;
 }) {
+  const { timeZone } = useTournament();
   const shiftIds = shifts.map((s) => s.id);
   // Only this track's rows: an event can be staffed on two days, and each
   // day's timeline speaks for its own.
@@ -540,7 +542,7 @@ function DayTimeline({
       >
         {track.name}
         <span style={{ color: "var(--color-text-tertiary)", fontWeight: 400 }}>
-          {track.start_date ? ` · ${formatDayLabel(toDateInput(shifts[0].start))}` : ""}
+          {track.start_date ? ` · ${formatDayLabel(toDateInput(shifts[0].start, timeZone))}` : ""}
         </span>
       </span>
 
@@ -613,7 +615,7 @@ function DayTimeline({
                     whiteSpace: "nowrap",
                   }}
                 >
-                  {formatTimeRange([shift])}
+                  {formatTimeRange([shift], timeZone)}
                 </span>
               </div>
             ))}

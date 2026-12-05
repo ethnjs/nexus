@@ -353,6 +353,7 @@ export function FormFillFlow({
             >
               <QuestionRenderer
                 field={field}
+                timeZone={form.tournament_timezone}
                 interactive
                 value={answers[field.id]}
                 onChange={(v) => setAnswer(field.id, v)}

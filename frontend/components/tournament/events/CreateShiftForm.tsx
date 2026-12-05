@@ -12,7 +12,8 @@ import {
   type TournamentTrack,
   tournamentShiftsApi,
 } from "@/lib/api";
-import { fromDayAndTime } from "@/lib/timeFormat";
+import { fromDayAndTime, zoneHint } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 interface CreateShiftFormProps {
   tournamentId: number;
@@ -34,6 +35,7 @@ export function CreateShiftForm({
   onCreated,
   onCancel,
 }: CreateShiftFormProps) {
+  const { timeZone } = useTournament();
   const [trackId, setTrackId] = useState<number | null>(soleTrackId(tracks));
   const [label, setLabel] = useState("");
   const [startTime, setStartTime] = useState("");
@@ -73,8 +75,8 @@ export function CreateShiftForm({
       const shift = await tournamentShiftsApi.create(tournamentId, {
         track_id: trackId,
         label: label.trim(),
-        start: fromDayAndTime(resolvedDay, startTime)!,
-        end: fromDayAndTime(resolvedDay, endTime)!,
+        start: fromDayAndTime(resolvedDay, startTime, timeZone)!,
+        end: fromDayAndTime(resolvedDay, endTime, timeZone)!,
       });
       await onCreated(shift);
     } catch (err) {
@@ -119,6 +121,7 @@ export function CreateShiftForm({
         required
         size="sm"
         fullWidth
+        helper={zoneHint(timeZone, resolvedDay) ?? undefined}
         start={startTime}
         end={endTime}
         onChange={(start, end) => {

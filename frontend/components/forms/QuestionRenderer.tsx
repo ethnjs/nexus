@@ -31,7 +31,7 @@ import {
   pickedOptionId,
 } from "@/lib/forms/otherAnswer";
 import { randomId } from "@/lib/randomId";
-import { formatTimeRange } from "@/lib/timeFormat";
+import { deviceTimeZone, formatTimeRange } from "@/lib/timeFormat";
 
 // Only what rendering actually needs — not the full persisted FormField
 // (id, form_id, timestamps, ...), so an in-progress/unsaved draft field in
@@ -75,6 +75,8 @@ interface QuestionRendererProps {
   /** view mode only — overrides an option's text, for the builder's preview of
       an add-on question whose `value` is still raw ids (see useOptionLabel). */
   optionLabel?: (option: FormFieldOption) => string;
+  /** The tournament's, for availability options' shift times; null for a chapter form. */
+  timeZone?: string | null;
   /** Hide the label/description header — e.g. the builder's expanded card already
       shows the label via its own editable Input, so repeating it here would be
       redundant. */
@@ -132,6 +134,7 @@ export function QuestionRenderer({
   onChange,
   error,
   optionLabel,
+  timeZone,
   showHeader = true,
   onFieldChange,
   branchTargets,
@@ -209,6 +212,7 @@ export function QuestionRenderer({
           onChange={onChange}
           error={error}
           optionLabel={optionLabel}
+          timeZone={timeZone}
           removedOptions={removedOptions}
         />
       )}
@@ -239,9 +243,9 @@ function resolvedShifts(value: FormFieldOption["value"]): ResolvedShiftOption[] 
 // Appends the span across every shift grouped under an availability option,
 // so "All Day" reads as "All Day (7:00 AM–5:00 PM)". The builder's preview
 // still has raw ids and gets its text from `optionLabel` instead.
-function optionDisplayLabel(option: FormFieldOption): string {
+function optionDisplayLabel(option: FormFieldOption, timeZone: string): string {
   const shifts = resolvedShifts(option.value);
-  return shifts ? `${option.label} (${formatTimeRange(shifts)})` : option.label;
+  return shifts ? `${option.label} (${formatTimeRange(shifts, timeZone)})` : option.label;
 }
 
 function QuestionBody({
@@ -251,7 +255,8 @@ function QuestionBody({
   value,
   onChange,
   error,
-  optionLabel = optionDisplayLabel,
+  timeZone,
+  optionLabel = (option) => optionDisplayLabel(option, timeZone ?? deviceTimeZone()),
   removedOptions = [],
 }: {
   field: QuestionFieldData;
@@ -260,6 +265,7 @@ function QuestionBody({
   onChange?: (value: unknown) => void;
   error?: string;
   optionLabel?: (option: FormFieldOption) => string;
+  timeZone?: string | null;
   locked?: boolean;
   removedOptions?: FormFieldOption[];
 }) {

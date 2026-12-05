@@ -82,6 +82,7 @@ import {
   parseLooseTime,
   toDateInput,
   toTimeInput,
+  zoneHint,
 } from "@/lib/timeFormat";
 import { useArchiveLock } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
@@ -92,6 +93,7 @@ import { usePanelSelection } from "@/lib/usePanelSelection";
 import { useInitialPanelId, usePanelUrlSync } from "@/lib/usePanelUrl";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
 import { useToast } from "@/lib/useToast";
+import { useTournament } from "@/lib/useTournament";
 
 // Select / Label / Track / Date / Start / End / Duration / Events / Actions —
 // every column, always (no picker: a shift has few enough fields to show them
@@ -131,6 +133,7 @@ export default function ShiftsPage() {
   const canManageEvents = isAdmin || isOwner || hasPermission("manage_events");
 
   const { isArchived, archivedReason } = useArchiveLock();
+  const { timeZone, days: tournamentDays } = useTournament();
   const [shifts, setShifts] = useState<TournamentShift[] | null>(null);
   // Only competition days can hold shifts — a cosmetic track has no range to
   // validate against, so it never appears in the filter or the panel.
@@ -258,8 +261,8 @@ export default function ShiftsPage() {
   );
 
   const filterFields = useMemo(
-    () => shiftFilterFields(shifts ?? [], tracks, events ?? []),
-    [shifts, tracks, events],
+    () => shiftFilterFields(shifts ?? [], tracks, events ?? [], timeZone),
+    [shifts, tracks, events, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
   // Narrowed to one day, new shifts go on it: the filter already says which
@@ -296,10 +299,10 @@ export default function ShiftsPage() {
     return sortRows(
       list,
       sortRules,
-      (shift, field) => shiftSortValue(shift, field, trackById),
+      (shift, field) => shiftSortValue(shift, field, trackById, timeZone),
       shiftSortTiebreak,
     );
-  }, [shifts, search, filter, filterFieldMap, sortRules, trackById]);
+  }, [shifts, search, filter, filterFieldMap, sortRules, trackById, timeZone]);
 
   const selectedShifts = useMemo(
     () => (shifts ?? []).filter((s) => selectedIds.has(s.id)),
@@ -625,7 +628,10 @@ export default function ShiftsPage() {
 
   return (
     <div>
-      <CollapsibleHeader heading="Shifts" />
+      <CollapsibleHeader
+        heading="Shifts"
+        subheading={zoneHint(timeZone, tournamentDays[0]) ?? undefined}
+      />
 
       {loadError && (
         <p
@@ -921,12 +927,18 @@ const TIME_HINT = "try 930, 9:30a or 14:15";
 /** Both ends moved by whole days so `start` lands on `day`, each keeping its
  *  own clock time — per end, not by milliseconds, so a DST change between
  *  the two days can't shift the times by an hour. */
-function moveToDay(shift: TournamentShift, day: string): { start: string; end: string } {
-  const offset = Math.round((Date.parse(day) - Date.parse(toDateInput(shift.start))) / 86400000);
+function moveToDay(
+  shift: TournamentShift,
+  day: string,
+  timeZone: string,
+): { start: string; end: string } {
+  const offset = Math.round(
+    (Date.parse(day) - Date.parse(toDateInput(shift.start, timeZone))) / 86400000,
+  );
   const move = (iso: string) => {
-    const d = new Date(`${toDateInput(iso)}T00:00:00Z`);
+    const d = new Date(`${toDateInput(iso, timeZone)}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + offset);
-    return fromDayAndTime(d.toISOString().slice(0, 10), toTimeInput(iso))!;
+    return fromDayAndTime(d.toISOString().slice(0, 10), toTimeInput(iso, timeZone), timeZone)!;
   };
   return { start: move(shift.start), end: move(shift.end) };
 }
@@ -935,11 +947,12 @@ function moveToDay(shift: TournamentShift, day: string): { start: string; end: s
 function moveToTrack(
   shift: TournamentShift,
   track: TournamentTrack,
+  timeZone: string,
 ): Partial<TournamentShiftInput> {
   const days = trackDays(track);
-  const day = toDateInput(shift.start);
+  const day = toDateInput(shift.start, timeZone);
   if (days.length === 0 || days.includes(day)) return { track_id: track.id };
-  return { track_id: track.id, ...moveToDay(shift, days[0]) };
+  return { track_id: track.id, ...moveToDay(shift, days[0], timeZone) };
 }
 
 // Label, track, date and times edit in place; everything else (events,
@@ -974,6 +987,7 @@ function ShiftRow({
   /** Given, the cells edit in place. */
   edit?: ShiftEditContext;
 }) {
+  const { timeZone } = useTournament();
   // In select mode a click toggles the box; otherwise it opens the panel.
   const handleRowClick = selectionLocked ? undefined : selectMode ? onToggleSelect : onClick;
   const highlighted = selectMode ? selected : focused;
@@ -1025,11 +1039,13 @@ function ShiftRow({
       .map((t) => ({ value: String(t.id), label: t.name })) ?? [];
 
   const days = trackDays(track);
-  const dateText = <span style={DATE_TEXT}>{formatDayLabel(toDateInput(shift.start))}</span>;
+  const dateText = (
+    <span style={DATE_TEXT}>{formatDayLabel(toDateInput(shift.start, timeZone))}</span>
+  );
 
   const timeCell = (which: "start" | "end") => {
     const iso = shift[which];
-    const hhmm = toTimeInput(iso);
+    const hhmm = toTimeInput(iso, timeZone);
     const display = formatTimeOfDay(hhmm);
     if (!edit) return <span style={TIME_TEXT}>{display}</span>;
     return guard(
@@ -1044,7 +1060,7 @@ function ShiftRow({
           if (!parsed) throw new Error(`Couldn't read that time — ${TIME_HINT}`);
           if (parsed === hhmm) return;
           // The day stays the shift's own; Date is its own cell.
-          const next = fromDayAndTime(toDateInput(iso), parsed)!;
+          const next = fromDayAndTime(toDateInput(iso, timeZone), parsed, timeZone)!;
           // The panel's check, against the end this edit leaves alone.
           if (which === "start" && new Date(next) >= new Date(shift.end))
             throw new Error("Must be before the end.");
@@ -1089,7 +1105,7 @@ function ShiftRow({
             align="start"
             onPick={async (id) => {
               const next = edit.tracks.find((t) => t.id === Number(id));
-              if (next) await edit.update(shift, moveToTrack(shift, next));
+              if (next) await edit.update(shift, moveToTrack(shift, next, timeZone));
             }}
           />
         ) : (
@@ -1101,11 +1117,11 @@ function ShiftRow({
         {edit && days.length > 1 ? (
           <SelectCell
             display={dateText}
-            value={toDateInput(shift.start)}
+            value={toDateInput(shift.start, timeZone)}
             options={days.map((d) => ({ value: d, label: formatDayLabel(d) }))}
             lockReason={lockReason}
             align="start"
-            onPick={(day) => edit.update(shift, moveToDay(shift, day))}
+            onPick={(day) => edit.update(shift, moveToDay(shift, day, timeZone))}
           />
         ) : (
           dateText

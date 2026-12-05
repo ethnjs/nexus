@@ -2318,6 +2318,8 @@ export interface Form {
   fields: FormField[];
   /** null for a chapter form — there's no tournament to be archived. */
   tournament_is_archived: boolean | null;
+  /** The tournament's IANA timezone; null for a chapter form. */
+  tournament_timezone: string | null;
 }
 
 // Matches ChapterMemberResponse — no chapter dashboard exists yet, so this

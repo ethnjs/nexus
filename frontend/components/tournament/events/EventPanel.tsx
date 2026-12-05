@@ -172,7 +172,7 @@ export function EventPanel({
   onShiftCreated,
   onBuildingSaved,
 }: EventPanelProps) {
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, timeZone } = useTournament();
   const divisions = selectedTournament?.division ?? [];
   const { guard } = useUnsavedChanges();
 
@@ -847,7 +847,7 @@ export function EventPanel({
                             flexShrink: 0,
                           }}
                         >
-                          {formatTime(shift.start)}–{formatTime(shift.end)}
+                          {formatTime(shift.start, timeZone)}–{formatTime(shift.end, timeZone)}
                         </span>
                       </div>
                       {!locked && (
