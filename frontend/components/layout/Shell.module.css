@@ -45,6 +45,9 @@
   flex: 1;
   overflow-y: auto;
   padding: 22px 24px;
+  /* Chrome only composites an opaque scroller on low-DPI screens, and the wide
+     table header's ScrollTimeline lags a frame without it. */
+  background: var(--color-bg);
 }
 
 /* Standalone pages (settings, profile, account onboarding, forms): a Topbar
