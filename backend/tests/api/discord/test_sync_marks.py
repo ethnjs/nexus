@@ -14,6 +14,7 @@ from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
     OAuthIdentity,
     OAuthProvider,
+    SeasonEvent,
     TournamentEvent,
     TournamentEventShift,
     TournamentEventTrack,
@@ -586,6 +587,33 @@ class TestRolesAndEvents:
             json={"tournament_id": td_tournament.id, "name": "Boomilever", "division": "C"},
         )
         assert _marks(db, links) == set()
+
+    def test_loading_default_events_onto_the_only_track_marks_its_server(
+        self, db, td, td_tournament, day1, event_factory, event_category
+    ):
+        link = DiscordGuildLink(
+            tournament_id=td_tournament.id, track_id=day1, guild_id=101, built_at=utcnow()
+        )
+        season_event = SeasonEvent(
+            event_id=event_factory(event_category).id,
+            year=td_tournament.season_year,
+            division="C",
+            is_active=True,
+        )
+        db.add_all([link, season_event])
+        db.commit()
+        assert td.post(f"/tournaments/{td_tournament.id}/events/load-defaults/").status_code == 201
+        assert _marks(db, {"day1": link}) == {("day1", "structure", None)}
+
+    def test_deleting_down_to_one_track_marks_it_for_the_events_it_gains(
+        self, db, td, td_tournament, links, day2
+    ):
+        db.add(TournamentEvent(tournament_id=td_tournament.id, name="Anatomy", division="C"))
+        db.commit()
+        _clear(db)
+        res = td.delete(f"/tournaments/{td_tournament.id}/tracks/{day2}/")
+        assert res.json()["purged"] is True
+        assert _marks(db, {"day1": links["day1"]}) == {("day1", "structure", None)}
 
     def test_removing_an_event_from_a_track_marks_its_staff(
         self, db, td, td_tournament, links, volunteer, event, day1
