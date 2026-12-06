@@ -31,7 +31,7 @@ import {
   type University,
   universitiesApi,
 } from "@/lib/api";
-import { deviceTimeZone, toDateInput, zoneLabel } from "@/lib/timeFormat";
+import { deviceTimeZone, todayIn, zoneLabel } from "@/lib/timeFormat";
 import { TBD } from "@/lib/tournamentDisplay";
 import {
   EMPTY_TRACK_DRAFT,
@@ -253,7 +253,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
   const [matchedLevel, setMatchedLevel] = useState<LevelOption | null>(null);
   const [timeZone, setTimeZone] = useState(deviceUsTimeZone);
   const dateZone = timeZone || deviceTimeZone();
-  const today = toDateInput(new Date().toISOString(), dateZone);
+  const today = todayIn(dateZone);
   const [division, setDivision] = useState<TournamentDivision[]>([]);
   // Simple mode's own TBD switches, mirroring the two in TrackFields. A blank
   // date or venue is still an error; TBD is the way to say it isn't decided.

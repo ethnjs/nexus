@@ -30,7 +30,7 @@ import {
   type TournamentState,
   tournamentsApi,
 } from "@/lib/api";
-import { toDateInput } from "@/lib/timeFormat";
+import { todayIn } from "@/lib/timeFormat";
 import { EMPTY_TRACK_DRAFT } from "@/lib/trackDraft";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
@@ -112,7 +112,7 @@ export default function GeneralSettingsPage() {
   // the real end even when the days aren't contiguous. Over once that day is
   // over in the tournament's timezone, as the backend judges it.
   const lastDay = selectedTournament?.dates.at(-1);
-  const hasEnded = !!lastDay && lastDay < toDateInput(new Date().toISOString(), timeZone);
+  const hasEnded = !!lastDay && lastDay < todayIn(timeZone);
   const unarchiveNeedsAdmin = !!selectedTournament?.is_archived && hasEnded && !isAdmin;
 
   // The tournament's own dates, location and division are derived from its

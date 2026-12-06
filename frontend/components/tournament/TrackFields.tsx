@@ -15,7 +15,7 @@ import {
   type TournamentDivision,
   type University,
 } from "@/lib/api";
-import { toDateInput } from "@/lib/timeFormat";
+import { todayIn } from "@/lib/timeFormat";
 import { formatDayRange, TBD } from "@/lib/tournamentDisplay";
 import type { TrackDraft } from "@/lib/trackDraft";
 
@@ -52,7 +52,7 @@ export function TrackFields({
    *  toggle would offer an action that can only 409. */
   showPrimaryToggle?: boolean;
 }) {
-  const today = toDateInput(new Date().toISOString(), timeZone);
+  const today = todayIn(timeZone);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>

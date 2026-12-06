@@ -76,6 +76,11 @@ export function toDateInput(iso: string | null, timeZone: string): string {
   return iso ? wallClock(iso, timeZone).day : "";
 }
 
+// Today's date ("YYYY-MM-DD") in `timeZone`. A number skips wallClock's cache.
+export function todayIn(timeZone: string): string {
+  return wallClock(Date.now(), timeZone).day;
+}
+
 export function toTimeInput(iso: string | null, timeZone: string): string {
   return iso ? wallClock(iso, timeZone).time : "";
 }
