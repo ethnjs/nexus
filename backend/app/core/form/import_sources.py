@@ -5,6 +5,7 @@ Rows are never stored: each dry run or import reads the source again.
 
 import csv
 import io
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from zipfile import BadZipFile
@@ -16,6 +17,8 @@ from openpyxl.utils.exceptions import InvalidFileException
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 MAX_ROWS = 5000
 MAX_COLUMNS = 200
+# Bounds the blank rows openpyxl invents to fill gaps up to a far row.
+MAX_SCANNED_ROWS = 50_000
 
 
 class ImportSourceError(ValueError):
@@ -77,6 +80,22 @@ def build_table(raw_rows: list[list[Cell]]) -> SourceTable:
     return SourceTable(headers=headers, rows=padded[1:])
 
 
+def _collect_rows(rows: Iterable[list[Cell]]) -> list[list[Cell]]:
+    """Keeps non-blank rows, stopping once there's one past the limit for `build_table` to report."""
+    kept: list[list[Cell]] = []
+    for scanned, row in enumerate(rows, 1):
+        if scanned > MAX_SCANNED_ROWS:
+            raise ImportSourceError(
+                f"The sheet has more than {MAX_SCANNED_ROWS} rows, counting blank ones. "
+                "Delete the empty rows below your data."
+            )
+        if any(cell.text for cell in row):
+            kept.append(row)
+            if len(kept) > MAX_ROWS + 1:
+                break
+    return kept
+
+
 def read_csv(data: bytes) -> SourceTable:
     try:
         text = data.decode("utf-8-sig")
@@ -84,7 +103,8 @@ def read_csv(data: bytes) -> SourceTable:
         # Excel on Windows saves "CSV" in the system code page, not UTF-8.
         text = data.decode("cp1252", errors="replace")
     reader = csv.reader(io.StringIO(text, newline=""))
-    return build_table([[Cell(value.strip()) for value in row] for row in reader])
+    rows = ([Cell(value.strip()) for value in row[: MAX_COLUMNS + 1]] for row in reader)
+    return build_table(_collect_rows(rows))
 
 
 def _xlsx_cell(value: object) -> Cell:
@@ -125,9 +145,12 @@ def read_xlsx(data: bytes, sheet: str | None = None) -> SourceTable:
         if sheet is not None and sheet not in workbook.sheetnames:
             raise ImportSourceError(f"The workbook has no sheet named {sheet!r}.")
         worksheet = workbook[sheet] if sheet is not None else workbook.worksheets[0]
-        raw_rows = [
-            [_xlsx_cell(value) for value in row] for row in worksheet.iter_rows(values_only=True)
-        ]
+        # A cell far from the data, or a large <dimension>, makes openpyxl pad every row and gap.
+        rows = (
+            [] if all(value is None for value in row) else [_xlsx_cell(value) for value in row]
+            for row in worksheet.iter_rows(max_col=MAX_COLUMNS + 1, values_only=True)
+        )
+        raw_rows = _collect_rows(rows)
     finally:
         workbook.close()
     return build_table(raw_rows)

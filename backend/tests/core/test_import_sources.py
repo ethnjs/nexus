@@ -1,4 +1,6 @@
 import io
+import re
+import zipfile
 from datetime import datetime
 
 import pytest
@@ -80,6 +82,37 @@ def test_xlsx_reads_values_and_keeps_dates():
     assert read_xlsx(data, "Other").headers == ["Ignored"]
     with pytest.raises(ImportSourceError, match="no sheet"):
         read_xlsx(data, "Missing")
+
+
+def _with_huge_dimension(data: bytes) -> bytes:
+    source = zipfile.ZipFile(io.BytesIO(data))
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as target:
+        for info in source.infolist():
+            content = source.read(info.filename)
+            if info.filename.startswith("xl/worksheets/"):
+                content = re.sub(
+                    rb'<dimension ref="[^"]*" ?/>', b'<dimension ref="A1:XFD1048576"/>', content
+                )
+            target.writestr(info, content)
+    return buffer.getvalue()
+
+
+def test_xlsx_with_a_huge_dimension_reads_within_limits():
+    data = _with_huge_dimension(_workbook(Responses=[["Email"], ["a@x.com"]]))
+    table = read_xlsx(data)
+    assert table.headers == ["Email"]
+    assert _texts(table) == [["a@x.com"]]
+
+
+def test_xlsx_stops_scanning_a_far_row():
+    workbook = Workbook()
+    workbook.active["A1"] = "Email"
+    workbook.active["A1048576"] = "a@x.com"
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    with pytest.raises(ImportSourceError, match="counting blank ones"):
+        read_xlsx(buffer.getvalue())
 
 
 def test_upload_dispatch_and_rejections(monkeypatch):
