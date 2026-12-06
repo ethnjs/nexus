@@ -384,6 +384,11 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
         .filter((other) => other.key !== row.key)
         .map((other) => other.draft.name);
       const rowErrors = validateTrackDraft(row.draft, others);
+      const { is_primary, dates_tbd, start_date } = row.draft;
+      // The server rejects a past start on a competition day; other tracks may be past.
+      if (is_primary && !dates_tbd && start_date && start_date < today && !rowErrors.start_date) {
+        rowErrors.start_date = "Start date cannot be in the past";
+      }
       if (Object.keys(rowErrors).length > 0) rows[row.key] = rowErrors;
     }
     if (!trackRows.some((row) => row.draft.is_primary)) {
