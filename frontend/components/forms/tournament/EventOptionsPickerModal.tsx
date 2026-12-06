@@ -18,6 +18,7 @@ import { eventFirstDay, eventName, eventNameWithDivision } from "@/lib/eventDisp
 import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
 import { randomId } from "@/lib/randomId";
+import { zoneHint } from "@/lib/timeFormat";
 
 const UNCATEGORIZED = "__uncategorized__";
 
@@ -428,6 +429,10 @@ export function EventOptionsPickerModal({
         <FilterBuilderModal
           title="Filter events"
           fields={filterFields}
+          note={zoneHint(
+            timeZone,
+            browsableEvents.map((e) => eventFirstDay(e, timeZone)).find(Boolean),
+          )}
           filter={filter}
           onApply={setFilter}
           onClose={() => setShowFilterModal(false)}

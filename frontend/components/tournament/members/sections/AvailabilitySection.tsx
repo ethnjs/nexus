@@ -155,9 +155,7 @@ export function AvailabilityDays({
   );
 }
 
-// Self-contained ProfileCard — renders nothing when there's no data, so
-// callers can drop this in unconditionally (MemberPanel, and the member's
-// own profile page, once per tournament membership).
+// Must render inside the tournament layout: it reads the tournament's timezone.
 export function AvailabilitySection({ availability, allShifts }: AvailabilitySectionProps) {
   const { timeZone, days } = useTournament();
   const zoneNote = zoneHint(timeZone, days[0]);
