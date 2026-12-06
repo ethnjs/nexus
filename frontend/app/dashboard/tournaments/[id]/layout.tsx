@@ -79,7 +79,7 @@ function TournamentShell({
   const [failedId, setFailedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const { selectedTournament, setSelectedTournament } = useTournament();
-  const { membership, setMembership } = useMyMembership();
+  const { membership, setMembership, reload: reloadMembership } = useMyMembership();
   const pathname = usePathname();
   const router = useRouter();
   // Sidebar is locked open (not just hover-expanded) on settings routes —
@@ -163,6 +163,8 @@ function TournamentShell({
                   onClick={() => {
                     setFailedId(null);
                     setAttempt((n) => n + 1);
+                    // It failed alongside the tournament and would read as no access.
+                    reloadMembership();
                   }}
                 >
                   Try again
