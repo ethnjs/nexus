@@ -191,7 +191,6 @@ export interface UserTournamentMembership {
   tournament_name: string;
   short_name: string | null;
   year: number | null;
-  end_date: string | null;
   /** Its last day is over in its own timezone. */
   has_ended: boolean;
   assignments: { role: string; event: string | null }[];

@@ -447,7 +447,6 @@ class TestUserTournamentMemberships:
         memberships = client.get(f"/admin/users/{other_user.id}/").json()["tournament_memberships"]
         here = next(m for m in memberships if m["tournament_id"] == td_tournament.id)
         assert here["tournament_name"] == td_tournament.name
-        assert here["end_date"] == td_tournament.last_day.isoformat()
         assert here["has_ended"] is True
         assert here["assignments"] == [{"role": "Runner", "event": None}]
 
