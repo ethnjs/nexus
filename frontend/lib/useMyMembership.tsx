@@ -34,11 +34,16 @@ export function MyMembershipProvider({
   }, []);
 
   useEffect(() => {
+    // A retry or a switch can land an older reply last; drop it.
+    let current = true;
     membersApi
       .getMe(Number(tournamentId), ["roles"])
-      .then(setMembership)
-      .catch(() => setMembership(null))
-      .finally(() => setLoadedFor(tournamentId));
+      .then((m) => current && setMembership(m))
+      .catch(() => current && setMembership(null))
+      .finally(() => current && setLoadedFor(tournamentId));
+    return () => {
+      current = false;
+    };
   }, [tournamentId, attempt]);
 
   const hasPermission = useCallback(
