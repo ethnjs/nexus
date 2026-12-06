@@ -46,13 +46,22 @@ function zoneFormat(timeZone: string, kind: "parts" | "time" | "zone"): Intl.Dat
   return format;
 }
 
+// ISO strings are the backend's shift times, re-read on every render of the
+// assignments board; formatToParts is too slow to repeat for each.
+const wallClocks = new Map<string, { day: string; time: string }>();
+
 // An instant's wall clock in `timeZone`: its day ("YYYY-MM-DD") and time ("HH:mm").
 function wallClock(instant: string | number, timeZone: string): { day: string; time: string } {
+  const key = typeof instant === "string" ? `${timeZone}|${instant}` : null;
+  const cached = key && wallClocks.get(key);
+  if (cached) return cached;
   const p: Record<string, string> = {};
   for (const part of zoneFormat(timeZone, "parts").formatToParts(new Date(instant))) {
     p[part.type] = part.value;
   }
-  return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  const clock = { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  if (key) wallClocks.set(key, clock);
+  return clock;
 }
 
 export function formatDate(iso: string): string {
@@ -72,8 +81,9 @@ export function toTimeInput(iso: string | null, timeZone: string): string {
 }
 
 // The offset is looked up for that day, so DST is right whatever today is. In
-// zones behind UTC (all US zones), a time skipped by spring-forward lands an
-// hour later and a repeated fall-back time takes its first occurrence.
+// zones behind UTC (every offered zone that observes DST), a time skipped by
+// spring-forward lands an hour later and a repeated fall-back time takes its
+// first occurrence.
 export function fromDayAndTime(day: string, time: string, timeZone: string): string | null {
   if (!day || !time) return null;
   const asUtc = Date.parse(`${day}T${time}:00Z`);
