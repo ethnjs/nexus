@@ -1059,8 +1059,10 @@ def _stored_answers_as_submitted(db: Session, response: FormResponse) -> dict:
     return result
 
 
-def _require_valid_grid_answers(fields: list[FormField], answers: dict) -> None:
-    invalid = invalid_grid_answer_field_keys(fields, answers)
+def _require_valid_grid_answers(
+    fields: list[FormField], answers: dict, stored: dict | None = None
+) -> None:
+    invalid = invalid_grid_answer_field_keys(fields, answers, stored)
     if invalid:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -1224,7 +1226,8 @@ def patch_form_response(
         )
 
     answers_by_field = {answer_in.field_id: answer_in.value for answer_in in payload.answers}
-    merged = {**_stored_answers_as_submitted(db, response), **answers_by_field}
+    stored = _stored_answers_as_submitted(db, response)
+    merged = {**stored, **answers_by_field}
     missing_required = missing_required_field_keys(active_fields, merged)
     if missing_required:
         raise HTTPException(
@@ -1241,7 +1244,7 @@ def patch_form_response(
             detail=f"Duplicate option selected at multiple ranks: {sorted(duplicate_ranks)}",
         )
     _require_valid_other_answers(list(fields_by_id.values()), answers_by_field)
-    _require_valid_grid_answers(list(fields_by_id.values()), answers_by_field)
+    _require_valid_grid_answers(list(fields_by_id.values()), answers_by_field, stored)
 
     db.query(FormAnswer).filter(
         FormAnswer.response_id == response.id, FormAnswer.field_id.in_(patched_ids)

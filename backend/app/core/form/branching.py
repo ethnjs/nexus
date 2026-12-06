@@ -107,15 +107,30 @@ def _is_incomplete(field: FormField, value: Any) -> bool:
     return _is_blank(value)
 
 
-def invalid_grid_answer_field_keys(fields: list[FormField], answers: dict[str, Any]) -> list[str]:
+def _grid_kept_ids(choices: list[dict], stored_ids: set) -> set[str]:
+    return {
+        c["option_id"] for c in choices if not c.get("is_archived") or c["option_id"] in stored_ids
+    }
+
+
+def invalid_grid_answer_field_keys(
+    fields: list[FormField], answers: dict[str, Any], stored: dict[str, Any] | None = None
+) -> list[str]:
     """field_keys of grid answers that aren't {live row id: live column id} (a list of distinct
-    column ids on grid_multiple), or that reuse a column under one_per_column."""
+    column ids on grid_multiple), or that reuse a column under one_per_column. An archived row or
+    column the field's `stored` answer already uses still counts as live."""
     offenders = []
     for field in fields:
         if field.question_type not in GRID_QUESTION_TYPES or field.id not in answers:
             continue
         config = field.config or {}
-        rows, columns = _live_ids(config["rows"]), _live_ids(config["columns"])
+        kept = (stored or {}).get(field.id)
+        kept = kept if isinstance(kept, dict) else {}
+        kept_columns = {
+            c for picks in kept.values() for c in (picks if isinstance(picks, list) else [picks])
+        }
+        rows = _grid_kept_ids(config["rows"], set(kept))
+        columns = _grid_kept_ids(config["columns"], kept_columns)
         value = answers[field.id]
         if not isinstance(value, dict) or not set(value) <= rows:
             offenders.append(field.field_key)

@@ -40,8 +40,17 @@ function storedItems(value: unknown): unknown[] {
  *  ones come from config, ones dropped from config entirely are rebuilt from
  *  the answer's own snapshot. Feed to QuestionRenderer's `removedOptions`. */
 export function removedPickedOptions(field: FormField, value: unknown): FormFieldOption[] {
-  // A grid keeps its archived rows and columns in config and labels them itself.
-  if (field.question_type === "grid_single" || field.question_type === "grid_multiple") return [];
+  // A grid's archived rows and columns stay in config, so only those the answer uses are returned.
+  if (field.question_type === "grid_single" || field.question_type === "grid_multiple") {
+    if (value === null || typeof value !== "object") return [];
+    const used = new Set(Object.keys(value));
+    for (const picks of Object.values(value))
+      for (const item of Array.isArray(picks) ? picks : [picks])
+        used.add(String(pickedOptionId(unwrap(item))));
+    return [...(field.config?.rows ?? []), ...(field.config?.columns ?? [])].filter(
+      (choice) => choice.is_archived && used.has(choice.option_id),
+    );
+  }
   const all = field.config?.options ?? [];
   const live = new Set(all.filter((o) => !o.is_archived).map((o) => o.option_id));
   const removed = new Map<string, FormFieldOption>();

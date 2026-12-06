@@ -703,14 +703,13 @@ function QuestionBody({
     case "grid_single":
     case "grid_multiple": {
       const answer = interactive ? ((value as GridAnswer | undefined) ?? {}) : {};
-      // A read-only answer keeps the archived rows and columns it used; filling hides them.
-      const showsPast = interactive && !editable;
-      const usedColumns = new Set(Object.values(answer).flat());
+      // removedOptions holds the archived rows and columns the stored answer used, so a read-only
+      // answer still reads as given and an edited one keeps them on screen even once unpicked.
       const rows = (config.rows ?? []).filter(
-        (row) => !row.is_archived || (showsPast && row.option_id in answer),
+        (row) => !row.is_archived || removedIds.has(row.option_id),
       );
       const columns = (config.columns ?? []).filter(
-        (column) => !column.is_archived || (showsPast && usedColumns.has(column.option_id)),
+        (column) => !column.is_archived || removedIds.has(column.option_id),
       );
       return (
         <GridQuestion
