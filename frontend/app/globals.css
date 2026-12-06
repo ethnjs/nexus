@@ -1,9 +1,7 @@
 @import "tailwindcss";
 
-/* Tailwind v4 reads tokens from here (not tailwind.config.ts, which v4 never
-   auto-loads). @theme both generates the utility classes below AND publishes
-   these as real --color-* etc. CSS vars at :root, so existing inline
-   style={{ color: 'var(--color-success)' }} code keeps working unchanged. */
+/* @theme tokens generate Tailwind utilities and are also published as CSS
+   variables at :root, for inline styles. */
 @theme {
   --color-surface: #ffffff;
   --color-border: #e2e2de;
@@ -21,10 +19,7 @@
   --color-warning: #eab308;
   --color-warning-subtle: #fefce8;
 
-  /* Tournament division badges (A/B/C) — own tokens (not aliased to
-     danger/success above) even though A/B happen to land on the same
-     red/green today, so division and status can be recolored independently
-     later without side effects on each other. */
+  /* Separate from danger/success so divisions and statuses can be recolored independently. */
   --color-division-a: #dc2626;
   --color-division-a-subtle: #fef2f2;
   --color-division-b: #16a34a;
@@ -32,8 +27,11 @@
   --color-division-c: #2563eb;
   --color-division-c-subtle: #eff6ff;
 
-  /* aliased, not literal — var(--color-text-*) is used directly in 30+
-     inline styles across the app, so that name has to keep existing */
+  --color-status-assigned: #1d4ed8;
+  --color-status-assigned-subtle: #eff6ff;
+  --color-status-assigned-border: #bfdbfe;
+
+  /* Aliases so text-primary etc. exist as utilities; inline styles use var(--color-text-*). */
   --color-primary: var(--color-text-primary);
   --color-secondary: var(--color-text-secondary);
   --color-tertiary: var(--color-text-tertiary);
@@ -61,8 +59,7 @@
    Design tokens
    ------------------------------------------------------------------------- */
 :root {
-  /* Colors not consumed as Tailwind utility classes — see @theme above
-     for the ones that are (accent, border, success, danger, text-*, etc.) */
+  /* Colors with no Tailwind utility. */
   --color-bg: #f7f7f5;
   --color-accent-hover: #2a2a2a;
   --color-danger-hover: #c53030;
@@ -83,8 +80,11 @@
   --color-status-interested: #6b6b65;
   --color-status-confirmed: #22c55e;
   --color-status-declined: #e53e3e;
-  --color-status-assigned: #1d4ed8;
   --color-status-removed: #9b9b93;
+
+  /* A whole image, since var() can't reach inside a data: URI. The ink's
+     vertices sit half a unit high so the round-capped stroke centres on 6,6. */
+  --image-checkmark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5l3 3 5-5' fill='none' stroke='white' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   /* Spacing scale */
   --space-1: 4px;

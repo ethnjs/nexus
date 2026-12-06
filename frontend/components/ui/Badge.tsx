@@ -31,7 +31,7 @@ const variantStyles: Record<BadgeVariant, string> = {
   // Nothing recorded yet — reads as absent rather than as an outcome, so it
   // stays muted instead of taking a status colour.
   pending: "bg-accent-subtle text-tertiary border-border",
-  assigned: "bg-blue-50 text-blue-700 border-blue-200",
+  assigned: "bg-status-assigned-subtle text-status-assigned border-status-assigned-border",
   removed: "bg-accent-subtle text-tertiary border-border",
   admin: "bg-accent text-inverse border-accent",
   td: "bg-accent-subtle text-primary border-border-strong",

@@ -21,7 +21,7 @@ export function AuthShell({
       <div className={styles.authGrid} aria-hidden>
         {/* --color-border: lighter than the home page's lines, which have only a
             wordmark to compete with rather than a form. */}
-        <GridWarp lineColor={0xe2e2de} />
+        <GridWarp lineColorVar="--color-border" />
       </div>
       {backLink}
       <div className={`${styles.authStack} ${wide ? styles.authStackWide : ""}`}>

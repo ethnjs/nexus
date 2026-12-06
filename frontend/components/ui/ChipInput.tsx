@@ -127,11 +127,11 @@ function ChipRemoveButton({ onClick, disabled }: { onClick: () => void; disabled
         color: "inherit",
         cursor: disabled ? "not-allowed" : "pointer",
         opacity: disabled ? 0.4 : 1,
-        // An inset box-shadow acts as a darkening film regardless of which
-        // status color the chip itself is using as background (default/
-        // warning/error) — a fixed background color would wash out against
-        // some of those and be invisible against others.
-        boxShadow: hovered && !disabled ? "inset 0 0 0 999px rgba(0,0,0,0.12)" : undefined,
+        // A film rather than a fixed background, so it reads on every chip status color.
+        boxShadow:
+          hovered && !disabled
+            ? "inset 0 0 0 999px color-mix(in srgb, var(--color-text-primary) 12%, transparent)"
+            : undefined,
         transition: "box-shadow 100ms ease",
       }}
     >

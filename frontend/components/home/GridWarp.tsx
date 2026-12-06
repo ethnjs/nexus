@@ -18,18 +18,17 @@ function smoothstep(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const LINE_COLOR = 0xc8c8c2; // matches --color-border-strong
-
 // Full-viewport WebGL grid that warps toward the cursor like a gravity well —
 // grid points near the cursor get pulled toward it with inverse-linear falloff.
-// `lineColor` is a hex number, since three.js can't read a CSS variable.
-export function GridWarp({ lineColor = LINE_COLOR }: { lineColor?: number }) {
+// `lineColorVar` names a color token, read once on mount since three.js can't use var().
+export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColorVar?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    const lineColor = getComputedStyle(container).getPropertyValue(lineColorVar).trim();
     let width = window.innerWidth;
     let height = window.innerHeight;
 
@@ -176,7 +175,7 @@ export function GridWarp({ lineColor = LINE_COLOR }: { lineColor?: number }) {
       geometry.dispose();
       container.removeChild(renderer.domElement);
     };
-  }, [lineColor]);
+  }, [lineColorVar]);
 
   return <div ref={containerRef} className="absolute inset-0 pointer-events-none" />;
 }

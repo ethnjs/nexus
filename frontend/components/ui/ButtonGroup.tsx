@@ -91,7 +91,9 @@ export function ButtonGroup({
                 style={{
                   fontWeight: 400,
                   fontSize: "12px",
-                  color: isSelected ? "rgba(255,255,255,0.75)" : "var(--color-text-tertiary)",
+                  color: isSelected
+                    ? "color-mix(in srgb, var(--color-text-inverse) 75%, transparent)"
+                    : "var(--color-text-tertiary)",
                 }}
               >
                 {opt.description}

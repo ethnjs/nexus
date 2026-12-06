@@ -90,7 +90,9 @@ export function ZoneChip({
             borderRadius: "3px",
             color: "inherit",
             cursor: "pointer",
-            boxShadow: removeHovered ? "inset 0 0 0 999px rgba(0,0,0,0.12)" : undefined,
+            boxShadow: removeHovered
+              ? "inset 0 0 0 999px color-mix(in srgb, var(--color-text-primary) 12%, transparent)"
+              : undefined,
             transition: "box-shadow 100ms ease",
           }}
         >

@@ -248,7 +248,7 @@ function RowPill({
         paddingLeft: "16px",
         borderRadius: "var(--radius-md)",
         background: "var(--color-surface)",
-        boxShadow: dragging ? "var(--shadow-md, 0 4px 12px rgba(0,0,0,0.15))" : undefined,
+        boxShadow: dragging ? "var(--shadow-md)" : undefined,
         cursor: locked ? "default" : dragging ? "grabbing" : "grab",
       }}
     >

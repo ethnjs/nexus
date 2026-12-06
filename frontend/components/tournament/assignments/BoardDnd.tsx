@@ -220,7 +220,7 @@ function AssigningTo() {
         padding: "3px 7px",
         borderRadius: "var(--radius-sm)",
         background: "var(--color-text-primary)",
-        color: "var(--color-surface)",
+        color: "var(--color-text-inverse)",
         fontFamily: "var(--font-sans)",
         fontSize: "11px",
         fontWeight: 500,
