@@ -21,6 +21,22 @@ OTHER_LABEL = "Other"
 
 _GRID_HEADER = re.compile(r"^(.*\S)\s*\[(.+)\]$")
 
+# Identity columns whose answers differ per person. A repeat in an early sheet would make them a
+# dropdown that every later re-import's new answers miss.
+FREE_TEXT_DESTINATIONS = (
+    "email",
+    "first_name",
+    "last_name",
+    "full_name",
+    "phone",
+    "timestamp",
+    "affiliation",
+    "university",
+    "employer",
+    "major",
+    "dietary_restriction",
+)
+
 
 @dataclass
 class InferredField:
@@ -198,10 +214,14 @@ def _pieces(values: list[str]) -> list[str]:
     return [p.strip() for v in values for p in v.split(PICK_SEPARATOR) if p.strip()]
 
 
-def _from_column(header: str, values: list[str]) -> InferredField:
+def _from_column(header: str, values: list[str], free_text: bool = False) -> InferredField:
     mapping = ImportMapping(shape="column", columns=[ImportColumn(header=header)])
     pieces = _distinct(_pieces(values))
-    if any(PICK_SEPARATOR in v for v in values) and len(pieces) <= MAX_INFERRED_OPTIONS:
+    if (
+        not free_text
+        and any(PICK_SEPARATOR in v for v in values)
+        and len(pieces) <= MAX_INFERRED_OPTIONS
+    ):
         return InferredField(
             label=header,
             question_type="multi_select_checkbox",
@@ -209,7 +229,12 @@ def _from_column(header: str, values: list[str]) -> InferredField:
             import_mapping=mapping,
         )
     distinct = _distinct(values)
-    if values and len(distinct) <= MAX_INFERRED_OPTIONS and len(distinct) < len(values):
+    if (
+        not free_text
+        and values
+        and len(distinct) <= MAX_INFERRED_OPTIONS
+        and len(distinct) < len(values)
+    ):
         return InferredField(
             label=header,
             question_type="single_select_dropdown",
@@ -253,6 +278,11 @@ def infer_fields(
     """The Google Form's questions in its order, then any column the form didn't cover, in
     column order. Person columns' questions land in their destinations."""
     identity = infer_identity(table.headers, email_column)
+    free_text = (
+        {getattr(identity, key) for key in FREE_TEXT_DESTINATIONS}
+        if identity is not None
+        else set()
+    )
     remaining = list(table.headers)
     fields: list[InferredField] = []
 
@@ -288,7 +318,7 @@ def infer_fields(
                 fields.append(_from_grid_columns(title, group, cells))
                 done.update(h for h, _ in group)
                 continue
-        fields.append(_from_column(header, values[header]))
+        fields.append(_from_column(header, values[header], header in free_text))
         done.add(header)
     for f in fields:
         f.label = f.label[:255]  # FormField.label's length; the mapping keeps the full header

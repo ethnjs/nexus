@@ -59,20 +59,32 @@ def test_infer_identity():
 
 
 def test_columns_without_a_form():
+    # Someone submitted twice: a repeat makes a choice, but never of a per-person column.
     table = _table(
-        ["Email", "Shirt", "Events", "Notes", "Avail [Sat]", "Avail [Sun]"],
-        ["a@x.com", "M", "Anatomy, Forensics", "Happy to help", "AM", "PM"],
-        ["b@x.com", "m", "Anatomy", "Parking?", "PM", ""],
+        [
+            "Email",
+            "First name",
+            "University",
+            "Shirt size",
+            "Events",
+            "Notes",
+            "Avail [Sat]",
+            "Avail [Sun]",
+        ],
+        ["a@x.com", "Ann", "UCLA", "M", "Anatomy, Forensics", "Happy to help", "AM", "PM"],
+        ["a@x.com", "Ann", "UCLA", "m", "Anatomy", "Parking?", "PM", ""],
     )
     inferred = infer_fields(table)
     assert [(f.label, f.question_type) for f in inferred.fields] == [
         ("Email", "short_text"),
-        ("Shirt", "single_select_dropdown"),
+        ("First name", "short_text"),
+        ("University", "short_text"),
+        ("Shirt size", "single_select_dropdown"),
         ("Events", "multi_select_checkbox"),
         ("Notes", "short_text"),
         ("Avail", "grid_single"),
     ]
-    _, shirt, events, _, grid = inferred.fields
+    *_, shirt, events, _, grid = inferred.fields
     # "M" and "m" are one option, matched the way cells are.
     assert [o["label"] for o in shirt.config["options"]] == ["M"]
     assert [o["label"] for o in events.config["options"]] == ["Anatomy", "Forensics"]
