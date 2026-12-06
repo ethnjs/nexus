@@ -50,7 +50,20 @@ pnpm dev
 
 No `.env.local` is needed. The browser talks to the Next.js route `/api/proxy`, which forwards to the backend and attaches `API_KEY` as the `X-API-Key` header. Set `API_URL` in `frontend/.env.local` to target a backend on another port or URL. Both are server-only variables. Leave `API_KEY` unset in both apps locally: the backend skips the check in development when its own `API_KEY` is empty.
 
-### 4. Git hooks
+### 4. Running both from the root
+
+After the steps above, the root `package.json` has shortcuts for day-to-day work. Run `pnpm install` once at the root to get them.
+
+- `pnpm bootstrap`: installs the root, frontend, and backend dependencies (`pnpm install` at the root and in `frontend/`, then `uv sync` in `backend/`).
+- `pnpm db`: starts the Postgres container (`docker compose up -d` with `backend/docker-compose.yaml`).
+- `pnpm dev`: runs the frontend and backend dev servers in one terminal, with each line prefixed `[WEB]` or `[API]`. The backend starts once the frontend is listening, so their startup output doesn't interleave. Ctrl+C stops both, and if either one exits, the other is stopped too.
+- `pnpm preview`: builds the frontend, then runs the production frontend (`next start`) and the backend without `--reload`, to check the app as it runs when deployed. Stop `pnpm dev` first, since the build writes to `frontend/.next`.
+
+Both commands use ports 3000 and 8000 and fail straight away if either is taken, rather than moving to another port.
+
+The root scripts don't replace `pnpm dev` in `frontend/` or `uvicorn` in `backend/`; run those separately when you want each server in its own terminal.
+
+### 5. Git hooks
 
 Run once per clone, from the repo root:
 
@@ -62,7 +75,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 - **pre-commit** lints and formats staged backend files with Ruff, applying safe fixes, then type-checks the staged backend with [ty](https://docs.astral.sh/ty/). CI runs the same checks. To run them by hand from `backend/`: `uv run ruff check --fix`, `uv run ruff format` and `uv run ty check`. In VS Code, install the recommended ty and Ruff extensions; `.vscode/settings.json` points both at the versions in `backend/.venv` and makes Ruff the Python formatter. The ty extension replaces Pylance's language server. For staged frontend files it runs [Biome](https://biomejs.dev/) through lint-staged, which formats and applies safe fixes without touching unstaged changes.
 - **post-checkout** gives each git worktree its own database (`scripts/setup-worktree-db.sh`), so branches with different migrations don't collide. The main checkout keeps the default `nexus` database. If the backend reports that its database doesn't exist (for example after `docker compose down -v`), run `bash scripts/setup-worktree-db.sh` to recreate it.
 
-### 5. Discord dev setup (optional)
+### 6. Discord dev setup (optional)
 
 Discord is off unless `DISCORD_BOT_TOKEN` is set, and always off under pytest. While it's off, the Discord routes return 404 and lobot, NEXUS's Discord bot, never connects. Each developer uses their own Discord application and test server.
 

@@ -10,6 +10,7 @@ CLAUDE_OUTPUT_BEHAVIOR.md
 .claude/settings.local.json
 
 # Misc
+node_modules/
 password.txt
 TASK.md
 

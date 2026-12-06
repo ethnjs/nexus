@@ -16,6 +16,7 @@ Setup, the release process and PR conventions for humans are in `CONTRIBUTING.md
 - Backend dev server, from `backend/`: `uv run uvicorn app.main:app --reload`. Dev startup migrates and seeds `admin@nexus.dev` / `admin1234` and `user1@nexus.dev`..`user15@nexus.dev` / `user1234`.
 - Frontend, from `frontend/`: `pnpm dev`.
 - Postgres runs in Docker (`docker-compose up -d` in `backend/`). Each git worktree gets its own database through the post-checkout hook (`scripts/setup-worktree-db.sh`).
+- The root `package.json` scripts (`pnpm dev`, `pnpm preview`, `pnpm bootstrap`, and `pnpm db`) are for developers working by hand. Agents run the backend and frontend as separate processes, as above, so each server's output and restarts stay separate and one exiting doesn't stop the other.
 
 ## Workflow
 
