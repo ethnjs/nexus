@@ -3207,11 +3207,17 @@ def test_delete_membership_owner_target_forbidden_even_when_owner_has_no_role(
     )
 
 
-def test_delete_membership_target_outranks_actor_forbidden(client, td_user, other_tournament, db):
-    """A non-owner target who's strictly senior to the actor is protected too."""
+@pytest.mark.parametrize("pending", [False, True])
+def test_delete_membership_target_outranks_actor_forbidden(
+    client, td_user, other_tournament, db, pending
+):
+    """A non-owner target who's strictly senior to the actor is protected, even before they
+    accept."""
     senior_role = _make_low_rank_role(db, other_tournament, "Senior Staff", rank=5)
     u = _make_user(db)
-    target_membership = _make_membership(db, other_tournament.id, u["id"])
+    target_membership = _make_membership(
+        db, other_tournament.id, u["id"], **({"accepted_at": null()} if pending else {})
+    )
     db.add(
         TournamentTrackAssignment(
             membership_id=target_membership.id, role_id=senior_role.id, is_tournament_wide=True
