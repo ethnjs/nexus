@@ -8,7 +8,6 @@ import {
 import { FieldValue } from "@/components/profile/PanelField";
 import { SectionHeading } from "@/components/profile/SectionHeading";
 import type { CanonicalEvent, UserTournamentMembership } from "@/lib/api";
-import { todayLocalDateString } from "@/lib/date";
 
 interface VolunteerExperienceSectionUser {
   has_volunteer_experience: boolean | null;
@@ -37,9 +36,8 @@ interface VolunteerExperienceSectionProps {
 export function membershipRows(memberships: UserTournamentMembership[]): VolunteerMembershipRow[] {
   const joined = (values: (string | null)[]) =>
     [...new Set(values.filter((v): v is string => !!v))].join(", ");
-  const today = todayLocalDateString();
   return memberships
-    .filter((m) => m.end_date !== null && m.end_date < today)
+    .filter((m) => m.has_ended)
     .map((m) => ({
       key: `m-${m.tournament_id}`,
       year: m.year === null ? "" : String(m.year),

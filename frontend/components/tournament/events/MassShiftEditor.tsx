@@ -15,7 +15,8 @@ import {
   type TournamentTrack,
   tournamentShiftsApi,
 } from "@/lib/api";
-import { fromDayAndTime, toDateInput, toTimeInput } from "@/lib/timeFormat";
+import { fromDayAndTime, toDateInput, toTimeInput, zoneHint } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 // Exported so the caller registering this panel in the layout slot reserves
@@ -35,20 +36,25 @@ const EMPTY_DRAFT: MassShiftDraft = { trackId: null, startTime: "", endTime: "" 
 /** One shift with the draft laid over it, or why it can't take it. Moving
  *  track keeps the day when the new track runs that day, else takes its first
  *  day — the same rule ShiftPanel applies when its track changes. */
-function applyDraft(shift: TournamentShift, draft: MassShiftDraft, tracks: TournamentTrack[]) {
+function applyDraft(
+  shift: TournamentShift,
+  draft: MassShiftDraft,
+  tracks: TournamentTrack[],
+  timeZone: string,
+) {
   const trackId = draft.trackId ?? shift.track_id;
-  let day = toDateInput(shift.start);
+  let day = toDateInput(shift.start, timeZone);
   if (trackId !== shift.track_id) {
     const days = trackDays(tracks.find((t) => t.id === trackId));
     if (!days.includes(day)) day = days[0] ?? day;
   }
-  const startTime = draft.startTime || toTimeInput(shift.start);
-  const endTime = draft.endTime || toTimeInput(shift.end);
+  const startTime = draft.startTime || toTimeInput(shift.start, timeZone);
+  const endTime = draft.endTime || toTimeInput(shift.end, timeZone);
   if (endTime <= startTime) throw new Error("End must be after the start.");
   return {
     track_id: trackId,
-    start: fromDayAndTime(day, startTime)!,
-    end: fromDayAndTime(day, endTime)!,
+    start: fromDayAndTime(day, startTime, timeZone)!,
+    end: fromDayAndTime(day, endTime, timeZone)!,
   };
 }
 
@@ -73,6 +79,7 @@ export function MassShiftEditor({
   onDirtyChange,
 }: MassShiftEditorProps) {
   const { guard } = useUnsavedChanges();
+  const { timeZone } = useTournament();
   const [draft, setDraft] = useState<MassShiftDraft>(EMPTY_DRAFT);
   // A pending-delete track can't take a new shift — the backend 409s.
   const moveTargets = useMemo(() => tracks.filter((t) => !t.is_archived), [tracks]);
@@ -89,7 +96,11 @@ export function MassShiftEditor({
     setResults(null);
     const outcomes = await Promise.allSettled(
       shifts.map((shift) =>
-        tournamentShiftsApi.update(tournamentId, shift.id, applyDraft(shift, draft, tracks)),
+        tournamentShiftsApi.update(
+          tournamentId,
+          shift.id,
+          applyDraft(shift, draft, tracks, timeZone),
+        ),
       ),
     );
 
@@ -167,7 +178,12 @@ export function MassShiftEditor({
 
           <SettingsRow
             label="Time"
-            helper="Leave either end blank to keep each shift's own."
+            helper={[
+              "Leave either end blank to keep each shift's own.",
+              zoneHint(timeZone, shifts[0] && toDateInput(shifts[0].start, timeZone)),
+            ]
+              .filter(Boolean)
+              .join(" ")}
             last
             // The picker's halves are fixed-width, so its label wraps instead.
             contentStyle={{ minWidth: "min-content" }}

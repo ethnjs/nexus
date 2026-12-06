@@ -22,8 +22,9 @@ import {
   tournamentShiftsApi,
 } from "@/lib/api";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
-import { fromDayAndTime, toDateInput, toTimeInput } from "@/lib/timeFormat";
+import { fromDayAndTime, toDateInput, toTimeInput, zoneHint } from "@/lib/timeFormat";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
+import { useTournament } from "@/lib/useTournament";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 // Exported so the caller registering this panel in the layout slot reserves
@@ -41,14 +42,18 @@ interface ShiftDraft {
   endTime: string;
 }
 
-function draftFromShift(shift: TournamentShift | null, defaultTrackId: number | null): ShiftDraft {
+function draftFromShift(
+  shift: TournamentShift | null,
+  defaultTrackId: number | null,
+  timeZone: string,
+): ShiftDraft {
   if (!shift) return { label: "", trackId: defaultTrackId, day: "", startTime: "", endTime: "" };
   return {
     label: shift.label,
     trackId: shift.track_id,
-    day: toDateInput(shift.start),
-    startTime: toTimeInput(shift.start),
-    endTime: toTimeInput(shift.end),
+    day: toDateInput(shift.start, timeZone),
+    startTime: toTimeInput(shift.start, timeZone),
+    endTime: toTimeInput(shift.end, timeZone),
   };
 }
 
@@ -61,8 +66,9 @@ function draftWithDayDefault(
   shift: TournamentShift | null,
   defaultTrackId: number | null,
   tracks: TournamentTrack[],
+  timeZone: string,
 ): ShiftDraft {
-  const draft = draftFromShift(shift, defaultTrackId);
+  const draft = draftFromShift(shift, defaultTrackId, timeZone);
   if (!draft.day && draft.trackId !== null) {
     const days = trackDays(tracks.find((t) => t.id === draft.trackId));
     // Only when there is nothing to choose — a multi-day track gets a
@@ -117,13 +123,14 @@ export function ShiftPanel({
   hasNext,
 }: ShiftPanelProps) {
   const { guard } = useUnsavedChanges();
+  const { timeZone } = useTournament();
 
   // The shift this panel is editing. Starts as `shift` (null for "new") and
   // becomes the real row once a create lands, so the Events section can
   // appear without closing the panel.
   const [current, setCurrent] = useState<TournamentShift | null>(shift);
   const [draft, setDraft] = useState<ShiftDraft>(() =>
-    draftWithDayDefault(shift, defaultTrackId, tracks),
+    draftWithDayDefault(shift, defaultTrackId, tracks, timeZone),
   );
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
@@ -135,8 +142,8 @@ export function ShiftPanel({
   const isDirty = useMemo(
     () =>
       JSON.stringify(draft) !==
-      JSON.stringify(draftWithDayDefault(current, defaultTrackId, tracks)),
-    [draft, current, defaultTrackId, tracks],
+      JSON.stringify(draftWithDayDefault(current, defaultTrackId, tracks, timeZone)),
+    [draft, current, defaultTrackId, tracks, timeZone],
   );
 
   useEffect(() => {
@@ -161,7 +168,7 @@ export function ShiftPanel({
       .then((fresh) => {
         if (!active || dirtyRef.current) return;
         setCurrent(fresh);
-        setDraft(draftWithDayDefault(fresh, defaultTrackId, tracks));
+        setDraft(draftWithDayDefault(fresh, defaultTrackId, tracks, timeZone));
         onSaved(fresh);
       })
       .catch(() => {});
@@ -222,14 +229,14 @@ export function ShiftPanel({
       const payload = {
         track_id: draft.trackId!,
         label: draft.label.trim(),
-        start: fromDayAndTime(draft.day, draft.startTime)!,
-        end: fromDayAndTime(draft.day, draft.endTime)!,
+        start: fromDayAndTime(draft.day, draft.startTime, timeZone)!,
+        end: fromDayAndTime(draft.day, draft.endTime, timeZone)!,
       };
       const saved = isNew
         ? await tournamentShiftsApi.create(tournamentId, payload)
         : await tournamentShiftsApi.update(tournamentId, current!.id, payload);
       setCurrent(saved);
-      setDraft(draftFromShift(saved, defaultTrackId));
+      setDraft(draftFromShift(saved, defaultTrackId, timeZone));
       onSaved(saved);
     } catch (err) {
       // The range check comes back as a 409 naming which end it's about
@@ -253,7 +260,7 @@ export function ShiftPanel({
 
   // Discards the draft only — the panel stays open, matching EventPanel.
   function handleCancel() {
-    setDraft(draftWithDayDefault(current, defaultTrackId, tracks));
+    setDraft(draftWithDayDefault(current, defaultTrackId, tracks, timeZone));
     setFieldErrors({});
     setSaveError(undefined);
   }
@@ -339,7 +346,7 @@ export function ShiftPanel({
             />
           </SettingsRow>
 
-          <SettingsRow label="Time" last>
+          <SettingsRow label="Time" helper={zoneHint(timeZone, draft.day)} last>
             <TimeRangePicker
               aria-label="Time"
               fullWidth

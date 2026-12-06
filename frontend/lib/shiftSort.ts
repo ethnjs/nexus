@@ -47,6 +47,7 @@ export function shiftSortValue(
   shift: TournamentShift,
   field: ShiftSortField,
   trackById: (trackId: number) => TournamentTrack | undefined,
+  timeZone: string,
 ): SortValue {
   switch (field) {
     case "label":
@@ -62,7 +63,7 @@ export function shiftSortValue(
     // The day alone (ISO, so it compares as text): shifts on one day tie and
     // fall to the next rule, which is what makes this different from start.
     case "date":
-      return toDateInput(shift.start);
+      return toDateInput(shift.start, timeZone);
     case "start":
       return new Date(shift.start).getTime();
     case "end":

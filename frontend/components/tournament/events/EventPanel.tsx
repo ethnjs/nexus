@@ -54,7 +54,7 @@ import {
   seasonDefaultsFor,
   useSeasonEvents,
 } from "@/lib/seasonDefaults";
-import { formatTime } from "@/lib/timeFormat";
+import { formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
 import { isSimpleMode, useTournament } from "@/lib/useTournament";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
@@ -172,7 +172,7 @@ export function EventPanel({
   onShiftCreated,
   onBuildingSaved,
 }: EventPanelProps) {
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, timeZone } = useTournament();
   const divisions = selectedTournament?.division ?? [];
   const { guard } = useUnsavedChanges();
 
@@ -537,6 +537,10 @@ export function EventPanel({
       current?.event?.related_events ??
       [])
     : [];
+  const firstShift = current?.shifts[0];
+  const shiftZoneNote = firstShift
+    ? zoneHint(timeZone, toDateInput(firstShift.start, timeZone))
+    : null;
 
   return (
     <DockedPanel
@@ -847,7 +851,7 @@ export function EventPanel({
                             flexShrink: 0,
                           }}
                         >
-                          {formatTime(shift.start)}–{formatTime(shift.end)}
+                          {formatTime(shift.start, timeZone)}–{formatTime(shift.end, timeZone)}
                         </span>
                       </div>
                       {!locked && (
@@ -865,6 +869,18 @@ export function EventPanel({
                     </div>
                   ))}
                 </div>
+              )}
+              {shiftZoneNote && (
+                <p
+                  style={{
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    color: "var(--color-text-secondary)",
+                    marginBottom: "10px",
+                  }}
+                >
+                  {shiftZoneNote}
+                </p>
               )}
 
               {!locked && (

@@ -5,8 +5,8 @@ import { formatDayLabel, toDateInput, toTimeInput } from "@/lib/timeFormat";
 
 /** A shift's end as "HH:mm", past "24:00" when it ends on a later day than
  *  `start`, so it still compares as after the start. */
-function endTimeAfter(start: string, end: string): string {
-  const time = toTimeInput(end);
+function endTimeAfter(start: string, end: string, timeZone: string): string {
+  const time = toTimeInput(end, timeZone);
   if (time >= start) return time;
   const [hours, minutes] = time.split(":");
   return `${Number(hours) + 24}:${minutes}`;
@@ -18,9 +18,10 @@ export function shiftFilterFields(
   shifts: TournamentShift[],
   tracks: TournamentTrack[],
   events: TournamentEvent[],
+  timeZone: string,
 ): FilterField<TournamentShift>[] {
   const liveTracks = tracks.filter((t) => !t.is_archived);
-  const days = [...new Set(shifts.map((s) => toDateInput(s.start)))].sort();
+  const days = [...new Set(shifts.map((s) => toDateInput(s.start, timeZone)))].sort();
   const eventsByShift = new Map<number, string[]>();
   for (const e of events) {
     for (const s of e.shifts) {
@@ -48,7 +49,7 @@ export function shiftFilterFields(
       label: "Day",
       ops: ["any_of", "none_of"],
       options: days.map((day) => ({ value: day, label: formatDayLabel(day) })),
-      rowValues: (s) => [toDateInput(s.start)],
+      rowValues: (s) => [toDateInput(s.start, timeZone)],
     },
     // Start and end both, so a shift matches only if it lies wholly inside.
     {
@@ -56,7 +57,10 @@ export function shiftFilterFields(
       label: "Time",
       kind: "time",
       ops: ["between"],
-      rowValues: (s) => [toTimeInput(s.start), endTimeAfter(toTimeInput(s.start), s.end)],
+      rowValues: (s) => {
+        const start = toTimeInput(s.start, timeZone);
+        return [start, endTimeAfter(start, s.end, timeZone)];
+      },
     },
     {
       key: "events",

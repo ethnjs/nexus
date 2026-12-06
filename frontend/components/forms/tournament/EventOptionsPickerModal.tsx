@@ -18,6 +18,7 @@ import { eventFirstDay, eventName, eventNameWithDivision } from "@/lib/eventDisp
 import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
 import { randomId } from "@/lib/randomId";
+import { zoneHint } from "@/lib/timeFormat";
 
 const UNCATEGORIZED = "__uncategorized__";
 
@@ -38,7 +39,7 @@ const GROUP_MODE_OPTIONS = [
   { value: "related", label: "Related" },
 ];
 
-function sortValue(e: TournamentEvent, field: SortField): string | number {
+function sortValue(e: TournamentEvent, field: SortField, timeZone: string): string | number {
   switch (field) {
     case "name":
       return eventName(e).toLowerCase();
@@ -47,7 +48,7 @@ function sortValue(e: TournamentEvent, field: SortField): string | number {
     // An event has no time of its own — its schedule is its shifts, so
     // the first day it runs is what there is to sort by.
     case "day":
-      return eventFirstDay(e);
+      return eventFirstDay(e, timeZone);
   }
 }
 
@@ -167,6 +168,7 @@ interface EventOptionsPickerModalProps {
   existingEventIds: Set<number>;
   onClose: () => void;
   onConfirm: (newOptions: EditableOption[]) => void;
+  timeZone: string;
 }
 
 // Bulk alternative to the per-option "+ Events" popover (EntityOptionsEditor's
@@ -177,6 +179,7 @@ interface EventOptionsPickerModalProps {
 export function EventOptionsPickerModal({
   events,
   existingEventIds,
+  timeZone,
   onClose,
   onConfirm,
 }: EventOptionsPickerModalProps) {
@@ -200,8 +203,8 @@ export function EventOptionsPickerModal({
 
   // The events table's fields, every track counting.
   const filterFields = useMemo(
-    () => eventFilterFields(browsableEvents, { showsTrack: () => true }),
-    [browsableEvents],
+    () => eventFilterFields(browsableEvents, { showsTrack: () => true, timeZone }),
+    [browsableEvents, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
 
@@ -212,12 +215,12 @@ export function EventOptionsPickerModal({
       return matchesFilter(e, filter, filterFieldMap);
     });
     return [...filtered].sort((a, b) => {
-      const av = sortValue(a, sortField);
-      const bv = sortValue(b, sortField);
+      const av = sortValue(a, sortField, timeZone);
+      const bv = sortValue(b, sortField, timeZone);
       const cmp = typeof av === "string" ? av.localeCompare(bv as string) : av - (bv as number);
       return sortDir === "asc" ? cmp : -cmp;
     });
-  }, [browsableEvents, search, filter, filterFieldMap, sortField, sortDir]);
+  }, [browsableEvents, search, filter, filterFieldMap, sortField, sortDir, timeZone]);
 
   const rows = useMemo(() => computeRows(visibleEvents, groupMode), [visibleEvents, groupMode]);
 
@@ -426,6 +429,10 @@ export function EventOptionsPickerModal({
         <FilterBuilderModal
           title="Filter events"
           fields={filterFields}
+          note={zoneHint(
+            timeZone,
+            browsableEvents.map((e) => eventFirstDay(e, timeZone)).find(Boolean),
+          )}
           filter={filter}
           onApply={setFilter}
           onClose={() => setShowFilterModal(false)}

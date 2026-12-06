@@ -313,7 +313,11 @@ export default function FormViewPage() {
           )}
         </Card>
 
-        <ResponseAnswers fields={form.fields} answers={existing.answers} />
+        <ResponseAnswers
+          fields={form.fields}
+          answers={existing.answers}
+          timeZone={form.tournament_timezone}
+        />
       </div>
     );
   }

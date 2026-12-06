@@ -111,6 +111,7 @@ export default function FormResponsesPage({ params }: { params: Promise<{ formId
       >
         <ResponsesView
           fields={fields}
+          timeZone={form.tournament_timezone}
           responses={responses}
           deleteLockedReason={deleteLockedReason}
           onDelete={setPendingDelete}

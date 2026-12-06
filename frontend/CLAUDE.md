@@ -31,7 +31,7 @@ There's no test suite. UI changes are verified by using them in a browser agains
 
 - `app/` routes:
   - `(auth)/` holds the signed-out flows.
-  - `dashboard/tournaments/[id]/<tab>` is the staff app: `overview`, `members`, `events`, `shifts`, `forms`, `sheets`, `assignments`, and `settings/{general,roles,invites,audit-log}`.
+  - `dashboard/tournaments/[id]/<tab>` is the staff app: `overview`, `members`, `events`, `shifts`, `buildings`, `zones`, `forms`, `sheets`, `assignments`, and `settings/{general,roles,invites,discord,audit-log}`.
   - `dashboard/admin/` is the site admin area.
   - `forms/[formId]/{edit,preview,view,responses}` holds the form builder and respondent views.
   - `tournaments/[id]/onboarding`, `join`, `profile/[id]` and `settings/` are member-facing.
@@ -39,3 +39,7 @@ There's no test suite. UI changes are verified by using them in a browser agains
 - `lib/` holds the API client, hooks and helpers, with feature folders `forms/`, `assignments/`, `roles/` and `exports/`.
 - Shared state is React Context through `useX` hook + `XProvider` pairs in `lib/` (`useAuth`, `useTournament`, `useMyMembership`, …). There's no Redux, Zustand or react-query.
 - Import from the `frontend/` root with the `@/` alias.
+
+## Shift times
+
+Shift times are shown and entered in the tournament's timezone, not the viewer's. Pass `useTournament().timeZone` (or a form's `tournament_timezone`) to the `lib/timeFormat` helpers (`toDateInput`, `toTimeInput`, `fromDayAndTime`, `formatTime`, `formatTimeRange`, `todayIn`), and never read shift times with `Date` getters or `toLocale*`. Wherever shift times appear, show `zoneHint`, which is null when the viewer's clock already matches.

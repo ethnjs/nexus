@@ -114,6 +114,7 @@ import {
   sortRulesFromStored,
   sortRulesToStored,
 } from "@/lib/sorting";
+import { zoneHint } from "@/lib/timeFormat";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useElementNarrowerThan } from "@/lib/useElementNarrowerThan";
@@ -173,7 +174,8 @@ export default function AssignmentsPage() {
 
   const { user: currentUser } = useAuth();
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, timeZone, days } = useTournament();
+  const zoneNote = zoneHint(timeZone, days[0]) ?? undefined;
   const { canManageMembers, isArchived, canTouchRole, canGrantRole, canEditMember } =
     useMemberRoleLock();
 
@@ -556,8 +558,9 @@ export default function AssignmentsPage() {
         showsTrack,
         assignmentsFor: (id) => byEvent.get(id) ?? [],
         withTracks: activeTrackId === null,
+        timeZone,
       }),
-    [boardEvents, showsTrack, byEvent, activeTrackId],
+    [boardEvents, showsTrack, byEvent, activeTrackId, timeZone],
   );
   const eventFieldMap = useMemo(() => fieldMap(eventFields), [eventFields]);
 
@@ -1558,7 +1561,7 @@ export default function AssignmentsPage() {
   if (!canManageMembers) {
     return (
       <div>
-        <CollapsibleHeader heading="Assignments" />
+        <CollapsibleHeader heading="Assignments" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconLock size={28} />}
@@ -1583,6 +1586,7 @@ export default function AssignmentsPage() {
           which is what the bar then shows. */}
         <CollapsibleHeader
           heading="Assignments"
+          subheading={zoneNote}
           tabs={simple ? undefined : headerTabs}
           activeKey={activeTrackId === null ? "all" : String(activeTrackId)}
           onChange={pickTab}

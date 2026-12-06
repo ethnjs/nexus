@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
-import { formatTime } from "@/lib/timeFormat";
+import { formatTime, toTimeInput } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 // A horizontal bar covering one day's shift window, hour by hour: green where
 // the member is available, red where they aren't. Regions are drawn as
@@ -149,8 +150,8 @@ const GREEN = AVAILABILITY_GREEN;
 const GREEN_HOVER = "color-mix(in srgb, var(--color-success) 34%, transparent)";
 const RED = AVAILABILITY_RED;
 
-function timeRange(span: Span): string {
-  return `${formatTime(new Date(span.start).toISOString())}–${formatTime(new Date(span.end).toISOString())}`;
+function timeRange(span: Span, timeZone: string): string {
+  return `${formatTime(new Date(span.start).toISOString(), timeZone)}–${formatTime(new Date(span.end).toISOString(), timeZone)}`;
 }
 
 export function AvailabilityTimeline({
@@ -161,6 +162,7 @@ export function AvailabilityTimeline({
   onHover,
   fullWidth,
 }: AvailabilityTimelineProps) {
+  const { timeZone } = useTournament();
   // Above the early return below — a hook cannot be called conditionally.
   const { ref: barRef, width: barWidth } = useBarWidth();
   const total = dayEnd - dayStart;
@@ -210,7 +212,7 @@ export function AvailabilityTimeline({
                   transform: t === dayStart ? "none" : "translateX(-50%)",
                 }}
               >
-                {new Date(t).getHours() % 12 === 0 ? 12 : new Date(t).getHours() % 12}
+                {Number(toTimeInput(new Date(t).toISOString(), timeZone).slice(0, 2)) % 12 || 12}
               </span>
             ),
         )}
@@ -305,7 +307,7 @@ export function AvailabilityTimeline({
               color: "var(--color-text-secondary)",
             }}
           >
-            {timeRange(hovered)}
+            {timeRange(hovered, timeZone)}
           </span>
         </div>
       )}

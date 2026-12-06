@@ -72,6 +72,7 @@ import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
 import { useSavedFilters } from "@/lib/filters/useSavedFilters";
 import { persistSurfaceView } from "@/lib/persistSurfaceView";
+import { zoneHint } from "@/lib/timeFormat";
 import { useArchiveLock } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
@@ -89,7 +90,8 @@ export default function BuildingsPage() {
   const canManageEvents =
     currentUser?.role === "admin" || !!membership?.is_owner || hasPermission("manage_events");
   const { isArchived, archivedReason } = useArchiveLock();
-  const { tracks } = useTournament();
+  const { tracks, timeZone, days: tournamentDays } = useTournament();
+  const zoneNote = zoneHint(timeZone, tournamentDays[0]) ?? undefined;
   const { show } = useToast();
 
   const days = useMemo(() => tracks.filter((t) => t.is_primary), [tracks]);
@@ -305,8 +307,9 @@ export default function BuildingsPage() {
       eventFilterFields(dayEvents, {
         showsTrack: (id) => id === activeTrackId,
         withTracks: false,
+        timeZone,
       }),
-    [dayEvents, activeTrackId],
+    [dayEvents, activeTrackId, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
 
@@ -696,7 +699,7 @@ export default function BuildingsPage() {
   if (!canManageEvents) {
     return (
       <div>
-        <CollapsibleHeader heading="Buildings" />
+        <CollapsibleHeader heading="Buildings" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconLock size={28} />}
@@ -710,7 +713,7 @@ export default function BuildingsPage() {
   if (days.length === 0) {
     return (
       <div>
-        <CollapsibleHeader heading="Buildings" />
+        <CollapsibleHeader heading="Buildings" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconBuilding size={28} />}
@@ -726,6 +729,7 @@ export default function BuildingsPage() {
       {/* One day: the header collapses to the title alone. */}
       <CollapsibleHeader
         heading="Buildings"
+        subheading={zoneNote}
         tabs={days.length > 1 ? headerTabs : undefined}
         activeKey={activeTrackId === null ? undefined : String(activeTrackId)}
         onChange={pickTab}

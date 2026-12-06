@@ -54,6 +54,8 @@ export interface EventFilterContext {
   assignmentsFor?: (eventId: number) => readonly Assignment[];
   /** Off where the page is already one track (a board tab). */
   withTracks?: boolean;
+  /** The tournament's, for the shift options' times. */
+  timeZone: string;
 }
 
 function categoryOptions(events: TournamentEvent[]): FilterOptionItem[] {
@@ -72,7 +74,11 @@ function trackOptions(events: TournamentEvent[]): FilterOptionItem[] {
 
 /** Per track, its shifts, labelled with their times: shift names aren't
  *  unique. */
-function shiftGroups(events: TournamentEvent[], tracks: FilterOptionItem[]): FilterOptionGroup[] {
+function shiftGroups(
+  events: TournamentEvent[],
+  tracks: FilterOptionItem[],
+  timeZone: string,
+): FilterOptionGroup[] {
   const shifts = new Map<number, TournamentShift>();
   for (const e of events) for (const s of e.shifts) shifts.set(s.id, s);
   const sorted = [...shifts.values()].sort((a, b) => a.start.localeCompare(b.start));
@@ -80,7 +86,10 @@ function shiftGroups(events: TournamentEvent[], tracks: FilterOptionItem[]): Fil
     ...track,
     options: sorted
       .filter((s) => String(s.track_id) === track.value)
-      .map((s) => ({ value: String(s.id), label: `${s.label} (${formatTimeRange([s])})` })),
+      .map((s) => ({
+        value: String(s.id),
+        label: `${s.label} (${formatTimeRange([s], timeZone)})`,
+      })),
   }));
 }
 
@@ -176,7 +185,7 @@ function staffingValues(
  *  from the loaded events. */
 export function eventFilterFields(
   events: TournamentEvent[],
-  { divisions, showsTrack, assignmentsFor, withTracks = true }: EventFilterContext,
+  { divisions, showsTrack, assignmentsFor, withTracks = true, timeZone }: EventFilterContext,
 ): FilterField<TournamentEvent>[] {
   const divisionValues =
     divisions ?? [...new Set(events.flatMap((e) => (e.division ? [e.division] : [])))].sort();
@@ -264,7 +273,7 @@ export function eventFilterFields(
       section: "Schedule",
       ops: MANY,
       control: "chips",
-      groups: shiftGroups(events, shownTracks),
+      groups: shiftGroups(events, shownTracks, timeZone),
       ...byTrack,
       opLabels: {
         any_of: "is on any of",

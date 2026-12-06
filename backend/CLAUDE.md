@@ -60,13 +60,14 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 ## Domain notes
 
 - `Tournament` has no date, location or division columns. Those come from its primary `TournamentTrack`s, exposed through properties on `Tournament`.
+- A tournament's dates are its own wall-clock days in `Tournament.timezone`, which can't change after creation because shifts are stored as instants. Judge "today" and "ended" with `Tournament.local_today` and `has_ended`, never `date.today()`.
 - A zone's event list is derived on every read from its rules (a building, a floor of one, a room, or an event added by hand, most specific winning); it's never stored. See the module docstring in `core/tournament/zones.py`.
 - Forms are the most intricate area. `.claude/rules/forms.md` loads when you touch them.
 
 ## Config and startup
 
 - Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production` or `test`.
-- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` daily at 00:05 UTC) and the Discord gateway. Production migrates in the `Procfile` before starting.
+- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` hourly at :05) and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests
 

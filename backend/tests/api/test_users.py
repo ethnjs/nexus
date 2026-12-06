@@ -12,7 +12,7 @@ from app.models.models import (
     UserCompetitionExperience,
     UserVolunteerExperience,
 )
-from tests.conftest import form_response, grant_role, login
+from tests.conftest import end_on_local_day, form_response, grant_role, login
 
 VALID_PHONE = "9495551234"
 
@@ -442,11 +442,12 @@ class TestUserTournamentMemberships:
         self, client, admin_user, other_user, td_tournament, db
     ):
         grant_role(db, td_tournament, other_user, "Runner")
+        end_on_local_day(db, td_tournament, "America/Los_Angeles", 1)
         login(client, "admin@test.com", "adminpass")
         memberships = client.get(f"/admin/users/{other_user.id}/").json()["tournament_memberships"]
         here = next(m for m in memberships if m["tournament_id"] == td_tournament.id)
         assert here["tournament_name"] == td_tournament.name
-        assert here["end_date"] == td_tournament.last_day.isoformat()
+        assert here["has_ended"] is True
         assert here["assignments"] == [{"role": "Runner", "event": None}]
 
     def test_own_full_profile_lists_memberships(self, client, td_user, td_tournament):

@@ -582,6 +582,8 @@ interface FilterBuilderModalProps<Row> {
   /** Options failed to load: shown in place of the rows, over `loading`. */
   loadError?: string | null;
   saved?: SavedFilters;
+  /** A line above the rows, such as the zone the fields' times are in. */
+  note?: string | null;
 }
 
 /**
@@ -602,6 +604,7 @@ export function FilterBuilderModal<Row>({
   loading = false,
   loadError = null,
   saved,
+  note,
 }: FilterBuilderModalProps<Row>) {
   const allFields = fields as FilterField<never>[];
   const byKey = useMemo(() => fieldMap(allFields), [allFields]);
@@ -825,6 +828,13 @@ export function FilterBuilderModal<Row>({
           }
         }}
       >
+        {note && (
+          <p
+            style={{ fontSize: "12px", color: "var(--color-text-secondary)", marginBottom: "12px" }}
+          >
+            {note}
+          </p>
+        )}
         {loaded && (
           <div
             style={{ fontSize: "13px", color: "var(--color-text-secondary)", marginBottom: "12px" }}

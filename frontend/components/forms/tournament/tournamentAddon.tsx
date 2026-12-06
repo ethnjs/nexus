@@ -225,12 +225,16 @@ function extendField(field: ExtendableField): FieldExtension {
 // The builder's options still hold raw shift ids, so the preview looks up
 // their times here; respondents get them already resolved from the API.
 function useOptionLabel(field: ExtendableField) {
-  const { shifts } = useTournamentBuilder();
-  if (activePresetKind(field.field_key) !== "availability" || !shifts) return undefined;
+  const { shifts, tournament } = useTournamentBuilder();
+  if (activePresetKind(field.field_key) !== "availability" || !shifts || !tournament) {
+    return undefined;
+  }
   return (option: FormFieldOption) => {
     const ids = shiftIdsOf(option.value);
     const matched = shifts.filter((shift) => ids.includes(shift.id));
-    return matched.length > 0 ? `${option.label} (${formatTimeRange(matched)})` : option.label;
+    return matched.length > 0
+      ? `${option.label} (${formatTimeRange(matched, tournament.timezone)})`
+      : option.label;
   };
 }
 

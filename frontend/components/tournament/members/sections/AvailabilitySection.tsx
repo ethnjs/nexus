@@ -10,7 +10,8 @@ import {
 } from "@/components/tournament/members/AvailabilityTimeline";
 import { Badge } from "@/components/ui/Badge";
 import type { MembershipAvailability, TournamentShift } from "@/lib/api";
-import { formatDayLabel, formatTime, toDateInput } from "@/lib/timeFormat";
+import { formatDayLabel, formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
+import { useTournament } from "@/lib/useTournament";
 
 interface AvailabilitySectionProps {
   availability: MembershipAvailability[];
@@ -25,13 +26,13 @@ interface AvailabilitySectionProps {
 
 const HOUR_MS = 3600000;
 
-// Buckets shifts by the local calendar day they start on, days and shifts
+// Buckets shifts by the tournament's calendar day they start on, days and shifts
 // both in chronological order. A shift crossing midnight still belongs to
 // the day it starts — matching how the schedule itself is presented.
-function groupByDay<T extends { start: string }>(shifts: T[]): Map<string, T[]> {
+function groupByDay<T extends { start: string }>(shifts: T[], timeZone: string): Map<string, T[]> {
   const byDay = new Map<string, T[]>();
   for (const shift of shifts) {
-    const day = toDateInput(shift.start);
+    const day = toDateInput(shift.start, timeZone);
     const group = byDay.get(day);
     if (group) group.push(shift);
     else byDay.set(day, [shift]);
@@ -75,6 +76,7 @@ function AvailabilityDay({
   offered: TournamentShift[] | undefined;
   stacked?: boolean;
 }) {
+  const { timeZone } = useTournament();
   const [hoveredId, setHoveredId] = useState<number | null>(null);
 
   const barWindow = hourWindow(offered?.length ? offered : slots);
@@ -91,7 +93,7 @@ function AvailabilityDay({
     >
       <div style={{ flex: stacked ? undefined : 1, minWidth: 0 }}>
         <PanelField
-          label={`${formatDayLabel(day)}, ${formatTime(slots[0].start)}–${formatTime(lastEnd)}`}
+          label={`${formatDayLabel(day)}, ${formatTime(slots[0].start, timeZone)}–${formatTime(lastEnd, timeZone)}`}
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px" }}>
             {slots.map((slot) => (
@@ -101,7 +103,7 @@ function AvailabilityDay({
                 // the highlighted badge visually tied to its green bar block
                 // without a one-off style.
                 variant={hoveredId === slot.shift_id ? "confirmed" : "default"}
-                title={`${formatTime(slot.start)}–${formatTime(slot.end)}`}
+                title={`${formatTime(slot.start, timeZone)}–${formatTime(slot.end, timeZone)}`}
                 onMouseEnter={() => setHoveredId(slot.shift_id)}
                 onMouseLeave={() => setHoveredId(null)}
               >
@@ -133,11 +135,12 @@ export function AvailabilityDays({
   allShifts,
   stacked,
 }: AvailabilitySectionProps & { stacked?: boolean }) {
-  const offeredByDay = groupByDay(allShifts ?? []);
+  const { timeZone } = useTournament();
+  const offeredByDay = groupByDay(allShifts ?? [], timeZone);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-      {Array.from(groupByDay(availability).entries())
+      {Array.from(groupByDay(availability, timeZone).entries())
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([day, slots]) => (
           <AvailabilityDay
@@ -152,17 +155,20 @@ export function AvailabilityDays({
   );
 }
 
-// Self-contained ProfileCard — renders nothing when there's no data, so
-// callers can drop this in unconditionally (MemberPanel, and the member's
-// own profile page, once per tournament membership).
+// Must render inside the tournament layout: it reads the tournament's timezone.
 export function AvailabilitySection({ availability, allShifts }: AvailabilitySectionProps) {
+  const { timeZone, days } = useTournament();
+  const zoneNote = zoneHint(timeZone, days[0]);
   return (
     <ProfileCard>
       <SectionHeading title="Availability">
         {availability.length === 0 ? (
           <FieldValue muted>No info yet</FieldValue>
         ) : (
-          <AvailabilityDays availability={availability} allShifts={allShifts} />
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            <AvailabilityDays availability={availability} allShifts={allShifts} />
+            {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
+          </div>
         )}
       </SectionHeading>
     </ProfileCard>

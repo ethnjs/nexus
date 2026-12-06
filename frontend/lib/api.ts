@@ -191,7 +191,8 @@ export interface UserTournamentMembership {
   tournament_name: string;
   short_name: string | null;
   year: number | null;
-  end_date: string | null;
+  /** Its last day is over in its own timezone. */
+  has_ended: boolean;
   assignments: { role: string; event: string | null }[];
 }
 
@@ -728,7 +729,7 @@ export interface TournamentCreate {
   state: TournamentState;
   level: TournamentLevel;
   tracks: TournamentTrackCreate[];
-  // IANA name — set once from the creator's browser timezone, no update path.
+  // IANA name, picked once at creation; there is no update path.
   timezone: string;
   is_public?: boolean;
 }
@@ -2318,6 +2319,8 @@ export interface Form {
   fields: FormField[];
   /** null for a chapter form — there's no tournament to be archived. */
   tournament_is_archived: boolean | null;
+  /** The tournament's IANA timezone; null for a chapter form. */
+  tournament_timezone: string | null;
 }
 
 // Matches ChapterMemberResponse — no chapter dashboard exists yet, so this

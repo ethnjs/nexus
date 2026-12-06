@@ -15,11 +15,14 @@ import { isBlankAnswer, removedPickedOptions, storedAnswerToInput } from "@/lib/
 export function ResponseAnswers({
   fields,
   answers,
+  timeZone,
 }: {
   /** Every question in order, archived ones included, with option values
       hydrated (formsApi.get). An archived one shows only if it was answered. */
   fields: FormField[];
   answers: FormAnswer[];
+  /** The tournament's; null for a chapter form. */
+  timeZone: string | null;
 }) {
   // Raw stored values: the input shape and any no-longer-offered picks both
   // derive from them.
@@ -41,6 +44,7 @@ export function ResponseAnswers({
               field={field}
               interactive
               locked
+              timeZone={timeZone}
               value={storedAnswerToInput(stored)}
               removedOptions={removedPickedOptions(field, stored)}
               answerNote={

@@ -63,7 +63,7 @@ Availability answers stored bare `option_id`s until revision 17852c91b77c, which
 - `ranks` can't exceed the number of options.
 - With `allow_duplicates: false`, an answer that picks one option at two ranks is rejected with a 400.
 - `track_status_enabled` is valid only on an `availability_*` field.
-- `show_shift_times` (default `true`) is read only on an `availability_*` field: when `false`, respondent views show each option's label without its shift times.
+- `show_shift_times` (default `true`) is read only on an `availability_*` field: when `false`, respondent views show each option's label without its shift times or the time zone note.
 
 ### Other
 
@@ -152,7 +152,7 @@ An assignment is `{"id": <TournamentTrack id>, "status": "interested" | "confirm
 
 **Reading options.** `value` is a union (`str | list[int] | list[assignment] | {shift_ids, track_statuses}`) so switching presets rewrites one key instead of migrating between key sets. Its meaning depends on `field_key`, so read through the helpers (`option_shift_ids`, `option_track_assignments`) rather than checking `isinstance(value, list)`, which can't tell entity ids from assignments.
 
-**Rendering.** `GET /forms/{id}/` resolves entity ids in place (`resolve_field_options`): an availability `value` becomes a list of `{id, label, start, end}` shifts ordered by start, and an event preference `value` becomes a list of `{id, name, division}` events.
+**Rendering.** `GET /forms/{id}/` resolves entity ids in place (`resolve_field_options`): an availability `value` becomes a list of `{id, label, start, end}` shifts ordered by start, and an event preference `value` becomes a list of `{id, name, division}` events. Shift times display in the form's `tournament_timezone`, with a "Times are in PDT." note when the viewer's clock differs.
 
 ## Form status
 

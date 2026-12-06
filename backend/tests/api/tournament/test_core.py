@@ -1,6 +1,7 @@
 """Tests for /tournaments/ core CRUD endpoints (app/api/routes/tournament/__init__.py)."""
 
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
 from app.core.tournament.audit import (
     OWNERSHIP_TRANSFERRED,
@@ -19,9 +20,11 @@ from app.models.models import (
 from tests.conftest import (
     FUTURE_YEAR,
     TOURNAMENT_REQUIRED_FIELDS,
+    end_on_local_day,
     future_date,
     grant_role,
     login,
+    pin_utc_hour,
 )
 
 # Required fields every TournamentCreate payload needs now (state/level/division
@@ -244,6 +247,31 @@ def test_create_tournament_invalid_dates(client, td_user):
         ).status_code
         == 422
     )
+
+
+def test_create_tournament_starting_today_in_its_timezone(client, td_user, monkeypatch):
+    """At 05:00 UTC it's still yesterday in Honolulu, so a tournament starting then isn't in the past."""
+    now = pin_utc_hour(monkeypatch, 5)
+    today = now.astimezone(ZoneInfo("Pacific/Honolulu")).date().isoformat()
+    login(client, "td@test.com", "tdpass")
+    track = {
+        "name": "Main",
+        "is_primary": True,
+        "start_date": today,
+        "end_date": today,
+        "location": "Test Location",
+        "division": ["C"],
+    }
+    response = client.post(
+        "/tournaments/",
+        json={
+            "name": "Same Day Tournament",
+            **REQUIRED_FIELDS,
+            "timezone": "Pacific/Honolulu",
+            "tracks": [track],
+        },
+    )
+    assert response.status_code == 201, response.json()
 
 
 def test_create_tournament_name_with_number_rejected(client, td_user):
@@ -977,6 +1005,19 @@ def test_unarchive_tournament_writes_audit_entry(client, td_user, td_tournament,
         .one()
     )
     assert entry.actor_id == td_user.id
+
+
+def test_unarchive_owner_allowed_on_last_day_in_tournament_timezone(
+    client, td_user, td_tournament, db, monkeypatch
+):
+    """At 05:00 UTC, Honolulu's today is UTC's yesterday; it hasn't ended until it ends there."""
+    now = pin_utc_hour(monkeypatch, 5)
+    login(client, "td@test.com", "tdpass")
+    client.post(f"/tournaments/{td_tournament.id}/archive/")
+    end_on_local_day(db, td_tournament, "Pacific/Honolulu", 0, now)
+
+    response = client.post(f"/tournaments/{td_tournament.id}/unarchive/")
+    assert response.status_code == 200
 
 
 # ---------------------------------------------------------------------------

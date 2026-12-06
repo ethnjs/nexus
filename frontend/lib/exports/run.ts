@@ -70,6 +70,7 @@ export function exportEventFields(
   trackId: number | null,
   events: TournamentEvent[],
   assignments: Assignment[],
+  timeZone: string,
 ): FilterField<TournamentEvent>[] {
   const byEvent = new Map<number, Assignment[]>();
   for (const a of assignments) byEvent.set(a.event.id, [...(byEvent.get(a.event.id) ?? []), a]);
@@ -77,6 +78,7 @@ export function exportEventFields(
     showsTrack: (id) => trackId === null || id === trackId,
     assignmentsFor: (id) => byEvent.get(id) ?? [],
     withTracks: trackId === null,
+    timeZone,
   });
 }
 
@@ -86,10 +88,11 @@ export function eventIdsFor(
   eventFilter: FilterGroup,
   events: TournamentEvent[],
   assignments: Assignment[],
+  timeZone: string,
 ): Set<number> | null {
   if (!usesEventFilters(choice) || countActiveConditions(eventFilter) === 0) return null;
   const trackId = choice.kind === "email_list" ? null : choice.trackId;
-  const fields = fieldMap(exportEventFields(trackId, events, assignments));
+  const fields = fieldMap(exportEventFields(trackId, events, assignments, timeZone));
   return new Set(
     events.filter((event) => matchesFilter(event, eventFilter, fields)).map((event) => event.id),
   );
@@ -242,7 +245,7 @@ export async function runExport(
     choice,
     members,
     events,
-    eventIdsFor(choice, eventFilter, events, assignments),
+    eventIdsFor(choice, eventFilter, events, assignments, tournament.timezone),
     ctx,
   );
 }

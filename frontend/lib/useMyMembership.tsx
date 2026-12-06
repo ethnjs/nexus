@@ -10,6 +10,7 @@ interface MyMembershipContextValue {
   /** Replaces the cached membership — used after POST .../age-disclosure/
    * resolves, so the blocking consent modal can clear without a refetch. */
   setMembership: (m: MembershipMe | null) => void;
+  reload: () => void;
 }
 
 const MyMembershipContext = createContext<MyMembershipContextValue | null>(null);
@@ -26,14 +27,24 @@ export function MyMembershipProvider({
   // tournaments reads as loading on the very first render.
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const loading = loadedFor !== tournamentId;
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => {
+    setLoadedFor(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   useEffect(() => {
+    // A retry or a switch can land an older reply last; drop it.
+    let current = true;
     membersApi
       .getMe(Number(tournamentId), ["roles"])
-      .then(setMembership)
-      .catch(() => setMembership(null))
-      .finally(() => setLoadedFor(tournamentId));
-  }, [tournamentId]);
+      .then((m) => current && setMembership(m))
+      .catch(() => current && setMembership(null))
+      .finally(() => current && setLoadedFor(tournamentId));
+    return () => {
+      current = false;
+    };
+  }, [tournamentId, attempt]);
 
   const hasPermission = useCallback(
     (p: Permission) => membership?.permissions.includes(p) ?? false,
@@ -41,7 +52,9 @@ export function MyMembershipProvider({
   );
 
   return (
-    <MyMembershipContext.Provider value={{ membership, loading, hasPermission, setMembership }}>
+    <MyMembershipContext.Provider
+      value={{ membership, loading, hasPermission, setMembership, reload }}
+    >
       {children}
     </MyMembershipContext.Provider>
   );

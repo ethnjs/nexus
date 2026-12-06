@@ -43,6 +43,7 @@ import {
   type TournamentEvent,
   tournamentEventsApi,
 } from "@/lib/api";
+import { eventFirstDay } from "@/lib/eventDisplay";
 import { BUILTINS, type BuiltinId } from "@/lib/exports/builtins";
 import {
   availableExportColumns,
@@ -65,6 +66,7 @@ import {
 import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
 import { useMemberFilterOptions } from "@/lib/filters/useMemberFilterOptions";
 import type { SortRule } from "@/lib/sorting";
+import { zoneHint } from "@/lib/timeFormat";
 import { useActionToast } from "@/lib/useActionToast";
 import { useExitAnimation } from "@/lib/useExitAnimation";
 import { useIsClient } from "@/lib/useIsClient";
@@ -359,10 +361,10 @@ export function ExportModal({
       choice,
       members,
       events,
-      eventIdsFor(choice, eventFilter, events, assignments),
+      eventIdsFor(choice, eventFilter, events, assignments, tournament.timezone),
       ctx,
     );
-  }, [choice, members, loadingMembers, ctx, eventFilter, events, assignments]);
+  }, [choice, members, loadingMembers, ctx, eventFilter, events, assignments, tournament.timezone]);
 
   // ---- The filter modals -------------------------------------------------
   const openMemberFilters = useCallback(() => {
@@ -384,8 +386,9 @@ export function ExportModal({
         choice && choice.kind !== "email_list" ? choice.trackId : null,
         events,
         assignments,
+        tournament.timezone,
       ),
-    [choice, events, assignments],
+    [choice, events, assignments, tournament.timezone],
   );
 
   // ---- Output ------------------------------------------------------------
@@ -946,6 +949,10 @@ export function ExportModal({
           <FilterBuilderModal
             title="Filter events"
             fields={eventFields}
+            note={zoneHint(
+              tournament.timezone,
+              events.map((e) => eventFirstDay(e, tournament.timezone)).find(Boolean),
+            )}
             filter={eventFilter}
             onApply={setEventFilter}
             onClose={() => setShowEventFilters(false)}

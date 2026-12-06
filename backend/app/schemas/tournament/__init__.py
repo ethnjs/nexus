@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from zoneinfo import available_timezones
+from zoneinfo import ZoneInfo, available_timezones
 
 from pydantic import (
     AliasChoices,
@@ -142,8 +142,8 @@ class TournamentCreate(TournamentFieldValidators, BaseModel):
     level: str
     is_public: bool = False
     tracks: list[TournamentTrackCreate]
-    # Set once from the creator's browser timezone — no update path exists,
-    # this field is intentionally absent from TournamentUpdate.
+    # Picked once at creation and intentionally absent from TournamentUpdate:
+    # shifts are stored as instants, so changing it would move them.
     timezone: str
 
     @field_validator("timezone")
@@ -164,7 +164,8 @@ class TournamentCreate(TournamentFieldValidators, BaseModel):
         # (editing a venue on a tournament already underway). A TBD track has
         # no start_date to judge, and skipping it is the point — "we're
         # running, we don't know when" is exactly when a tournament is made.
-        if any(t.start_date and t.start_date < date.today() for t in primary):
+        today = datetime.now(ZoneInfo(self.timezone)).date()
+        if any(t.start_date and t.start_date < today for t in primary):
             raise ValueError("start_date cannot be in the past")
         return self
 

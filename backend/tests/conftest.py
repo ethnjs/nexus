@@ -1,7 +1,9 @@
 import os
 import re
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Self
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -22,9 +24,10 @@ from sqlalchemy.orm import Session
 from app.api.routes.sheets import get_forms_service, get_sheets_service
 from app.core import auth
 from app.core.auth import hash_password
+from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
 from app.db.session import Base, get_db
-from app.models import models  # noqa: F401
+from app.models import models
 from app.models.models import (
     Event,
     EventCategory,
@@ -37,6 +40,7 @@ from app.models.models import (
     TournamentTrackAssignment,
     User,
 )
+from app.schemas import tournament as tournament_schemas
 from app.schemas.sheet_config import (
     FormQuestionOption,
     MappedHeader,
@@ -489,6 +493,35 @@ def emailed_code() -> str:
     match = re.search(r"Your code: (\d{6})", body)
     assert match is not None, body
     return match.group(1)
+
+
+def pin_utc_hour(monkeypatch: pytest.MonkeyPatch, hour: int) -> datetime:
+    """Pin "now" to `hour` UTC today, an hour chosen so the tested zone's date
+    differs from UTC's; at other hours a test couldn't tell the zones apart."""
+    pinned = datetime.now(UTC).replace(hour=hour, minute=0, second=0, microsecond=0)
+
+    class PinnedDatetime(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            value = pinned.astimezone(tz) if tz else pinned.replace(tzinfo=None)
+            return cls.fromisoformat(value.isoformat())
+
+    for module in (models, scheduler, tournament_schemas):
+        monkeypatch.setattr(module, "datetime", PinnedDatetime)
+    return pinned
+
+
+def end_on_local_day(
+    db: Session, tournament: Tournament, timezone: str, days_ago: int, now: datetime | None = None
+) -> None:
+    """Put the tournament in `timezone` with its last day `days_ago` days before today there."""
+    tournament.timezone = timezone
+    local_now = (now or datetime.now(UTC)).astimezone(ZoneInfo(timezone))
+    last = local_now.date() - timedelta(days=days_ago)
+    for track in tournament.primary_tracks:
+        track.start_date = last
+        track.end_date = last
+    db.commit()
 
 
 def login(client: TestClient, email: str, password: str):

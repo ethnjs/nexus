@@ -112,7 +112,8 @@ class UserTournamentMembershipResponse(BaseModel):
     tournament_name: str
     short_name: str | None = None
     year: int | None = None
-    end_date: date | None = None
+    # Judged in the tournament's timezone.
+    has_ended: bool = False
     assignments: list[TournamentMembershipAssignment] = []
 
     @model_validator(mode="before")
@@ -133,7 +134,7 @@ class UserTournamentMembershipResponse(BaseModel):
             "tournament_name": tournament.name,
             "short_name": tournament.short_name,
             "year": tournament.season_year,
-            "end_date": tournament.last_day,
+            "has_ended": tournament.has_ended,
             "assignments": [
                 {"role": role, "event": event}
                 for role, event in pairs

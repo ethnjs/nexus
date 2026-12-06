@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
@@ -247,10 +247,9 @@ def archive_tournament(
 
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/unarchive/ — owner or admin, admin-only
-# once the tournament has ended. A tournament past its end_date was (or will
-# be) auto-archived as a historical record — only an admin can pull it back
-# out, same as the doc's "rare case" framing. One still archived ahead of its
-# end_date (a manual archive) stays owner-unarchivable.
+# once the tournament has ended in its own timezone (has_ended). An ended
+# tournament was (or will be) auto-archived as a historical record, so only an
+# admin can pull it back out; one archived early by hand stays owner-unarchivable.
 # ---------------------------------------------------------------------------
 @router.post("/{tournament_id}/unarchive/", response_model=TournamentRead)
 def unarchive_tournament(
@@ -263,7 +262,8 @@ def unarchive_tournament(
     if not has_any_membership(current_user, tournament_id, db):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tournament not found")
 
-    has_ended = tournament.last_day is not None and tournament.last_day < date.today()
+    # Read once: the check and the override must agree even if midnight passes between them.
+    has_ended = tournament.has_ended
 
     if current_user.role != "admin":
         if has_ended:

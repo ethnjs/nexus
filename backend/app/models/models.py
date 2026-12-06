@@ -532,8 +532,8 @@ class Tournament(Base):
         String(32)
     )  # "regionals" | "state" | "nationals" | "invitational"
 
-    # IANA name (e.g. "America/Los_Angeles"). Set once at creation from the
-    # creator's browser timezone — immutable after, no update path.
+    # IANA name (e.g. "America/Los_Angeles"), picked at creation. No update
+    # path: shifts are stored as instants, so changing it would move them.
     timezone: Mapped[str] = mapped_column(String(64))
 
     # Null once the owner's account is deleted — the tournament outlives them
@@ -550,10 +550,10 @@ class Tournament(Base):
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Read-only history — blocks writes, drops from public listing. Owner can
-    # unarchive; admin-only once past end_date. Independent of is_public.
+    # unarchive; admin-only once has_ended. Independent of is_public.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Set on a past-due unarchive so the daily job (tournament/scheduler.py)
+    # Set on a past-due unarchive so the hourly job (tournament/scheduler.py)
     # won't re-archive it. Cleared on re-archive.
     archive_override_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -674,6 +674,15 @@ class Tournament(Base):
     def last_day(self) -> date | None:
         days = self.dates
         return days[-1] if days else None
+
+    @property
+    def local_today(self) -> date:
+        return datetime.now(ZoneInfo(self.timezone)).date()
+
+    @property
+    def has_ended(self) -> bool:
+        """Its last day is over in its own timezone."""
+        return self.last_day is not None and self.last_day < self.local_today
 
     @property
     def season_year(self) -> int | None:
@@ -896,7 +905,7 @@ class TournamentMembership(Base):
         first_day = self.tournament.first_day
         if first_day is not None:
             return first_day
-        return datetime.now(ZoneInfo(self.tournament.timezone)).date()
+        return self.tournament.local_today
 
     @hybrid_property
     def is_over_18(self) -> bool | None:
@@ -2204,6 +2213,10 @@ class Form(Base):
     def tournament_is_archived(self) -> bool | None:
         """Lets the builder lock itself. None for a chapter form — no tournament."""
         return self.tournament.is_archived if self.tournament else None
+
+    @property
+    def tournament_timezone(self) -> str | None:
+        return self.tournament.timezone if self.tournament else None
 
     __table_args__ = (
         CheckConstraint(
