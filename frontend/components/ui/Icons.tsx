@@ -1,6 +1,5 @@
-// frontend/components/ui/Icons.tsx
-// Centralized SVG icon components used across NEXUS.
-// All icons accept optional size (default 16) and className/style props.
+// Icons drawn on a 640×640 viewBox are from Font Awesome Free 7 by Fonticons, Inc.
+// (https://fontawesome.com), licensed CC BY 4.0: https://fontawesome.com/license/free
 
 import type { CSSProperties } from "react";
 
@@ -195,6 +194,24 @@ export function IconShield({ size = 18, ...props }: IconProps) {
         fill="currentColor"
         fillRule="evenodd"
         d="M320 64C324.6 64 329.2 65 333.4 66.9L521.8 146.8C543.8 156.1 560.2 177.8 560.1 204C559.6 303.2 518.8 484.7 346.5 567.2C329.8 575.2 310.4 575.2 293.7 567.2C121.3 484.7 80.6 303.2 80.1 204C80 177.8 96.4 156.1 118.4 146.8L306.7 66.9C310.9 65 315.4 64 320 64zM220.5 344.7L272.6 398.7A27 27 0 0 0 312.4 397.7L430.4 261.7A27 27 0 0 0 389.6 226.3L291 340L259.5 307.3A27 27 0 0 0 220.5 344.7Z"
+      />
+    </svg>
+  );
+}
+
+export function IconPalette({ size = 18, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 640 640"
+      style={{ flexShrink: 0, ...props.style }}
+      className={props.className}
+    >
+      <path
+        fill="currentColor"
+        d="M576 320C576 320.9 576 321.8 576 322.7C575.6 359.2 542.4 384 505.9 384L408 384C381.5 384 360 405.5 360 432C360 435.4 360.4 438.7 361 441.9C363.1 452.1 367.5 461.9 371.8 471.8C377.9 485.6 383.9 499.3 383.9 513.8C383.9 545.6 362.3 574.5 330.5 575.8C327 575.9 323.5 576 319.9 576C178.5 576 63.9 461.4 63.9 320C63.9 178.6 178.6 64 320 64C461.4 64 576 178.6 576 320zM192 352C192 334.3 177.7 320 160 320C142.3 320 128 334.3 128 352C128 369.7 142.3 384 160 384C177.7 384 192 369.7 192 352zM192 256C209.7 256 224 241.7 224 224C224 206.3 209.7 192 192 192C174.3 192 160 206.3 160 224C160 241.7 174.3 256 192 256zM352 160C352 142.3 337.7 128 320 128C302.3 128 288 142.3 288 160C288 177.7 302.3 192 320 192C337.7 192 352 177.7 352 160zM448 256C465.7 256 480 241.7 480 224C480 206.3 465.7 192 448 192C430.3 192 416 206.3 416 224C416 241.7 430.3 256 448 256z"
       />
     </svg>
   );

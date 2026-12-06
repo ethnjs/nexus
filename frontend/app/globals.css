@@ -59,6 +59,8 @@
    Design tokens
    ------------------------------------------------------------------------- */
 :root {
+  color-scheme: light;
+
   /* Colors with no Tailwind utility. */
   --color-bg: #f7f7f5;
   --color-accent-hover: #2a2a2a;
@@ -81,6 +83,10 @@
   --color-status-confirmed: #22c55e;
   --color-status-declined: #e53e3e;
   --color-status-removed: #9b9b93;
+
+  /* A filter, not a box-shadow, so the tooltip's arrow is shaded too. */
+  --tooltip-shadow: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.1))
+    drop-shadow(0 -2px 6px rgba(0, 0, 0, 0.1));
 
   /* A whole image, since var() can't reach inside a data: URI. The ink's
      vertices sit half a unit high so the round-capped stroke centres on 6,6. */
@@ -106,6 +112,63 @@
   /* Layout */
   --sidebar-width: 52px;
   --topbar-height: 52px;
+}
+
+/* Unlayered so it outranks both :root and Tailwind's @layer theme. lib/useTheme.tsx sets the attribute. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-bg: #131312;
+  --color-surface: #1b1b1a;
+  --color-border: #2c2c2a;
+  --color-border-strong: #434340;
+
+  --color-accent: #f0f0ec;
+  --color-accent-subtle: #252524;
+  --color-accent-hover: #d6d6d2;
+
+  --color-text-primary: #ececea;
+  --color-text-secondary: #a4a49f;
+  --color-text-tertiary: #757570;
+  --color-text-inverse: #131312;
+  --color-link: #8fb3ff;
+
+  --color-danger: #f87171;
+  --color-danger-subtle: #2d1818;
+  --color-danger-hover: #ef4444;
+  --color-danger-subtle-hover: #3a1d1d;
+
+  --color-success: #4ade80;
+  --color-success-subtle: #15261b;
+  --color-success-subtle-hover: #1b3122;
+
+  --color-warning: #facc15;
+  --color-warning-subtle: #2a2410;
+  --color-warning-subtle-hover: #362e12;
+
+  --color-division-a: #f87171;
+  --color-division-a-subtle: #2d1818;
+  --color-division-b: #4ade80;
+  --color-division-b-subtle: #15261b;
+  --color-division-c: #7aa2ff;
+  --color-division-c-subtle: #18203a;
+
+  --color-status-assigned: #8fb3ff;
+  --color-status-assigned-subtle: #18203a;
+  --color-status-assigned-border: #2b3d6b;
+  --color-status-interested: #a4a49f;
+  --color-status-confirmed: #4ade80;
+  --color-status-declined: #f87171;
+  --color-status-removed: #757570;
+
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 2px 8px 0 rgba(0, 0, 0, 0.4), 0 1px 2px 0 rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 8px 24px 0 rgba(0, 0, 0, 0.5), 0 2px 4px 0 rgba(0, 0, 0, 0.3);
+  /* A dark shadow vanishes on a dark page, so a hairline outlines the bubble and its arrow. */
+  --tooltip-shadow: drop-shadow(0 0 0.5px var(--color-border-strong))
+    drop-shadow(0 0 0.5px var(--color-border-strong)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
+
+  --image-checkmark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 5.5l3 3 5-5' fill='none' stroke='%23131312' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* -------------------------------------------------------------------------

@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconShield, IconUser } from "@/components/ui/Icons";
+import { IconPalette, IconShield, IconUser } from "@/components/ui/Icons";
 import { useNavDrawer } from "@/lib/useNavDrawer";
 import styles from "./Settings.module.css";
 
 const NAV_ITEMS = [
   { href: "/settings/account", icon: <IconUser size={15} />, label: "Account" },
   { href: "/settings/security", icon: <IconShield size={15} />, label: "Security" },
+  { href: "/settings/appearance", icon: <IconPalette size={15} />, label: "Appearance" },
 ];
 
 function cx(...names: (string | false | undefined)[]): string {

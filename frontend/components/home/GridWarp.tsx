@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { useTheme } from "@/lib/useTheme";
 
 const CELL = 48; // grid cell size, px
 const SEGMENT = 16; // px per line segment — smaller bends more smoothly
@@ -20,9 +21,10 @@ function smoothstep(t: number): number {
 
 // Full-viewport WebGL grid that warps toward the cursor like a gravity well —
 // grid points near the cursor get pulled toward it with inverse-linear falloff.
-// `lineColorVar` names a color token, read once on mount since three.js can't use var().
+// `lineColorVar` names a color token, re-read when the theme changes since three.js can't use var().
 export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColorVar?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     const container = containerRef.current;
@@ -175,7 +177,7 @@ export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColor
       geometry.dispose();
       container.removeChild(renderer.domElement);
     };
-  }, [lineColorVar]);
+  }, [lineColorVar, resolvedTheme]);
 
   return <div ref={containerRef} className="absolute inset-0 pointer-events-none" />;
 }
