@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { GridWarp } from "@/components/home/GridWarp";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { IconChevronDown } from "@/components/ui/Icons";
 import { SITE_DESCRIPTION, SITE_URL } from "@/lib/site";
 import styles from "./page.module.css";
 
@@ -100,7 +101,7 @@ export default function HomePage() {
 
         {/* Floating island nav */}
         <div
-          className="absolute bottom-10 left-1/2 -translate-x-1/2 z-20"
+          className="absolute bottom-16 left-1/2 -translate-x-1/2 z-20"
           style={{ animation: "fade-in 600ms ease 500ms forwards", opacity: 0 }}
         >
           <div
@@ -133,9 +134,27 @@ export default function HomePage() {
             </Button>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() =>
+            document.getElementById("features")?.scrollIntoView({
+              behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "auto"
+                : "smooth",
+            })
+          }
+          aria-label="Scroll to features"
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 ${styles.scrollCue}`}
+          style={{ animation: "fade-in 600ms ease 700ms forwards", opacity: 0 }}
+        >
+          <span className={styles.scrollCueIcon}>
+            <IconChevronDown size={18} />
+          </span>
+        </button>
       </section>
 
       <section
+        id="features"
         className="flex flex-col items-center px-4"
         style={{ background: "var(--color-bg)", paddingTop: "112px", paddingBottom: "120px" }}
       >

@@ -9,3 +9,49 @@
   transform: translateY(-3px);
   box-shadow: var(--shadow-md);
 }
+
+.scrollCue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: none;
+  color: var(--color-text-tertiary);
+  transition: color 150ms ease;
+}
+
+.scrollCue:hover {
+  color: var(--color-text-primary);
+}
+
+/* Two short hops, then a long rest, so it nudges without nagging. */
+.scrollCueIcon {
+  display: flex;
+  animation: scroll-cue-hop 4s ease-in-out 1.5s infinite;
+}
+
+@keyframes scroll-cue-hop {
+  0%,
+  70%,
+  82%,
+  94%,
+  100% {
+    transform: translateY(0);
+  }
+  76% {
+    transform: translateY(6px);
+  }
+  88% {
+    transform: translateY(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollCueIcon {
+    animation: none;
+  }
+}
