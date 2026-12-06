@@ -10,7 +10,7 @@ import {
 } from "@/components/tournament/members/AvailabilityTimeline";
 import { Badge } from "@/components/ui/Badge";
 import type { MembershipAvailability, TournamentShift } from "@/lib/api";
-import { formatDayLabel, formatTime, toDateInput } from "@/lib/timeFormat";
+import { formatDayLabel, formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
 import { useTournament } from "@/lib/useTournament";
 
 interface AvailabilitySectionProps {
@@ -159,13 +159,18 @@ export function AvailabilityDays({
 // callers can drop this in unconditionally (MemberPanel, and the member's
 // own profile page, once per tournament membership).
 export function AvailabilitySection({ availability, allShifts }: AvailabilitySectionProps) {
+  const { timeZone, days } = useTournament();
+  const zoneNote = zoneHint(timeZone, days[0]);
   return (
     <ProfileCard>
       <SectionHeading title="Availability">
         {availability.length === 0 ? (
           <FieldValue muted>No info yet</FieldValue>
         ) : (
-          <AvailabilityDays availability={availability} allShifts={allShifts} />
+          <>
+            <AvailabilityDays availability={availability} allShifts={allShifts} />
+            {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
+          </>
         )}
       </SectionHeading>
     </ProfileCard>

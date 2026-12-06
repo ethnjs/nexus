@@ -49,7 +49,7 @@ import {
 } from "@/lib/assignments/lanes";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import { byName } from "@/lib/memberSort";
-import { formatDayLabel, formatTimeRange, toDateInput } from "@/lib/timeFormat";
+import { formatDayLabel, formatTimeRange, toDateInput, zoneHint } from "@/lib/timeFormat";
 import { useToast } from "@/lib/useToast";
 import { useTournament } from "@/lib/useTournament";
 
@@ -110,6 +110,7 @@ export function AssignmentsSection({
   onChanged,
 }: AssignmentsSectionProps) {
   const { show } = useToast();
+  const { timeZone, days } = useTournament();
   // Seeded from the payload and edited locally, so a drag lands instantly
   // rather than after a round trip. The parent re-reads on onChanged, which
   // re-seeds this.
@@ -384,6 +385,7 @@ export function AssignmentsSection({
   // Writing — so a picker that hid what is already here would refuse the
   // second placement.
   const pickable = catalog ?? [];
+  const zoneNote = zoneHint(timeZone, days[0]);
 
   return (
     <ProfileCard>
@@ -482,6 +484,7 @@ export function AssignmentsSection({
               onRemove={removeLane}
             />
           )}
+          {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
         </div>
       </SectionHeading>
     </ProfileCard>

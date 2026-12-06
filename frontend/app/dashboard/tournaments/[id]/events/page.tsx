@@ -101,6 +101,7 @@ import {
   sortRulesToStored,
 } from "@/lib/sorting";
 import { stickyHeader } from "@/lib/stickyHeader";
+import { zoneHint } from "@/lib/timeFormat";
 import { useArchiveLock } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useElementNarrowerThan } from "@/lib/useElementNarrowerThan";
@@ -162,7 +163,8 @@ export default function EventsPage() {
   const canManageEvents = isAdmin || isOwner || hasPermission("manage_events");
 
   const router = useRouter();
-  const { selectedTournament, timeZone } = useTournament();
+  const { selectedTournament, timeZone, days } = useTournament();
+  const zoneNote = zoneHint(timeZone, days[0]) ?? undefined;
   const { isArchived, archivedReason } = useArchiveLock();
   const divisions = selectedTournament?.division ?? [];
   const hasDivisions = divisions.length > 0;
@@ -798,7 +800,7 @@ export default function EventsPage() {
   if (!canManageEvents) {
     return (
       <div>
-        <CollapsibleHeader heading="Events" />
+        <CollapsibleHeader heading="Events" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconLock size={28} />}
@@ -812,7 +814,7 @@ export default function EventsPage() {
   if (events === null || !viewReady) {
     return (
       <div>
-        <CollapsibleHeader heading="Events" />
+        <CollapsibleHeader heading="Events" subheading={zoneNote} />
         <LoadingState />
       </div>
     );
@@ -841,7 +843,7 @@ export default function EventsPage() {
 
   return (
     <div>
-      <CollapsibleHeader heading="Events" />
+      <CollapsibleHeader heading="Events" subheading={zoneNote} />
 
       {loadError && (
         <p
