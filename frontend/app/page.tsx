@@ -29,7 +29,7 @@ const FEATURES = [
   { title: "Forms", body: "Build sign-up forms. Answers land in tables, not spreadsheets." },
   {
     title: "Events & shifts",
-    body: "Set up tracks, events, buildings and shift times in one place.",
+    body: "Set up tracks, events, buildings, and shift times in one place.",
   },
   {
     title: "Assignments board",
@@ -182,7 +182,7 @@ export default function HomePage() {
             }}
           >
             NEXUS replaces the disconnected forms and spreadsheets Science Olympiad tournaments use
-            to recruit, schedule and assign volunteers.
+            to recruit, schedule, and assign volunteers.
           </p>
         </div>
 
