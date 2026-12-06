@@ -28,7 +28,7 @@ import {
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { optionTrackAssignments } from "@/lib/forms/tournament/presets";
-import { formatDayLabel, formatTime, toDateInput } from "@/lib/timeFormat";
+import { formatDayLabel, formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
 import { isSimpleMode } from "@/lib/useTournament";
 
 type EntityFieldKey = "availability" | "event_preference" | "track_status";
@@ -262,9 +262,26 @@ export function EntityOptionsEditor({
     : fieldKey === "availability"
       ? "No shifts on this tournament yet - add some under Events > Shifts."
       : "No events on this tournament yet - add some under Events.";
+  const firstShift =
+    fieldKey === "availability" ? (loaded[0] as TournamentShift | undefined) : null;
+  const zoneNote = firstShift
+    ? zoneHint(tournament.timezone, toDateInput(firstShift.start, tournament.timezone))
+    : null;
 
   return (
     <>
+      {zoneNote && (
+        <p
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "12px",
+            color: "var(--color-text-secondary)",
+            marginBottom: "8px",
+          }}
+        >
+          {zoneNote}
+        </p>
+      )}
       {loadError && (
         <p
           style={{
