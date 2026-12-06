@@ -149,7 +149,9 @@ export function QuestionRenderer({
   const config = field.config ?? {};
   const firstShift = (config.options ?? []).map((o) => resolvedShifts(o.value)?.[0]).find(Boolean);
   const zoneNote =
-    timeZone && firstShift ? zoneHint(timeZone, toDateInput(firstShift.start, timeZone)) : null;
+    timeZone && firstShift && config.show_shift_times !== false
+      ? zoneHint(timeZone, toDateInput(firstShift.start, timeZone))
+      : null;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
