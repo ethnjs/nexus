@@ -1,0 +1,20 @@
+{
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "scripts": {
+    "bootstrap": "pnpm i && pnpm --dir frontend i && cd backend && uv sync",
+    "db": "docker compose -f backend/docker-compose.yaml up -d",
+    "dev": "concurrently -k --names \"WEB,API\" --prefix-colors \"magenta,blue\" \"pnpm dev:frontend\" \"pnpm dev:backend:wait\"",
+    "dev:frontend": "pnpm --dir frontend dev -p 3000",
+    "dev:backend": "cd backend && uv run uvicorn app.main:app --reload --use-colors",
+    "dev:backend:wait": "wait-on -t 5000 tcp:localhost:3000 && node -e \"setTimeout(() => {}, 500)\" && pnpm dev:backend",
+    "preview": "pnpm --dir frontend build && concurrently -k --names \"WEB,API\" --prefix-colors \"magenta,blue\" \"pnpm preview:frontend\" \"pnpm preview:backend:wait\"",
+    "preview:frontend": "pnpm --dir frontend start -p 3000",
+    "preview:backend": "cd backend && uv run uvicorn app.main:app --use-colors",
+    "preview:backend:wait": "wait-on -t 5000 tcp:localhost:3000 && pnpm preview:backend"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "wait-on": "^9.5.1"
+  }
+}
