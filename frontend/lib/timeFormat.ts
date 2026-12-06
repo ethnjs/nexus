@@ -103,7 +103,7 @@ export function zoneHint(timeZone: string, day?: string): string | null {
 }
 
 // "PDT" — `timeZone`'s short name at `iso`, which picks daylight vs standard.
-export function zoneLabel(timeZone: string, iso: string | number = Date.now()): string {
+export function zoneLabel(timeZone: string, iso: string | number): string {
   const parts = zoneFormat(timeZone, "zone").formatToParts(new Date(iso));
   return parts.find((p) => p.type === "timeZoneName")?.value ?? timeZone;
 }
