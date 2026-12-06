@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { IconMenu } from "@/components/ui/Icons";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useNavDrawer } from "@/lib/useNavDrawer";
+import { useTheme } from "@/lib/useTheme";
 import styles from "./Topbar.module.css";
 
 // Shared with DockedPanel so its own header strip lines up exactly with
@@ -41,9 +42,12 @@ export function Topbar({
   showNavToggle = false,
 }: TopbarProps) {
   const { open, setOpen } = useNavDrawer();
+  const { resolvedTheme } = useTheme();
 
   return (
-    <header className={styles.topbar}>
+    // A new element per theme: iOS Safari tints its status bar from this sticky bar but
+    // re-samples only when the element changes, not when its colors do.
+    <header key={resolvedTheme} className={styles.topbar}>
       {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
           for why. Hidden on desktop, where the rail expands on hover. */}
       {showNavToggle && (
