@@ -1323,3 +1323,12 @@ export function IconDiscord({
     </svg>
   );
 }
+
+// Google's Sign in with Google icon, which its guidelines say not to alter. An <img> rather than
+// inline, since its mask and filter ids would collide when it appears twice on a page.
+export function IconGoogle({ size = 16 }: { size?: number }) {
+  return (
+    // biome-ignore lint/performance/noImgElement: a fixed-size static brand image gains nothing from next/image.
+    <img src="/google-g.svg" alt="" width={size} height={size} style={{ flexShrink: 0 }} />
+  );
+}

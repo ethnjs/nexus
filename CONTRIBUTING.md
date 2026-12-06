@@ -39,6 +39,15 @@ Email (sign-in and sign-up codes, password reset, invites) is sent through Resen
 
 Add dependencies with `uv add <pkg>`, or `uv add --dev <pkg>` for dev-only tools. Commit `pyproject.toml` and `uv.lock` together, and never edit either one's versions by hand.
 
+### Google sign-in (optional)
+
+Leave the `GOOGLE_OAUTH_*` variables blank and the button reports that Google sign-in isn't available. To try it, create a Web-application OAuth client (scopes `openid email profile`) and register a redirect URI of `FRONTEND_URL` followed by `/api/proxy/auth/oauth/google/callback`, with no trailing slash:
+
+- `http://localhost:3000/api/proxy/auth/oauth/google/callback`
+- `https://nexus.socalscioly.org/api/proxy/auth/oauth/google/callback`
+
+Set `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `OAUTH_STATE_SECRET` (`python -c "import secrets; print(secrets.token_urlsafe(48))"`). Production refuses to start with it blank or on the dev default. Google sign-in still asks for the code emailed to the account, and connecting or disconnecting Google in Settings → Security asks for a fresh one. While the client's consent screen is in Testing, only the Google accounts listed as test users can sign in.
+
 ### 3. Frontend
 
 From `frontend/`:
@@ -48,7 +57,7 @@ pnpm install
 pnpm dev
 ```
 
-No `.env.local` is needed. The browser talks to the Next.js route `/api/proxy`, which forwards to the backend and attaches `API_KEY` as the `X-API-Key` header. Set `API_URL` in `frontend/.env.local` to target a backend on another port or URL. Both are server-only variables. Leave `API_KEY` unset in both apps locally: the backend skips the check in development when its own `API_KEY` is empty.
+No `.env.local` is needed. The browser talks to the Next.js route `/api/proxy`, which forwards to the backend and attaches `API_KEY` as the `X-API-Key` header. Set `API_URL` in `frontend/.env.local` to target a backend on another port or URL. Both are server-only variables. Leave `API_KEY` unset in both apps locally: the backend skips the check in development when its own `API_KEY` is empty. To run the backend with `APP_ENV=preview`, set the same `API_KEY` in both; preview refuses to start without one.
 
 ### 4. Running both from the root
 

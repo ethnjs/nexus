@@ -382,6 +382,16 @@ class User(Base):
         "OAuthIdentity", back_populates="user", passive_deletes=True
     )
 
+    @property
+    def has_password(self) -> bool:
+        return self.hashed_password is not None
+
+    @property
+    def can_reset_password(self) -> bool:
+        """False for an account nobody has claimed yet, which needs account setup, not a reset.
+        A Google-only account can reset, so it isn't locked out while Google sign-in is down."""
+        return self.has_password or bool(self.oauth_identities)
+
 
 class OAuthProvider(enum.StrEnum):
     google = "google"

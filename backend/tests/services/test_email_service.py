@@ -24,6 +24,7 @@ def use_settings(monkeypatch):
         values: dict[str, Any] = {
             "app_env": "development",
             "resend_api_key": "test-key",
+            "api_key": "test-key",
             **overrides,
         }
         settings = Settings(_env_file=None, **values)
@@ -126,7 +127,7 @@ async def test_nexus_dev_logged_not_sent_outside_production(
 
 
 async def test_nexus_dev_sent_in_production(use_settings, resend_send):
-    use_settings(app_env="production")
+    use_settings(app_env="production", oauth_state_secret="secret")
 
     await email_service._send("user1@nexus.dev", "Subject", "Text", "<p></p>")
 

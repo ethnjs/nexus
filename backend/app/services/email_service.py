@@ -472,6 +472,30 @@ async def send_password_changed_notice(to: str) -> None:
     )
 
 
+async def send_password_set_notice(to: str) -> None:
+    await _send_email(
+        to,
+        _Email(
+            subject="A password was added to your NEXUS account",
+            heading="A password was added",
+            paragraphs=[
+                (
+                    "Your NEXUS account now has a password, so you can sign in with it as well"
+                    " as with Google."
+                ),
+                (
+                    _Bold("If you added it, no action is needed."),
+                    "You can safely ignore this email.",
+                ),
+                "If this wasn't you, please secure your account below.",
+            ],
+            cta_label="Secure your account",
+            cta_url=_cta_url("/forgot-password"),
+            footnote=_CONTACT_SUPPORT,
+        ),
+    )
+
+
 async def send_account_setup_email(to: str, token: str) -> None:
     """No caller yet: kept for the dormant /auth/account-setup/confirm/ flow's future invite producer."""
     await _send_email(

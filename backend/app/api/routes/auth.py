@@ -57,6 +57,7 @@ from app.schemas.auth import (
     PasswordChangeRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    PasswordSetRequest,
     RegisterRequest,
 )
 from app.schemas.user import AdminUserSlimResponse
@@ -66,6 +67,7 @@ from app.services.email_service import (
     send_in_background,
     send_password_changed_notice,
     send_password_reset_email,
+    send_password_set_notice,
     send_sign_in_code_email,
     send_sign_up_code_email,
     send_step_up_code_email,
@@ -521,6 +523,35 @@ def change_password(
 
 
 @router.post(
+    "/auth/password/set/",
+    status_code=status.HTTP_200_OK,
+    response_model=MessageResponse,
+    responses={
+        400: {"description": "A password is already set"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+    },
+)
+def set_password(
+    body: PasswordSetRequest,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
+    db: Session = Depends(get_db),
+):
+    """
+    Sets the first password on an account that signed up with Google. There's no current
+    password to confirm, so the session must have entered an emailed code in the last 10 minutes.
+    """
+    if user.has_password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "A password is already set")
+
+    user.hashed_password = hash_password(body.new_password)
+    db.commit()
+    send_in_background(background_tasks, send_password_set_notice, user.email)
+    return {"detail": "Password successfully set"}
+
+
+@router.post(
     "/auth/password/reset/request/", status_code=status.HTTP_200_OK, response_model=MessageResponse
 )
 def request_password_reset(
@@ -530,9 +561,8 @@ def request_password_reset(
 ):
     """
     Always returns the same generic response regardless of whether the
-    email matches an account — avoids account enumeration. Pending
-    admin-invited accounts (no password yet) are deliberately excluded:
-    they should use account-setup, not password reset.
+    email matches an account — avoids account enumeration. Accounts nobody
+    has claimed yet get no email: they need account setup, not a reset.
     """
     user = (
         db.query(User)
@@ -543,7 +573,7 @@ def request_password_reset(
         .first()
     )
 
-    if user and user.hashed_password:
+    if user and user.can_reset_password:
         try:
             token = create_verification_token(db, user.id, "password_reset")
         except HTTPException as e:
@@ -575,10 +605,11 @@ def confirm_password_reset(
         raise HTTPException(400, "Invalid or expired token")
 
     user = find_user_by_id(db, token_row.user_id)
+    notice = send_password_changed_notice if user.has_password else send_password_set_notice
     user.hashed_password = hash_password(body.new_password)
     db.commit()
 
-    send_in_background(background_tasks, send_password_changed_notice, user.email)
+    send_in_background(background_tasks, notice, user.email)
     revoke_all_sessions(db, user.id)
 
     return {"detail": "Password successfully reset"}

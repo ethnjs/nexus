@@ -33,8 +33,8 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 ## Configuration and Discord applications
 
 - **Feature switch:** Discord is on only when `DISCORD_BOT_TOKEN` is set and pytest isn't running (`discord_enabled()`). Off, the Discord routes return 404 and nothing connects, except the account-link start, which answers 503 with a message the Connect buttons show. Preview deploys leave it off.
-- **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses the default).
-- **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server and update instantly; blank, they're global. Production startup refuses it (`main.py`).
+- **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses it blank or at the default).
+- **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server and update instantly; blank, they're global. Production refuses it at startup (`require_deployed_settings` in `core/config.py`).
 - **Applications:** production's is named `lobot`; each developer makes their own, `lobot-dev`, with a test server. Applications belong to a Discord **Team** whose members all have 2FA, because Discord blocks a bot's moderation actions in servers requiring 2FA unless the owner has it.
 - **Portal settings:** Server Members intent on (the client asks for it and `GET /guilds/{id}/members` needs it), Requires OAuth2 Code Grant on (so the bot can only be added through "Add to Discord"), Public Bot on.
 - **URLs:** both OAuth redirect URIs are frontend proxy URLs built from `FRONTEND_URL` (`core/oauth.py`), so the session cookie stays first-party, registered without a trailing slash (the proxy adds it back). The interactions URL points at the backend and keeps its trailing slash. CONTRIBUTING's "Discord dev setup" has the tunnel steps.

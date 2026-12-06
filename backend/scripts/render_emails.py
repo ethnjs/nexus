@@ -43,6 +43,7 @@ async def _render_all() -> list[Sent]:
         await email_service.send_discord_linked_notice(TO, "tdhandle")
         await email_service.send_discord_unlinked_notice(TO, "tdhandle")
         await email_service.send_password_changed_notice(TO)
+        await email_service.send_password_set_notice(TO)
         await email_service.send_account_setup_email(TO, TOKEN)
         await email_service.send_staff_invite_email(TO, TOURNAMENT, join_url)
     return sent
