@@ -550,7 +550,7 @@ class Tournament(Base):
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Read-only history — blocks writes, drops from public listing. Owner can
-    # unarchive; admin-only once past end_date. Independent of is_public.
+    # unarchive; admin-only once has_ended. Independent of is_public.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Set on a past-due unarchive so the hourly job (tournament/scheduler.py)

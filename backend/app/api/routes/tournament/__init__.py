@@ -247,10 +247,9 @@ def archive_tournament(
 
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/unarchive/ — owner or admin, admin-only
-# once the tournament has ended. A tournament past its end_date was (or will
-# be) auto-archived as a historical record — only an admin can pull it back
-# out, same as the doc's "rare case" framing. One still archived ahead of its
-# end_date (a manual archive) stays owner-unarchivable.
+# once the tournament has ended in its own timezone (has_ended). An ended
+# tournament was (or will be) auto-archived as a historical record, so only an
+# admin can pull it back out; one archived early by hand stays owner-unarchivable.
 # ---------------------------------------------------------------------------
 @router.post("/{tournament_id}/unarchive/", response_model=TournamentRead)
 def unarchive_tournament(

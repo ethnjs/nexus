@@ -21,8 +21,8 @@ from app.models.models import Tournament, TournamentTrack
 def archive_ended_tournaments(db: Session) -> int:
     """Archive every non-archived, non-overridden tournament whose last day is
     over in its own timezone. Commits. Returns the number archived."""
-    # last_day in SQL, compared to UTC's date: no zone is a day ahead of UTC, so
-    # this keeps every tournament that has ended, and has_ended decides.
+    # last_day in SQL, compared to UTC's date: no zone's date is more than a day
+    # ahead of UTC's, so this keeps every tournament that has ended; has_ended decides.
     ended = (
         db.query(TournamentTrack.tournament_id)
         .filter(
