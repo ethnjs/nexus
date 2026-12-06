@@ -729,6 +729,7 @@ export default function BuildingsPage() {
       {/* One day: the header collapses to the title alone. */}
       <CollapsibleHeader
         heading="Buildings"
+        subheading={zoneNote}
         tabs={days.length > 1 ? headerTabs : undefined}
         activeKey={activeTrackId === null ? undefined : String(activeTrackId)}
         onChange={pickTab}

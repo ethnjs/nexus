@@ -110,10 +110,10 @@ function TrackSignupCard({
             {availability.length === 0 ? (
               <FieldValue muted>No info yet</FieldValue>
             ) : (
-              <>
+              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                 <AvailabilityDays availability={availability} allShifts={shifts} stacked />
                 {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
-              </>
+              </div>
             )}
           </PanelField>
           <PanelField label="Lunch">

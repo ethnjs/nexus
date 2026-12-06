@@ -1586,6 +1586,7 @@ export default function AssignmentsPage() {
           which is what the bar then shows. */}
         <CollapsibleHeader
           heading="Assignments"
+          subheading={zoneNote}
           tabs={simple ? undefined : headerTabs}
           activeKey={activeTrackId === null ? "all" : String(activeTrackId)}
           onChange={pickTab}

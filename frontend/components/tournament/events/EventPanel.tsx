@@ -54,7 +54,7 @@ import {
   seasonDefaultsFor,
   useSeasonEvents,
 } from "@/lib/seasonDefaults";
-import { formatTime } from "@/lib/timeFormat";
+import { formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
 import { isSimpleMode, useTournament } from "@/lib/useTournament";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
@@ -537,6 +537,10 @@ export function EventPanel({
       current?.event?.related_events ??
       [])
     : [];
+  const firstShift = current?.shifts[0];
+  const shiftZoneNote = firstShift
+    ? zoneHint(timeZone, toDateInput(firstShift.start, timeZone))
+    : null;
 
   return (
     <DockedPanel
@@ -865,6 +869,18 @@ export function EventPanel({
                     </div>
                   ))}
                 </div>
+              )}
+              {shiftZoneNote && (
+                <p
+                  style={{
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    color: "var(--color-text-secondary)",
+                    marginBottom: "10px",
+                  }}
+                >
+                  {shiftZoneNote}
+                </p>
               )}
 
               {!locked && (

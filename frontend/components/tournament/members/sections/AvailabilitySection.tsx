@@ -167,10 +167,10 @@ export function AvailabilitySection({ availability, allShifts }: AvailabilitySec
         {availability.length === 0 ? (
           <FieldValue muted>No info yet</FieldValue>
         ) : (
-          <>
+          <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
             <AvailabilityDays availability={availability} allShifts={allShifts} />
             {zoneNote && <FieldValue muted>{zoneNote}</FieldValue>}
-          </>
+          </div>
         )}
       </SectionHeading>
     </ProfileCard>

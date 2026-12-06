@@ -60,6 +60,7 @@ import { eventNameWithDivision } from "@/lib/eventDisplay";
 import { trackDetail } from "@/lib/eventTrackDetails";
 import { personName, userName } from "@/lib/personDisplay";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
+import { zoneHint } from "@/lib/timeFormat";
 import { useArchiveLock } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
@@ -93,7 +94,14 @@ export default function ZonesPage() {
   const canManageMembers = isPrivileged || hasPermission("manage_members");
   const canViewZones = canManageEvents || canManageMembers;
   const { isArchived, archivedReason } = useArchiveLock();
-  const { tracks, selectedTournament, setSelectedTournament } = useTournament();
+  const {
+    tracks,
+    selectedTournament,
+    setSelectedTournament,
+    timeZone,
+    days: tournamentDays,
+  } = useTournament();
+  const zoneNote = zoneHint(timeZone, tournamentDays[0]) ?? undefined;
   const { show } = useToast();
 
   const days = useMemo(() => tracks.filter((t) => t.is_primary), [tracks]);
@@ -647,7 +655,7 @@ export default function ZonesPage() {
   if (!canViewZones) {
     return (
       <div>
-        <CollapsibleHeader heading="Zones" />
+        <CollapsibleHeader heading="Zones" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconLock size={28} />}
@@ -661,7 +669,7 @@ export default function ZonesPage() {
   if (days.length === 0) {
     return (
       <div>
-        <CollapsibleHeader heading="Zones" />
+        <CollapsibleHeader heading="Zones" subheading={zoneNote} />
         <EmptyState
           card
           icon={<IconLocation size={28} />}
@@ -677,6 +685,7 @@ export default function ZonesPage() {
       {/* One day: the header collapses to the title alone. */}
       <CollapsibleHeader
         heading="Zones"
+        subheading={zoneNote}
         tabs={days.length > 1 ? headerTabs : undefined}
         activeKey={activeTrackId === null ? undefined : String(activeTrackId)}
         onChange={pickTab}
