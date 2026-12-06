@@ -1,7 +1,8 @@
 import os
 import re
 from contextlib import nullcontext
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
+from typing import Self
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -501,8 +502,9 @@ def pin_utc_hour(monkeypatch: pytest.MonkeyPatch, hour: int) -> datetime:
 
     class PinnedDatetime(datetime):
         @classmethod
-        def now(cls, tz=None):
-            return pinned.astimezone(tz) if tz else pinned.replace(tzinfo=None)
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            value = pinned.astimezone(tz) if tz else pinned.replace(tzinfo=None)
+            return cls.fromisoformat(value.isoformat())
 
     for module in (models, scheduler, tournament_schemas):
         monkeypatch.setattr(module, "datetime", PinnedDatetime)
