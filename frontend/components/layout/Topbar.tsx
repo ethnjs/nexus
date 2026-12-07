@@ -50,7 +50,12 @@ export function Topbar({
   // is re-inserted, not when its colors change. Moving the same node keeps React state intact.
   useEffect(() => {
     const header = headerRef.current;
-    header?.parentNode?.insertBefore(header, header.nextSibling);
+    if (!header?.parentNode) return;
+    const focused = document.activeElement;
+    header.parentNode.insertBefore(header, header.nextSibling);
+    if (focused instanceof HTMLElement && header.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    }
   }, [resolvedTheme]);
 
   return (
