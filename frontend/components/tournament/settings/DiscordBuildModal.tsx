@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -44,6 +44,12 @@ export function DiscordBuildModal({
   const [preview, setPreview] = useState<DiscordBuildPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const errorRef = useRef<HTMLDivElement>(null);
+
+  // A long preview pushes the top out of view, where a failed Confirm reports why.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [error]);
 
   useEffect(() => {
     discordApi
@@ -90,7 +96,7 @@ export function DiscordBuildModal({
       }
     >
       {error && (
-        <div style={{ marginBottom: "12px" }}>
+        <div ref={errorRef} role="alert" style={{ marginBottom: "12px" }}>
           <Banner variant="error" message={error} />
         </div>
       )}
