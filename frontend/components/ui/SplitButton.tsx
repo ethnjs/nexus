@@ -88,7 +88,10 @@ export function SplitButton({
   primaryDisabled = false,
 }: SplitButtonProps) {
   const [open, setOpen] = useState(false);
-  const dividerColor = variant === "primary" ? "rgba(255,255,255,0.24)" : "var(--color-border)";
+  const dividerColor =
+    variant === "primary"
+      ? "color-mix(in srgb, var(--color-text-inverse) 24%, transparent)"
+      : "var(--color-border)";
   const chevron = (
     <Button
       variant={variant}

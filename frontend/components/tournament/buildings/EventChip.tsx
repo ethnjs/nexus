@@ -144,8 +144,10 @@ export function EventChip({ event, roomId, flags = [], locked, onOpen, onRemove 
             borderRadius: "3px",
             color: "inherit",
             cursor: "pointer",
-            // A darkening film, as on ChipInput's ×, so it reads on every flag color.
-            boxShadow: removeHovered ? "inset 0 0 0 999px rgba(0,0,0,0.12)" : undefined,
+            // A text-colored film, as on ChipInput's ×, so it reads on every flag color.
+            boxShadow: removeHovered
+              ? "inset 0 0 0 999px color-mix(in srgb, var(--color-text-primary) 12%, transparent)"
+              : undefined,
             transition: "box-shadow 100ms ease",
           }}
         >

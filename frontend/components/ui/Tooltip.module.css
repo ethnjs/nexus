@@ -22,7 +22,7 @@
   padding: 7px 11px;
   border-radius: var(--radius-md);
   border: none;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.1)) drop-shadow(0 -2px 6px rgba(0, 0, 0, 0.1));
+  filter: var(--tooltip-shadow);
   font-family: var(--font-sans);
   font-size: 12px;
   display: flex;

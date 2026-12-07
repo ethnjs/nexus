@@ -45,7 +45,7 @@ function CountBadge({ count }: { count: number }) {
         fontSize: "11px",
         lineHeight: "18px",
         textAlign: "center",
-        background: "rgba(255,255,255,0.2)",
+        background: "color-mix(in srgb, var(--color-text-inverse) 20%, transparent)",
       }}
     >
       {count}

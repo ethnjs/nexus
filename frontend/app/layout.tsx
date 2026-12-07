@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import { Gelasio } from "next/font/google";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/site";
 import { AuthProvider } from "@/lib/useAuth";
+import { THEME_SCRIPT, ThemeProvider } from "@/lib/useTheme";
 import { ToastProvider } from "@/lib/useToast";
 import "./globals.css";
 
@@ -39,11 +40,22 @@ const gelasio = Gelasio({ subsets: ["latin"], variable: "--font-gelasio" });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} ${gelasio.variable}`}>
+    // The head script sets data-theme before hydration.
+    <html
+      lang="en"
+      className={`${GeistSans.variable} ${GeistMono.variable} ${gelasio.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: constant script, not user input */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body>
-        <AuthProvider>
-          <ToastProvider>{children}</ToastProvider>
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <ToastProvider>{children}</ToastProvider>
+          </AuthProvider>
+        </ThemeProvider>
         <Analytics />
       </body>
     </html>

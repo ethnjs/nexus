@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { TopbarCrumb } from "@/components/layout/TopbarCrumb";
 import { TournamentDropdown } from "@/components/layout/TournamentDropdown";
 import { Button } from "@/components/ui/Button";
 import { IconMenu } from "@/components/ui/Icons";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useNavDrawer } from "@/lib/useNavDrawer";
+import { useTheme } from "@/lib/useTheme";
 import styles from "./Topbar.module.css";
 
 // Shared with DockedPanel so its own header strip lines up exactly with
@@ -41,9 +43,29 @@ export function Topbar({
   showNavToggle = false,
 }: TopbarProps) {
   const { open, setOpen } = useNavDrawer();
+  const { resolvedTheme } = useTheme();
+  const headerRef = useRef<HTMLElement>(null);
+  const sampledTheme = useRef<string | null>(null);
+
+  // iOS Safari tints its status bar from this sticky bar but re-samples only when the element
+  // is re-inserted, not when its colors change. Moving the same node keeps React state intact.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header?.parentNode) return;
+    // The DOM, not resolvedTheme: hydration flips resolvedTheme without a real change.
+    const theme = document.documentElement.dataset.theme ?? "light";
+    const changed = sampledTheme.current !== null && sampledTheme.current !== theme;
+    sampledTheme.current = theme;
+    if (!changed) return;
+    const focused = document.activeElement;
+    header.parentNode.insertBefore(header, header.nextSibling);
+    if (focused instanceof HTMLElement && header.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    }
+  }, [resolvedTheme]);
 
   return (
-    <header className={styles.topbar}>
+    <header ref={headerRef} className={styles.topbar}>
       {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
           for why. Hidden on desktop, where the rail expands on hover. */}
       {showNavToggle && (

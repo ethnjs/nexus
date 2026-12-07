@@ -1,10 +1,6 @@
 "use client";
 
-// appearance: none + manual styling rather than the native OS checkbox —
-// needed to control border thickness and the unchecked background (a
-// native checkbox's box styling isn't stylable that way). Still a real
-// <input type="checkbox">, just repainted, so click/keyboard/label
-// semantics are unchanged for every existing caller.
+// A native checkbox repainted with appearance: none, since its border and unchecked fill aren't stylable.
 interface CheckboxProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -12,12 +8,6 @@ interface CheckboxProps {
   /** Width/height in px. */
   size?: number;
 }
-
-// Checkmark is hardcoded white rather than var(--color-text-inverse) —
-// CSS custom properties don't resolve inside a data: URI.
-// Vertices sit half a unit above the viewBox's midline: with the round caps
-// and 2.25 stroke, that puts the drawn ink's centre on 6,6, not the path's.
-const CHECK_SVG = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 5.5l3 3 5-5' fill='none' stroke='white' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/></svg>`;
 
 export function Checkbox({ checked, onChange, locked = false, size = 16 }: CheckboxProps) {
   const color = locked ? "var(--color-text-tertiary)" : "var(--color-text-secondary)";
@@ -46,9 +36,7 @@ export function Checkbox({ checked, onChange, locked = false, size = 16 }: Check
         borderRadius: "4px",
         border: `2px solid ${color}`,
         backgroundColor: checked ? color : "var(--color-surface)",
-        backgroundImage: checked
-          ? `url("data:image/svg+xml,${encodeURIComponent(CHECK_SVG)}")`
-          : "none",
+        backgroundImage: checked ? "var(--image-checkmark)" : "none",
         // Whole px, not 85%: a fractional image inside a fractional-height
         // row rasterises at a different subpixel phase per row, which reads
         // as the tick sitting higher on some rows than others.

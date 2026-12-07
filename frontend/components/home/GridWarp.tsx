@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { useTheme } from "@/lib/useTheme";
 
 const CELL = 48; // grid cell size, px
 const SEGMENT = 16; // px per line segment — smaller bends more smoothly
@@ -18,18 +19,20 @@ function smoothstep(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const LINE_COLOR = 0xc8c8c2; // matches --color-border-strong
-
 // Full-viewport WebGL grid that warps toward the cursor like a gravity well —
 // grid points near the cursor get pulled toward it with inverse-linear falloff.
-// `lineColor` is a hex number, since three.js can't read a CSS variable.
-export function GridWarp({ lineColor = LINE_COLOR }: { lineColor?: number }) {
+// `lineColorVar` names a color token, re-read when the theme changes since three.js can't use var().
+export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColorVar?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const materialRef = useRef<THREE.LineBasicMaterial>(null);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
+    const material = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
+    materialRef.current = material;
     let width = window.innerWidth;
     let height = window.innerHeight;
 
@@ -93,11 +96,6 @@ export function GridWarp({ lineColor = LINE_COLOR }: { lineColor?: number }) {
       geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(posArray, 3));
 
-      const material = new THREE.LineBasicMaterial({
-        color: lineColor,
-        transparent: true,
-        opacity: 0.9,
-      });
       lines = new THREE.LineSegments(geometry, material);
       scene.add(lines);
     }
@@ -172,11 +170,22 @@ export function GridWarp({ lineColor = LINE_COLOR }: { lineColor?: number }) {
       cancelAnimationFrame(frameId);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("resize", onResize);
-      renderer.dispose();
       geometry.dispose();
+      material.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      materialRef.current = null;
       container.removeChild(renderer.domElement);
     };
-  }, [lineColor]);
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    materialRef.current?.color.set(
+      getComputedStyle(container).getPropertyValue(lineColorVar).trim(),
+    );
+  }, [lineColorVar, resolvedTheme]);
 
   return <div ref={containerRef} className="absolute inset-0 pointer-events-none" />;
 }

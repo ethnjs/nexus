@@ -1,6 +1,5 @@
-// frontend/components/ui/Icons.tsx
-// Centralized SVG icon components used across NEXUS.
-// All icons accept optional size (default 16) and className/style props.
+// Icons drawn on a 640×640 viewBox are from Font Awesome Free 7 by Fonticons, Inc.
+// (https://fontawesome.com), licensed CC BY 4.0: https://fontawesome.com/license/free
 
 import type { CSSProperties } from "react";
 
@@ -195,6 +194,24 @@ export function IconShield({ size = 18, ...props }: IconProps) {
         fill="currentColor"
         fillRule="evenodd"
         d="M320 64C324.6 64 329.2 65 333.4 66.9L521.8 146.8C543.8 156.1 560.2 177.8 560.1 204C559.6 303.2 518.8 484.7 346.5 567.2C329.8 575.2 310.4 575.2 293.7 567.2C121.3 484.7 80.6 303.2 80.1 204C80 177.8 96.4 156.1 118.4 146.8L306.7 66.9C310.9 65 315.4 64 320 64zM220.5 344.7L272.6 398.7A27 27 0 0 0 312.4 397.7L430.4 261.7A27 27 0 0 0 389.6 226.3L291 340L259.5 307.3A27 27 0 0 0 220.5 344.7Z"
+      />
+    </svg>
+  );
+}
+
+export function IconPalette({ size = 18, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 640 640"
+      style={{ flexShrink: 0, ...props.style }}
+      className={props.className}
+    >
+      <path
+        fill="currentColor"
+        d="M576 320C576 320.9 576 321.8 576 322.7C575.6 359.2 542.4 384 505.9 384L408 384C381.5 384 360 405.5 360 432C360 435.4 360.4 438.7 361 441.9C363.1 452.1 367.5 461.9 371.8 471.8C377.9 485.6 383.9 499.3 383.9 513.8C383.9 545.6 362.3 574.5 330.5 575.8C327 575.9 323.5 576 319.9 576C178.5 576 63.9 461.4 63.9 320C63.9 178.6 178.6 64 320 64C461.4 64 576 178.6 576 320zM192 352C192 334.3 177.7 320 160 320C142.3 320 128 334.3 128 352C128 369.7 142.3 384 160 384C177.7 384 192 369.7 192 352zM192 256C209.7 256 224 241.7 224 224C224 206.3 209.7 192 192 192C174.3 192 160 206.3 160 224C160 241.7 174.3 256 192 256zM352 160C352 142.3 337.7 128 320 128C302.3 128 288 142.3 288 160C288 177.7 302.3 192 320 192C337.7 192 352 177.7 352 160zM448 256C465.7 256 480 241.7 480 224C480 206.3 465.7 192 448 192C430.3 192 416 206.3 416 224C416 241.7 430.3 256 448 256z"
       />
     </svg>
   );
@@ -1298,13 +1315,14 @@ export function IconClearFormatting({ size = 14, ...props }: IconProps) {
 // -------------------------------------------------------------------------
 
 // Discord's official symbol, from the brand kit at discord.com/branding. The guidelines forbid
-// recoloring or altering it, so it takes no style or className, only the two allowed colors.
+// recoloring or altering it, so it takes no style or className, only its allowed colors.
+// `inverse` is for a primary button: white on the light theme's dark button, black on the dark one.
 export function IconDiscord({
   size = 16,
   variant = "blurple",
 }: {
   size?: number;
-  variant?: "blurple" | "white";
+  variant?: "blurple" | "inverse";
 }) {
   return (
     <svg
@@ -1316,7 +1334,8 @@ export function IconDiscord({
       // presentation attributes, and an unresolved fill falls back to black.
       style={{
         flexShrink: 0,
-        fill: variant === "white" ? "var(--color-text-inverse)" : "var(--color-discord-blurple)",
+        fill:
+          variant === "inverse" ? "var(--color-discord-inverse)" : "var(--color-discord-blurple)",
       }}
     >
       <path d="M81.15,0c-1.2376,2.1973-2.3489,4.4704-3.3591,6.794-9.5975-1.4396-19.3718-1.4396-28.9945,0-.985-2.3236-2.1216-4.5967-3.3591-6.794-9.0166,1.5407-17.8059,4.2431-26.1405,8.0568C2.779,32.5304-1.6914,56.3725.5312,79.8863c9.6732,7.1476,20.5083,12.603,32.0505,16.0884,2.6014-3.4854,4.8998-7.1981,6.8698-11.0623-3.738-1.3891-7.3497-3.1318-10.8098-5.1523.9092-.6567,1.7932-1.3386,2.6519-1.9953,20.281,9.547,43.7696,9.547,64.0758,0,.8587.7072,1.7427,1.3891,2.6519,1.9953-3.4601,2.0457-7.0718,3.7632-10.835,5.1776,1.97,3.8642,4.2683,7.5769,6.8698,11.0623,11.5419-3.4854,22.3769-8.9156,32.0509-16.0631,2.626-27.2771-4.496-50.9172-18.817-71.8548C98.9811,4.2684,90.1918,1.5659,81.1752.0505l-.0252-.0505ZM42.2802,65.4144c-6.2383,0-11.4159-5.6575-11.4159-12.6535s4.9755-12.6788,11.3907-12.6788,11.5169,5.708,11.4159,12.6788c-.101,6.9708-5.026,12.6535-11.3907,12.6535ZM84.3576,65.4144c-6.2637,0-11.3907-5.6575-11.3907-12.6535s4.9755-12.6788,11.3907-12.6788,11.4917,5.708,11.3906,12.6788c-.101,6.9708-5.026,12.6535-11.3906,12.6535Z" />

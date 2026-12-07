@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { useTheme } from "@/lib/useTheme";
 
 interface NavDrawerValue {
   open: boolean;
@@ -22,12 +23,8 @@ export function useNavDrawer() {
 /**
  * Holds the mobile nav drawer's open state for one shell.
  *
- * It lives in a context rather than in the drawer component because the button
- * that opens it renders inside the Topbar, which is the drawer's sibling. The
- * toggle used to be a position:fixed overlay owned by the drawer, but a fixed
- * element is anchored to the viewport while the Topbar is sticky and anchored
- * to the document — so during overscroll (pull-to-refresh on iOS) the bar slid
- * down and the button stayed behind, visibly detaching.
+ * A context because the toggle renders in the Topbar, the drawer's sibling. It stays in the
+ * sticky bar's flow: a fixed toggle would detach from the bar during iOS overscroll.
  *
  * Wrap whatever subtree contains both the Topbar and the drawer.
  */
@@ -46,6 +43,32 @@ export function NavDrawerProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(() => ({ open, setOpen }), [open]);
+  const { resolvedTheme } = useTheme();
 
-  return <NavDrawerContext.Provider value={value}>{children}</NavDrawerContext.Provider>;
+  return (
+    <NavDrawerContext.Provider value={value}>
+      {children}
+      {/* iOS Safari tints the bar under the URL bar from a solid fixed layer on that edge, ignores
+          the translucent scrim, and re-samples only on insertion. This never paints. */}
+      <div
+        key={`${open}-${resolvedTheme}`}
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: "11px",
+          zIndex: 2147483647,
+          pointerEvents: "none",
+          // The scrims are rgba(0, 0, 0, 0.4) over the page.
+          backgroundColor: open
+            ? "color-mix(in srgb, black 40%, var(--color-bg))"
+            : "var(--color-bg)",
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+        }}
+      />
+    </NavDrawerContext.Provider>
+  );
 }
