@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { useTheme } from "@/lib/useTheme";
 
 interface NavDrawerValue {
   open: boolean;
@@ -46,6 +47,32 @@ export function NavDrawerProvider({ children }: { children: ReactNode }) {
   }
 
   const value = useMemo(() => ({ open, setOpen }), [open]);
+  const { resolvedTheme } = useTheme();
 
-  return <NavDrawerContext.Provider value={value}>{children}</NavDrawerContext.Provider>;
+  return (
+    <NavDrawerContext.Provider value={value}>
+      {children}
+      {/* iOS Safari tints the bar under the URL bar from a solid fixed layer on that edge, ignores
+          the translucent scrim, and re-samples only on insertion. This never paints. */}
+      <div
+        key={`${open}-${resolvedTheme}`}
+        aria-hidden="true"
+        style={{
+          position: "fixed",
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: "11px",
+          zIndex: 2147483647,
+          pointerEvents: "none",
+          // The scrims are rgba(0, 0, 0, 0.4) over the page.
+          backgroundColor: open
+            ? "color-mix(in srgb, black 40%, var(--color-bg))"
+            : "var(--color-bg)",
+          WebkitBackgroundClip: "text",
+          backgroundClip: "text",
+        }}
+      />
+    </NavDrawerContext.Provider>
+  );
 }
