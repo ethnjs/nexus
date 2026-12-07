@@ -16,12 +16,31 @@ from __future__ import annotations
 
 import operator
 
-from sqlalchemy import String, and_, cast, exists, func, or_, select, true
+from sqlalchemy import (
+    String,
+    Text,
+    and_,
+    cast,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    true,
+)
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Query, aliased, joinedload
 
-from app.core.filter_conditions import FILTER_GROUP_OPS
+from app.core.filter_conditions import CONTAINS_OPS, FILTER_GROUP_OPS
+from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
+from app.core.tournament.display_config import FIELD_KEY_NAMESPACE
 from app.core.tournament.onboarding import onboarding_paths
 from app.models.models import (
+    Form,
+    FormAnswer,
+    FormField,
+    FormResponse,
     MembershipPerson,
     OAuthIdentity,
     OAuthProvider,
@@ -58,6 +77,10 @@ RANK_OPS = {
     "ge": operator.ge,
     "gt": operator.gt,
 }
+_JSONPATH_RANK_OPS = {"lt": "<", "le": "<=", "eq": "==", "ge": ">=", "gt": ">"}
+
+# A custom-response value meaning "picked Other", whatever was typed into it.
+OTHER = "__other__"
 
 # Lunch-only right-hand sentinels. "Unanswered" is the one thing an EXISTS
 # over stored rows can't say by naming a value, and none/not-none exist
@@ -198,6 +221,14 @@ def _lunch_values_clause(pairs: list[tuple[str, str]]):
     return or_(*clauses) if clauses else None
 
 
+def _parse_rank(value: str) -> tuple[str, int] | None:
+    """The (op, n) of a "rank:{op}:{n}" value, or None if it isn't one."""
+    if not value.startswith(RANK_PREFIX):
+        return None
+    op, _, n = value[len(RANK_PREFIX) :].partition(":")
+    return (op, int(n)) if op in RANK_OPS and n.isdigit() else None
+
+
 def _event_preferences_clause(pairs: list[tuple[str, str]]):
     # An event ranked for one track says nothing about another, so the track
     # travels with the event. A track's rank condition (see RANK_PREFIX) is
@@ -209,9 +240,8 @@ def _event_preferences_clause(pairs: list[tuple[str, str]]):
         if not track_id.isdigit():
             continue
         if right.startswith(RANK_PREFIX):
-            op, _, n = right[len(RANK_PREFIX) :].partition(":")
-            if op in RANK_OPS and n.isdigit():
-                rank_by_track[int(track_id)] = (op, int(n))
+            if (rank := _parse_rank(right)) is not None:
+                rank_by_track[int(track_id)] = rank
         elif right == ANY or right.isdigit():
             events_by_track.setdefault(int(track_id), set()).add(right)
 
@@ -430,6 +460,176 @@ def _discord_server_clause(group: str | None, values: list[str]):
 
 
 # ---------------------------------------------------------------------------
+# Custom responses
+#
+# "field_key:{key}" filters a member's latest answer to that key, across every
+# form whose answers are on record, the same answer the members table shows.
+# Forms may ask one key as different question types, so each operator matches
+# the answers it can read and skips the rest.
+# ---------------------------------------------------------------------------
+_CHOICE_TYPES = (
+    "single_select_radio",
+    "single_select_dropdown",
+    "multi_select_checkbox",
+    "ranked_choice",
+)
+_TEXT_TYPES = ("short_text", "long_text")
+_UNANSWERED_VALUES = ("null", '""', "[]", "{}")
+
+
+def custom_field_key(field: str) -> str | None:
+    """The form field key a custom-response filter field names, or None."""
+    if not field.startswith(FIELD_KEY_NAMESPACE):
+        return None
+    return field[len(FIELD_KEY_NAMESPACE) :] or None
+
+
+def is_custom_field_key(key: str) -> bool:
+    """Whether answers to `key` are custom responses rather than a preset's own data."""
+    return not any(pattern.match(key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS)
+
+
+def _latest_answers(ctx: _Context, key: str):
+    """Each member's latest answer to `key`, as get_custom_form_answers_bulk picks it."""
+    # saves_to_account reads import_mapping in Python, so the eligible fields are found first.
+    field_ids = [
+        field.id
+        for field in ctx.session.query(FormField)
+        .join(Form, FormField.form_id == Form.id)
+        .filter(
+            Form.tournament_id == ctx.tournament.id,
+            Form.answers_on_record(),
+            FormField.field_key == key,
+        )
+        if not field.saves_to_account
+    ]
+    answers = (
+        ctx.session.query(
+            FormResponse.membership_id.label("membership_id"),
+            cast(FormAnswer.value, JSONB).label("value"),
+            func.coalesce(FormAnswer.question_type, FormField.question_type).label("question_type"),
+        )
+        .join(FormField, FormAnswer.field_id == FormField.id)
+        .join(FormResponse, FormAnswer.response_id == FormResponse.id)
+        .filter(FormAnswer.field_id.in_(field_ids), FormResponse.membership_id.is_not(None))
+        .ext(distinct_on(FormResponse.membership_id))
+        .order_by(FormResponse.membership_id, FormAnswer.answered_at.desc())
+    )
+    return answers.subquery()
+
+
+def _path_exists(value, path: str, variables: dict | None = None):
+    # Paths are built here from constants only; values travel in `variables`.
+    args = [value, literal_column(f"'{path}'::jsonpath")]
+    if variables is not None:
+        args.append(literal(variables, JSONB))
+    return func.jsonb_path_exists(*args)
+
+
+def _picked_clause(value, question_type, values: list[str], rank: tuple[str, int] | None):
+    """A choice answer picked one of `values` (option values, or OTHER), at `rank` if given.
+
+    The rank is checked on the same pick, so "Chem Lab in the top 2" isn't met by Chem Lab at 4
+    and another option at 1."""
+    options = [v for v in values if v != OTHER]
+
+    def pick(item: str) -> str:
+        tests = []
+        if options:
+            tests.append(f"(!exists({item}.text) && {item}.value == $options)")
+        if OTHER in values:
+            tests.append(f"exists({item}.text)")
+        picked = f"exists({item}.option_id)"
+        return f"{picked} && ({' || '.join(tests)})" if tests else picked
+
+    variables: dict = {"options": options}
+    if rank is not None:
+        op, n = rank
+        variables["n"] = n
+        return (question_type == "ranked_choice") & _path_exists(
+            value,
+            f"lax $.keyvalue() ? ({pick('@.value')} && @.key.double() {_JSONPATH_RANK_OPS[op]} $n)",
+            variables,
+        )
+    # A single pick is the answer itself, a checkbox's are its items and a ranking's are its
+    # values; each path finds nothing in the other shapes.
+    return question_type.in_(_CHOICE_TYPES) & or_(
+        _path_exists(value, f"lax $ ? ({pick('@')})", variables),
+        _path_exists(value, f"lax $.* ? ({pick('@')})", variables),
+    )
+
+
+def _text_is_clause(value, question_type, values: list[str]):
+    wanted = {v.strip().lower() for v in values if v != OTHER and not v.startswith(RANK_PREFIX)}
+    if not wanted:
+        return None
+    return question_type.in_(_TEXT_TYPES) & func.lower(
+        func.trim(value.op("#>>")(literal_column("'{}'::text[]")))
+    ).in_(wanted)
+
+
+def _text_contains_clause(value, needle: str):
+    """A text answer, or the text typed into an Other pick, contains `needle`, ignoring case."""
+    needle = needle.strip().lower()
+
+    def contains(text):
+        return func.strpos(func.lower(text), needle) > 0
+
+    other_text = func.jsonb_path_query(
+        value, literal_column("'lax $.text'::jsonpath")
+    ).column_valued("other_text")
+    return or_(
+        (func.jsonb_typeof(value) == "string")
+        & contains(value.op("#>>")(literal_column("'{}'::text[]"))),
+        exists(
+            select(literal(1)).where(contains(other_text.op("#>>")(literal_column("'{}'::text[]"))))
+        ),
+    )
+
+
+def _custom_answer_clause(ctx: _Context, key: str, op: str, values: list[str]):
+    latest = _latest_answers(ctx, key)
+    value, question_type = latest.c.value, latest.c.question_type
+
+    def members(predicate):
+        if predicate is None:
+            return None
+        return TournamentMembership.id.in_(select(latest.c.membership_id).where(predicate))
+
+    if op in ("empty", "not_empty"):
+        answered = members(cast(value, Text).not_in(_UNANSWERED_VALUES))
+        return ~answered if op == "empty" else answered
+
+    if op in CONTAINS_OPS:
+        needles = [v for v in values if v.strip()]
+        if not needles:
+            return None
+        if op == "contains_all_of":
+            return and_(*(members(_text_contains_clause(value, n)) for n in needles))
+        matched = members(or_(*(_text_contains_clause(value, n) for n in needles)))
+        return ~matched if op == "contains_none_of" else matched
+
+    rank = next((r for v in values if (r := _parse_rank(v)) is not None), None)
+    picked = [v for v in values if not v.startswith(RANK_PREFIX)]
+
+    def any_of(chosen: list[str]):
+        if not chosen and rank is None:
+            return None
+        clauses = [_picked_clause(value, question_type, chosen, rank)]
+        if rank is None and (text_is := _text_is_clause(value, question_type, chosen)) is not None:
+            clauses.append(text_is)
+        return members(or_(*clauses))
+
+    if op == "all_of":
+        each = [clause for v in picked if (clause := any_of([v])) is not None]
+        return and_(*each) if each else None
+    clause = any_of(picked)
+    if clause is None:
+        return None
+    return ~clause if op == "none_of" else clause
+
+
+# ---------------------------------------------------------------------------
 # Filter conditions
 #
 # The roster's filter is a FilterGroup (see filter_conditions.py). Paired
@@ -460,6 +660,7 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     # nothing rather than as a state.
     "discord_server": frozenset({"any_of"}),
 }
+CUSTOM_FIELD_OPS = _MANY_OPS | CONTAINS_OPS
 
 
 # Experience rows exist only on an account, so these never match a member pending on their own
@@ -476,7 +677,12 @@ def _accepted_only(field: str, clause):
 
 def roster_condition_problem(condition: FilterCondition) -> str | None:
     """Why the roster can't apply `condition`, or None if it can."""
-    ops = ROSTER_FIELD_OPS.get(condition.field)
+    if (key := custom_field_key(condition.field)) is not None:
+        if not is_custom_field_key(key):
+            return f"Unknown filter '{condition.field}'"
+        ops = CUSTOM_FIELD_OPS
+    else:
+        ops = ROSTER_FIELD_OPS.get(condition.field)
     if ops is None:
         return f"Unknown filter '{condition.field}'"
     if condition.op not in ops:
@@ -596,6 +802,8 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
 def _condition_clause(ctx: _Context, condition: FilterCondition):
     if roster_condition_problem(condition) is not None:
         return None
+    if (key := custom_field_key(condition.field)) is not None:
+        return _custom_answer_clause(ctx, key, condition.op, condition.values)
     if condition.op in ("empty", "not_empty"):
         present = _accepted_only(
             condition.field, _present_clause(ctx, condition.field, condition.group)
@@ -925,6 +1133,8 @@ def build_filter_options(db, tournament) -> dict:
         .distinct()
     }
 
+    custom_fields = _custom_field_groups(db, tournament, unslug)
+
     # Roles aren't here: the members page already holds the tournament's role
     # list for the roles editor, so refetching it would be a second source.
     discord_server_tracks = {str(link.track_id) for link in roster_links(db, tournament.id)}
@@ -933,6 +1143,7 @@ def build_filter_options(db, tournament) -> dict:
         "discord_servers": [track for track in tracks if track["value"] in discord_server_tracks],
         "shift_days": list(shift_days.values()),
         "lunch_categories": lunch_categories,
+        "custom_fields": custom_fields,
         "event_preferences": event_preferences,
         # Per track, the events someone can be assigned to there.
         "assignments": [
@@ -1051,6 +1262,49 @@ def _lunch_groups(db, fields, scoped, unslug, lunch_pattern, free_text_types) ->
         group.pop("free_text")
 
     return [groups[category] for category in sorted(groups)]
+
+
+def _custom_field_groups(db, tournament, unslug) -> list[dict]:
+    """Each custom response key with the question types it was asked as and, for choice questions,
+    its options merged by stored value under the newest form's label."""
+    groups: dict[str, dict] = {}
+    for field in (
+        db.query(FormField)
+        .join(Form, FormField.form_id == Form.id)
+        .filter(
+            Form.tournament_id == tournament.id,
+            Form.answers_on_record(),
+        )
+        .order_by(Form.created_at, FormField.order)
+    ):
+        if field.saves_to_account or not is_custom_field_key(field.field_key):
+            continue
+        group = groups.setdefault(
+            field.field_key,
+            {
+                "value": field.field_key,
+                "label": unslug(field.field_key),
+                "question_types": [],
+                "options": {},
+                "has_other": False,
+            },
+        )
+        if field.question_type not in group["question_types"]:
+            group["question_types"].append(field.question_type)
+        if field.question_type not in _CHOICE_TYPES:
+            continue
+        for option in (field.config or {}).get("options", []):
+            if option.get("is_other"):
+                group["has_other"] = True
+            elif isinstance(option.get("value"), str):
+                group["options"][option["value"]] = option.get("label") or option["value"]
+    return [
+        {
+            **group,
+            "options": [{"value": v, "label": label} for v, label in group["options"].items()],
+        }
+        for _, group in sorted(groups.items())
+    ]
 
 
 def _looks_dietary(category: str) -> bool:

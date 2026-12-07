@@ -191,6 +191,12 @@ def test_put_display_config_saves_filter_conditions(client, td_user, td_tourname
                 "conditions": [
                     {"field": "role", "group": None, "op": "any_of", "values": ["3"]},
                     {"field": "affiliation", "group": None, "op": "empty", "values": []},
+                    {
+                        "field": "field_key:shirt",
+                        "group": None,
+                        "op": "contains_any_of",
+                        "values": ["xl"],
+                    },
                 ],
             },
         ],
@@ -217,6 +223,9 @@ def test_put_display_config_saves_filter_conditions(client, td_user, td_tourname
         {"field": "track", "values": ["declined"]},
         {"field": "role", "group": "7", "values": ["3"]},
         {"field": "age", "op": "empty"},
+        {"field": "field_key:", "values": ["x"]},
+        {"field": "field_key:lunch_1_dietary", "values": ["x"]},
+        {"field": "role", "op": "contains_any_of", "values": ["x"]},
     ],
 )
 def test_put_display_config_rejects_malformed_filter(client, td_user, td_tournament, condition):
@@ -631,6 +640,7 @@ def test_get_display_config_catalog_bare_tournament(client, td_user, td_tourname
     assert [c["key"] for c in body["columns"]] == [
         "email",
         "phone",
+        "discord",
         "account_age",
         "joined",
         "method",

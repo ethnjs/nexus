@@ -1,6 +1,7 @@
 """Tests for /tournaments/{tournament_id}/memberships endpoints."""
 
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 
 import pytest
 from sqlalchemy import null
@@ -339,7 +340,8 @@ def test_each_group_alone_reads_nothing_unrequested(group, client, td_user, td_t
     login(client, "td@test.com", "tdpass")
 
     base = f"/tournaments/{td_tournament.id}/members"
-    for path in ("/", f"/{m.id}/", "/me/"):
+    assert client.post(f"{base}/query/", json={"fields": [group]}).status_code == 200
+    for path in (f"/{m.id}/", "/me/"):
         assert client.get(f"{base}{path}?fields={group}").status_code == 200
 
 
@@ -1751,6 +1753,169 @@ class TestRosterFilterConditions:
             f"/tournaments/{td_tournament.id}/members/query/", json={"filter": {"conditions": "x"}}
         )
         assert res.status_code == 422
+
+
+class TestCustomResponseFilters:
+    """`field_key:{key}` conditions, matched against each member's latest answer to the key."""
+
+    def _roster(self, client, tournament_id, *conditions) -> set[str]:
+        res = client.post(
+            f"/tournaments/{tournament_id}/members/query/",
+            json={"filter": {"conditions": list(conditions)}},
+        )
+        assert res.status_code == 200, res.json()
+        return {r["user"]["email"] for r in res.json()} - {"td@test.com"}
+
+    def _members(self, db, tournament_id, *names):
+        return [
+            _make_membership(
+                db, tournament_id, _db_user_for_filter(db, f"{name}@example.com").id
+            ).user_id
+            for name in names
+        ]
+
+    @staticmethod
+    def _pick(value, text=None) -> dict:
+        snapshot = {"option_id": f"id_{value}", "value": value, "label": value.title()}
+        return snapshot if text is None else {**snapshot, "value": text, "text": text}
+
+    def test_latest_answer_decides_across_forms_including_archived(
+        self, client, db, td_user, td_tournament
+    ):
+        [alice] = self._members(db, td_tournament.id, "alice")
+        live = _make_form(db, td_user, td_tournament.id)
+        archived = _make_form(db, td_user, td_tournament.id, status="archived")
+        draft = _make_form(db, td_user, td_tournament.id, status="draft")
+        older = _make_answer(
+            db, alice, live, _make_field(db, live, field_key="shirt"), self._pick("xl")
+        )
+        newer = _make_answer(
+            db, alice, archived, _make_field(db, archived, field_key="shirt"), self._pick("m")
+        )
+        unpublished = _make_answer(
+            db, alice, draft, _make_field(db, draft, field_key="shirt"), self._pick("s")
+        )
+        older.answered_at = datetime(2026, 1, 1, tzinfo=UTC)
+        newer.answered_at = datetime(2026, 2, 1, tzinfo=UTC)
+        unpublished.answered_at = datetime(2026, 3, 1, tzinfo=UTC)
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        assert self._roster(client, td_tournament.id, _cond("field_key:shirt", "m")) == {
+            "alice@example.com"
+        }
+        assert self._roster(client, td_tournament.id, _cond("field_key:shirt", "xl", "s")) == set()
+
+    def test_choice_operators(self, client, db, td_user, td_tournament):
+        alice, bob, carol, _ = self._members(db, td_tournament.id, "alice", "bob", "carol", "dave")
+        form = _make_form(db, td_user, td_tournament.id)
+        field = _make_field(db, form, field_key="diet", question_type="multi_select_checkbox")
+        _make_answer(db, alice, form, field, [self._pick("vegan"), self._pick("halal")])
+        _make_answer(db, bob, form, field, [self._pick("vegan")])
+        _make_answer(db, carol, form, field, [self._pick("other", text="Pescatarian, mostly")])
+
+        login(client, "td@test.com", "tdpass")
+        roster = partial(self._roster, client, td_tournament.id)
+        key = "field_key:diet"
+        assert roster(_cond(key, "vegan")) == {"alice@example.com", "bob@example.com"}
+        assert roster(_cond(key, "vegan", "halal", op="all_of")) == {"alice@example.com"}
+        assert roster(_cond(key, "halal", op="none_of")) == {
+            "bob@example.com",
+            "carol@example.com",
+            "dave@example.com",
+        }
+        # Other's typed text is not an option value, but the Other entry and the text filters find it.
+        assert roster(_cond(key, "Pescatarian, mostly")) == set()
+        assert roster(_cond(key, "__other__")) == {"carol@example.com"}
+        assert roster(_cond(key, "PESCA", op="contains_any_of")) == {"carol@example.com"}
+        assert roster(_cond(key, op="empty")) == {"dave@example.com"}
+
+    def test_text_operators(self, client, db, td_user, td_tournament):
+        alice, bob, _ = self._members(db, td_tournament.id, "alice", "bob", "carol")
+        form = _make_form(db, td_user, td_tournament.id)
+        field = _make_field(db, form, field_key="notes", question_type="short_text")
+        _make_answer(db, alice, form, field, "Loves chemistry")
+        _make_answer(db, bob, form, field, "Physics only")
+
+        login(client, "td@test.com", "tdpass")
+        roster = partial(self._roster, client, td_tournament.id)
+        key = "field_key:notes"
+        assert roster(_cond(key, " loves CHEMISTRY")) == {"alice@example.com"}
+        assert roster(_cond(key, "Loves", op="none_of")) == {
+            "alice@example.com",
+            "bob@example.com",
+            "carol@example.com",
+        }
+        assert roster(_cond(key, "chem", "love", op="contains_all_of")) == {"alice@example.com"}
+        assert roster(_cond(key, "chem", "phys", op="contains_all_of")) == set()
+        assert roster(_cond(key, "zzz", "phys", op="contains_any_of")) == {"bob@example.com"}
+        assert roster(_cond(key, "chem", op="contains_none_of")) == {
+            "bob@example.com",
+            "carol@example.com",
+        }
+        assert roster(_cond(key, op="not_empty")) == {"alice@example.com", "bob@example.com"}
+
+    def test_ranked_rank_counts_on_the_same_pick(self, client, db, td_user, td_tournament):
+        alice, bob, _ = self._members(db, td_tournament.id, "alice", "bob", "carol")
+        form = _make_form(db, td_user, td_tournament.id)
+        field = _make_field(db, form, field_key="events", question_type="ranked_choice")
+        _make_answer(db, alice, form, field, {"1": self._pick("chem"), "2": self._pick("bio")})
+        # Bob ranks Chem only 4th, with something else 1st: "Chem in the top 2" isn't him.
+        _make_answer(db, bob, form, field, {"1": self._pick("bio"), "4": self._pick("chem")})
+
+        login(client, "td@test.com", "tdpass")
+        roster = partial(self._roster, client, td_tournament.id)
+        key = "field_key:events"
+        assert roster(_cond(key, "chem", "rank:le:2")) == {"alice@example.com"}
+        assert roster(_cond(key, "chem", "rank:eq:4")) == {"bob@example.com"}
+        assert roster(_cond(key, "rank:eq:2")) == {"alice@example.com"}
+        assert roster(_cond(key, "chem", "rank:le:2", op="none_of")) == {
+            "bob@example.com",
+            "carol@example.com",
+        }
+        assert roster(_cond(key, "chem")) == {"alice@example.com", "bob@example.com"}
+
+    def test_filter_options_merge_each_keys_questions(self, client, db, td_user, td_tournament):
+        older = _make_form(db, td_user, td_tournament.id)
+        newer = _make_form(db, td_user, td_tournament.id, status="archived")
+        newer.created_at = older.created_at + timedelta(days=1)
+
+        def options(*pairs):
+            return [{"option_id": f"id_{v}", "value": v, "label": label} for v, label in pairs]
+
+        _make_field(
+            db,
+            older,
+            field_key="shirt",
+            config={"options": [*options(("m", "Medium"), ("l", "Large"))]},
+        )
+        _make_field(
+            db,
+            newer,
+            field_key="shirt",
+            config={
+                "options": [
+                    *options(("m", "M")),
+                    {"option_id": "o", "value": "Other", "label": "Other", "is_other": True},
+                ]
+            },
+        )
+        text = _make_form(db, td_user, td_tournament.id)
+        _make_field(db, text, field_key="shirt", question_type="short_text")
+        _make_field(db, text, order=2, field_key="lunch_1_dietary", question_type="short_text")
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        body = client.get(f"/tournaments/{td_tournament.id}/members/filter-options/").json()
+        assert body["custom_fields"] == [
+            {
+                "value": "shirt",
+                "label": "Shirt",
+                "question_types": ["single_select_dropdown", "short_text"],
+                "options": [{"value": "m", "label": "M"}, {"value": "l", "label": "Large"}],
+                "has_other": True,
+            }
+        ]
 
 
 def test_search_memberships_by_role_id(client, td_user, td_tournament, db):

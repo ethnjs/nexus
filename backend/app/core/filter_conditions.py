@@ -13,9 +13,12 @@ DATE_OPS = frozenset({"before", "after"})
 DAY_COUNT_OPS = frozenset({"within_last", "within_next"})
 # A time-of-day range, ["HH:mm" or "", "HH:mm" or ""]: either end may be open.
 TIME_RANGE_OPS = frozenset({"between"})
+# Case-insensitive substring matches on typed text.
+CONTAINS_OPS = frozenset({"contains_any_of", "contains_all_of", "contains_none_of"})
 FILTER_OPS = (
     frozenset({"any_of", "all_of", "none_of"})
     | VALUELESS_OPS
+    | CONTAINS_OPS
     | DATE_OPS
     | DAY_COUNT_OPS
     | TIME_RANGE_OPS
@@ -33,7 +36,10 @@ ConditionCheck = Callable[[FilterCondition], str | None]
 def _validate_condition(
     condition: FilterCondition, known_fields: frozenset[str], check: ConditionCheck | None
 ) -> None:
-    if condition.field not in known_fields:
+    # A known key ending in ":" is a namespace: "field_key:" covers every "field_key:{key}".
+    if condition.field not in known_fields and not any(
+        key.endswith(":") and condition.field.startswith(key) for key in known_fields
+    ):
         _reject(f"Unknown filter '{condition.field}'")
     if check is not None and (problem := check(condition)):
         _reject(problem)

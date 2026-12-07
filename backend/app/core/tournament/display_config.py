@@ -141,8 +141,12 @@ KNOWN_FILTER_KEYS = frozenset(
         "affiliation",
         "year_level",
         "onboarding",
+        "status",
+        "join_method",
         "discord",
         "discord_server",
+        # Custom responses, one filter per form field key.
+        "field_key:",
     }
 )
 
