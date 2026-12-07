@@ -332,7 +332,7 @@ function TrackDiscord({
           alignEnd
         >
           <Button variant="primary" onClick={install} disabled={locked}>
-            <IconDiscord variant="white" /> Add to Discord
+            <IconDiscord variant="inverse" /> Add to Discord
           </Button>
         </SettingsRow>
       </SettingsSection>
