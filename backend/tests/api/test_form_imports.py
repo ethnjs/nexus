@@ -444,7 +444,7 @@ def test_dry_run_reports_and_import_writes(client, db, td_user, td_tournament, o
     entry = db.query(AuditLogEntry).filter_by(action="form_imported").one()
     assert entry.extra_data["invited_user_ids"] == [ann.id]
     # Invited marks only the account the import created; both are pending.
-    roster = client.get(f"/tournaments/{td_tournament.id}/members/").json()
+    roster = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
     assert {m["user"]["email"] for m in roster if m["is_invited"]} == {"ann@example.com"}
     assert {m["user"]["email"] for m in roster if m["is_pending"]} == {
         "ann@example.com",

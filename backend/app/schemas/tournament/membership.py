@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 from app.core.phone import normalize_phone
 from app.schemas.person import PersonRefResponse
 from app.schemas.tournament.assignment import AssignmentRead
+from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
 from app.schemas.user import STUDENT_STATUS, MemberUserRead, UserFullResponse
@@ -86,6 +87,18 @@ class MembershipCoordinatorUpdate(BaseModel):
     is_guest: bool | None = None
     # With is_guest false on a guest: email them to sign up or sign in and accept.
     send_email: bool = False
+
+
+class MembersQuery(BaseModel):
+    # The display_config surface to render for: drops hidden items and, when `fields` is
+    # absent, decides which groups to load.
+    surface: str | None = None
+    # Omitted means everything, or what `surface` implies; [] means identity only.
+    fields: list[str] | None = None
+    filter: FilterGroup | None = None
+    role_id: int | None = None
+    exclude_role_id: int | None = None
+    max_rank: int | None = None
 
 
 class MembershipJoinCodeInfo(BaseModel):

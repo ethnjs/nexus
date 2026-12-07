@@ -1,6 +1,5 @@
 """Tests for /tournaments/{tournament_id}/memberships endpoints."""
 
-import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -180,7 +179,7 @@ def test_list_memberships(client, td_user, td_tournament, db):
     _make_membership(db, td_tournament.id, u1["id"])
     _make_membership(db, td_tournament.id, u2["id"])
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={})
     assert response.status_code == 200
     # td_user's own membership (from tournament creation) + the two above
     assert len(response.json()) >= 2
@@ -198,8 +197,12 @@ def test_fields_narrows_to_the_named_groups(client, td_user, td_tournament, db):
     _make_membership(db, td_tournament.id, u["id"], notes="Allergic to nuts")
     login(client, "td@test.com", "tdpass")
 
-    url = f"/tournaments/{td_tournament.id}/members/?fields=contact"
-    row = next(r for r in client.get(url).json() if r["user"]["id"] == u["id"])
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r
+        for r in client.post(url, json={"fields": ["contact"]}).json()
+        if r["user"]["id"] == u["id"]
+    )
 
     assert row["user"]["email"] == u["email"]
     # Identity is not a group — it comes without being asked for.
@@ -268,7 +271,9 @@ def test_onboarding_group_lists_the_members_path(client, td_user, td_tournament,
             step(steps[2], "archived", True),
         ],
     }
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=onboarding").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["onboarding"]}
+    ).json()
     row = next(r for r in rows if r["user"]["id"] == u["id"])
     assert row["onboarding"] == expected
     detail = client.get(
@@ -283,7 +288,9 @@ def test_onboarding_group_is_null_without_live_steps(client, td_user, td_tournam
     _make_membership(db, td_tournament.id, u["id"])
     login(client, "td@test.com", "tdpass")
 
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=onboarding").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["onboarding"]}
+    ).json()
     row = next(r for r in rows if r["user"]["id"] == u["id"])
     assert row["onboarding"] is None
 
@@ -297,7 +304,9 @@ def test_profile_lists_this_tournaments_roles_without_the_roles_group(
     db.commit()
     login(client, "td@test.com", "tdpass")
 
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=profile").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["profile"]}
+    ).json()
     row = next(r for r in rows if r["user"]["id"] == other_user.id)
     here = next(
         t for t in row["user"]["tournament_memberships"] if t["tournament_id"] == td_tournament.id
@@ -341,8 +350,10 @@ def test_empty_fields_returns_identity_only(client, td_user, td_tournament, db):
     _make_membership(db, td_tournament.id, u["id"])
     login(client, "td@test.com", "tdpass")
 
-    url = f"/tournaments/{td_tournament.id}/members/?fields="
-    row = next(r for r in client.get(url).json() if r["user"]["id"] == u["id"])
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"fields": []}).json() if r["user"]["id"] == u["id"]
+    )
     assert row["user"]["first_name"] == "Alice"
     assert "email" not in row["user"]
     assert "roles" not in row
@@ -358,7 +369,7 @@ def test_omitting_fields_still_returns_everything(client, td_user, td_tournament
 
     row = next(
         r
-        for r in client.get(f"/tournaments/{td_tournament.id}/members/").json()
+        for r in client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
         if r["user"]["id"] == u["id"]
     )
     for key in (
@@ -379,7 +390,9 @@ def test_unknown_field_group_is_rejected(client, td_user, td_tournament, db):
     """A typo must fail loudly — a silently dropped section is indistinguishable
     from a member having no data."""
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?fields=contact,rolez")
+    response = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["contact", "rolez"]}
+    )
     assert response.status_code == 422
     assert "rolez" in response.json()["detail"]
 
@@ -423,8 +436,12 @@ def test_explicit_fields_wins_over_the_surface_preset(client, td_user, td_tourna
     login(client, "td@test.com", "tdpass")
 
     # members_table's defaults imply contact + membership + roles.
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table&fields=notes"
-    row = next(r for r in client.get(url).json() if r["user"]["id"] == u["id"])
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r
+        for r in client.post(url, json={"surface": "members_table", "fields": ["notes"]}).json()
+        if r["user"]["id"] == u["id"]
+    )
     assert "notes" in row
     assert "roles" not in row
     assert "email" not in row["user"]
@@ -438,7 +455,7 @@ def test_list_memberships_roster_shape(client, td_user, td_tournament, db):
     u = _make_user(db, "alice@example.com")
     _make_membership(db, td_tournament.id, u["id"], notes="Allergic to nuts")
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={})
     assert response.status_code == 200
     row = next(m for m in response.json() if m["user"]["id"] == u["id"])
     assert row["user"]["email"] == u["email"]
@@ -463,7 +480,9 @@ def test_list_memberships_includes_track_statuses(client, td_user, td_tournament
 
     login(client, "td@test.com", "tdpass")
     row = next(
-        r for r in client.get(f"/tournaments/{td_tournament.id}/members/").json() if r["id"] == m.id
+        r
+        for r in client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
+        if r["id"] == m.id
     )
     assert row["track_statuses"] == [
         {
@@ -508,8 +527,10 @@ def test_list_memberships_applies_the_requested_surface_config(client, td_user, 
     )
 
     login(client, "td@test.com", "tdpass")
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table"
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert row["track_statuses"] == []
 
 
@@ -532,7 +553,9 @@ def test_list_memberships_without_a_surface_is_unfiltered(client, td_user, td_to
 
     login(client, "td@test.com", "tdpass")
     row = next(
-        r for r in client.get(f"/tournaments/{td_tournament.id}/members/").json() if r["id"] == m.id
+        r
+        for r in client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
+        if r["id"] == m.id
     )
     assert [t["track_id"] for t in row["track_statuses"]] == [track.id]
 
@@ -562,8 +585,10 @@ def test_list_memberships_enriches_only_configured_columns(client, td_user, td_t
     db.commit()
     login(client, "td@test.com", "tdpass")
 
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table"
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert "lunch" not in row
 
     set_display_config(
@@ -578,7 +603,9 @@ def test_list_memberships_enriches_only_configured_columns(client, td_user, td_t
             }
         },
     )
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert [entry["value"] for entry in row["lunch"]] == ["pizza"]
 
 
@@ -590,8 +617,10 @@ def test_members_table_carries_email_without_email_column(client, td_user, td_to
     set_display_config(db, td_tournament, td_user, {"members_table": {"columns": ["joined"]}})
     login(client, "td@test.com", "tdpass")
 
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table"
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert row["user"]["email"] == "alice@example.com"
 
 
@@ -629,8 +658,10 @@ def test_availability_column_carries_shifts_with_their_local_day(
     )
 
     login(client, "td@test.com", "tdpass")
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table"
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert row["availability"] == [
         {
             "shift_id": shift.id,
@@ -658,8 +689,10 @@ def test_list_memberships_age_column_still_respects_consent(client, td_user, td_
     set_display_config(db, td_tournament, td_user, {"members_table": {"columns": ["age"]}})
 
     login(client, "td@test.com", "tdpass")
-    url = f"/tournaments/{td_tournament.id}/members/?surface=members_table"
-    row = next(r for r in client.get(url).json() if r["id"] == m.id)
+    url = f"/tournaments/{td_tournament.id}/members/query/"
+    row = next(
+        r for r in client.post(url, json={"surface": "members_table"}).json() if r["id"] == m.id
+    )
     assert "is_over_18" not in row
 
 
@@ -669,7 +702,7 @@ class TestRosterRoleTracks:
     tournament-wide."""
 
     def _roles_for(self, client, tournament_id, email):
-        res = client.get(f"/tournaments/{tournament_id}/members/")
+        res = client.post(f"/tournaments/{tournament_id}/members/query/", json={})
         assert res.status_code == 200, res.json()
         row = next(r for r in res.json() if r["user"]["email"] == email)
         return {r["label"]: r for r in row["roles"]}
@@ -722,11 +755,9 @@ class TestRosterFilters:
     """Filters match against data the roster response doesn't carry, so they
     run in SQL. Conditions AND; values within one condition OR."""
 
-    def _roster(self, client, tournament_id, *conditions, q=None):
-        params = {"filter": json.dumps({"op": "and", "conditions": list(conditions)})}
-        if q is not None:
-            params["q"] = q
-        res = client.get(f"/tournaments/{tournament_id}/members/", params=params)
+    def _roster(self, client, tournament_id, *conditions):
+        group = {"op": "and", "conditions": list(conditions)}
+        res = client.post(f"/tournaments/{tournament_id}/members/query/", json={"filter": group})
         assert res.status_code == 200, res.json()
         return {r["user"]["email"] for r in res.json()}
 
@@ -1408,18 +1439,6 @@ class TestRosterFilters:
         )
         assert self._roster(client, td_tournament.id, _cond("year_level", 1)) == set()
 
-    def test_affiliation_filter_combines_with_name_search(self, client, db, td_user, td_tournament):
-        """The search joins User into the outer query; the filter's EXISTS must
-        still check each member's own profile."""
-        self._profiled_members(db, td_tournament.id)
-
-        login(client, "td@test.com", "tdpass")
-        assert self._roster(client, td_tournament.id, _cond("affiliation", "UCLA"), q="frosh") == {
-            "frosh@example.com"
-        }
-        acme = _cond("affiliation", "Acme")
-        assert self._roster(client, td_tournament.id, acme, q="frosh") == set()
-
     def test_affiliation_filter_options(self, client, db, td_user, td_tournament):
         """The school and the employers spelled like it are one option, under
         the school's spelling."""
@@ -1518,14 +1537,17 @@ class TestRosterFilters:
 def test_list_memberships_requires_manage_members(client, td_user, other_tournament, db):
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
-    assert client.get(f"/tournaments/{other_tournament.id}/members/").status_code == 403
+    assert (
+        client.post(f"/tournaments/{other_tournament.id}/members/query/", json={}).status_code
+        == 403
+    )
 
 
 def test_list_memberships_no_membership_in_tournament(client, td_user):
     """Membership existence check fires before permission — 404, not 403, so
     a tournament the user isn't in never leaks its existence."""
     login(client, "td@test.com", "tdpass")
-    assert client.get("/tournaments/9999/members/").status_code == 404
+    assert client.post("/tournaments/9999/members/query/", json={}).status_code == 404
 
 
 def test_list_memberships_includes_roles(client, td_user, td_tournament, db):
@@ -1536,7 +1558,7 @@ def test_list_memberships_includes_roles(client, td_user, td_tournament, db):
     user = db.query(UserModel).filter(UserModel.id == u["id"]).first()
     membership = grant_role(db, td_tournament, user, "Volunteer")
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={})
     assert response.status_code == 200
     row = next(m for m in response.json() if m["id"] == membership.id)
     assert [r["label"] for r in row["roles"]] == ["Volunteer"]
@@ -1566,9 +1588,7 @@ class TestRosterFilterConditions:
     """The `filter` param: a tree of conditions, with negation and emptiness."""
 
     def _roster(self, client, tournament_id, group: dict) -> set[str]:
-        res = client.get(
-            f"/tournaments/{tournament_id}/members/", params={"filter": json.dumps(group)}
-        )
+        res = client.post(f"/tournaments/{tournament_id}/members/query/", json={"filter": group})
         assert res.status_code == 200, res.json()
         return {r["user"]["email"] for r in res.json()} - {"td@test.com"}
 
@@ -1727,68 +1747,10 @@ class TestRosterFilterConditions:
 
     def test_malformed_filter_is_422(self, client, td_user, td_tournament):
         login(client, "td@test.com", "tdpass")
-        res = client.get(f"/tournaments/{td_tournament.id}/members/", params={"filter": "{"})
+        res = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/", json={"filter": {"conditions": "x"}}
+        )
         assert res.status_code == 422
-
-
-def test_search_params_combine_with_roster_filters(client, td_user, td_tournament, db):
-    """The point of folding the two routes together: a name search and a
-    member-data filter are now expressible in one request, which they never
-    were while they lived on separate endpoints."""
-    from app.models.models import TournamentMembershipTrackStatus, TournamentTrack
-
-    track = TournamentTrack(tournament_id=td_tournament.id, name="Test Writing")
-    db.add(track)
-    db.flush()
-    for email, first, confirmed in [
-        ("ana@example.com", "Ana", True),
-        ("anil@example.com", "Anil", False),
-        ("bea@example.com", "Bea", True),
-    ]:
-        u = _make_user(db, email, first_name=first)
-        m = _make_membership(db, td_tournament.id, u["id"])
-        if confirmed:
-            db.add(
-                TournamentMembershipTrackStatus(
-                    membership_id=m.id,
-                    track_id=track.id,
-                    status="confirmed",
-                )
-            )
-    db.commit()
-
-    login(client, "td@test.com", "tdpass")
-    confirmed = _cond("track", "confirmed", group=track.id)
-    params = {"q": "an", "filter": json.dumps({"op": "and", "conditions": [confirmed]})}
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/", params=params).json()
-    names = sorted(r["user"]["first_name"] for r in rows)
-    assert names == ["Ana"]
-
-
-def test_search_memberships_by_name(client, td_user, td_tournament, db):
-    zed = _make_user(db, "zed@example.com", first_name="Zed", last_name="Zephyr")
-    priya = _make_user(db, "priya@example.com", first_name="Priya", last_name="Patel")
-    _make_membership(db, td_tournament.id, zed["id"])
-    _make_membership(db, td_tournament.id, priya["id"])
-    login(client, "td@test.com", "tdpass")
-
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?q=Priya")
-    assert response.status_code == 200
-    emails = [m["user"]["email"] for m in response.json()]
-    assert emails == ["priya@example.com"]
-
-
-def test_search_memberships_by_email(client, td_user, td_tournament, db):
-    zed = _make_user(db, "zed@example.com", first_name="Zed", last_name="Zephyr")
-    priya = _make_user(db, "priya@example.com", first_name="Priya", last_name="Patel")
-    _make_membership(db, td_tournament.id, zed["id"])
-    _make_membership(db, td_tournament.id, priya["id"])
-    login(client, "td@test.com", "tdpass")
-
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?q=zed@example")
-    assert response.status_code == 200
-    emails = [m["user"]["email"] for m in response.json()]
-    assert emails == ["zed@example.com"]
 
 
 def test_search_memberships_by_role_id(client, td_user, td_tournament, db):
@@ -1800,7 +1762,9 @@ def test_search_memberships_by_role_id(client, td_user, td_tournament, db):
     login(client, "td@test.com", "tdpass")
 
     role_id = get_role_id_by_label(db, td_tournament.id, "Volunteer")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?role_id={role_id}")
+    response = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"role_id": role_id}
+    )
     assert response.status_code == 200
     emails = [m["user"]["email"] for m in response.json()]
     assert emails == ["coach@example.com"]
@@ -1812,7 +1776,9 @@ def test_search_memberships_exclude_role_id(client, td_user, td_tournament, db):
     role_id = get_role_id_by_label(db, td_tournament.id, "Tournament Director")
     login(client, "td@test.com", "tdpass")
 
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?exclude_role_id={role_id}")
+    response = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"exclude_role_id": role_id}
+    )
     assert response.status_code == 200
     emails = [m["user"]["email"] for m in response.json()]
     assert "td@test.com" not in emails
@@ -1822,7 +1788,7 @@ def test_search_memberships_no_filters_returns_all(client, td_user, td_tournamen
     zed = _make_user(db, "zed@example.com")
     _make_membership(db, td_tournament.id, zed["id"])
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={})
     assert response.status_code == 200
     assert len(response.json()) >= 2
 
@@ -1860,7 +1826,7 @@ def test_search_memberships_max_rank_excludes_equal_and_higher_authority(
     grant_role(db, td_tournament, junior, "Junior Staff")
 
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?max_rank=50")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={"max_rank": 50})
     assert response.status_code == 200
     emails = [m["user"]["email"] for m in response.json()]
 
@@ -1877,7 +1843,7 @@ def test_search_memberships_max_rank_keeps_roleless_members(client, td_user, td_
     _make_membership(db, td_tournament.id, roleless["id"])
 
     login(client, "td@test.com", "tdpass")
-    response = client.get(f"/tournaments/{td_tournament.id}/members/?max_rank=50")
+    response = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={"max_rank": 50})
     assert response.status_code == 200
     assert "roleless@example.com" in [m["user"]["email"] for m in response.json()]
 
@@ -1885,12 +1851,18 @@ def test_search_memberships_max_rank_keeps_roleless_members(client, td_user, td_
 def test_search_memberships_requires_manage_members(client, td_user, other_tournament, db):
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
-    assert client.get(f"/tournaments/{other_tournament.id}/members/").status_code == 403
+    assert (
+        client.post(f"/tournaments/{other_tournament.id}/members/query/", json={}).status_code
+        == 403
+    )
 
 
 def test_search_memberships_non_member_gets_404(client, td_user, other_tournament):
     login(client, "td@test.com", "tdpass")
-    assert client.get(f"/tournaments/{other_tournament.id}/members/").status_code == 404
+    assert (
+        client.post(f"/tournaments/{other_tournament.id}/members/query/", json={}).status_code
+        == 404
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2028,7 +2000,9 @@ def test_join_code_creator_carries_name_and_roles_only(client, td_user, td_tourn
 
     # The creator is on the roster too; asking for provenance without the
     # roles column must not make their roles read as empty.
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=membership").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["membership"]}
+    ).json()
     listed = next(r for r in rows if r["id"] == m.id)["join_code"]["creator"]
     assert listed == creator
 
@@ -2214,7 +2188,9 @@ def test_custom_responses_keep_the_latest_answer_per_key(client, td_user, td_tou
     login(client, "td@test.com", "tdpass")
 
     detail = client.get(f"/tournaments/{td_tournament.id}/members/{m.id}/").json()
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=custom").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["custom"]}
+    ).json()
     row = next(r for r in rows if r["user"]["id"] == u["id"])
 
     for custom in (detail["custom_responses"], row["custom_responses"]):
@@ -2859,13 +2835,9 @@ def test_invited_member_accepts(client, db, td_user, td_tournament, other_user, 
     assert "is_over_18" not in detail
     # Only a guest's details are staff's to edit.
     assert client.patch(detail_url, json={"person": {"first_name": "X"}}).status_code == 409
-    # Nor can staff find them by their account's name.
-    members_url = f"/tournaments/{td_tournament.id}/members/"
-    found = client.get(members_url, params={"q": "User"}).json()
-    assert membership.id not in {m["id"] for m in found}
-    assert [m["id"] for m in client.get(members_url, params={"q": "Entered"}).json()] == [
-        membership.id
-    ]
+    # Nor does the roster, which the members table searches.
+    roster = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
+    assert next(m for m in roster if m["id"] == membership.id)["user"]["first_name"] == "Entered"
 
     login(client, "other@test.com", "otherpass")
     me = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
@@ -2927,11 +2899,11 @@ def test_a_pending_members_roles_grant_nothing_until_they_accept(
     grant_role(db, td_tournament, other_user, "Tournament Director").accepted_at = None
     db.commit()
     login(client, "other@test.com", "otherpass")
-    members_url = f"/tournaments/{td_tournament.id}/members/"
-    assert client.get(members_url).status_code == 403
+    query_url = f"/tournaments/{td_tournament.id}/members/query/"
+    assert client.post(query_url, json={}).status_code == 403
     accept = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
     assert accept.status_code == 200
-    assert client.get(members_url).status_code == 200
+    assert client.post(query_url, json={}).status_code == 200
 
 
 def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, other_user):
@@ -3014,7 +2986,11 @@ def test_staff_add_edit_and_switch_a_guest(
         ("Pat", "pat@example.com", "pending", False),
     ]
     # An accepted member can't become a guest.
-    td_row = next(m for m in client.get(members_url).json() if m["user"]["id"] == td_user.id)
+    td_row = next(
+        m
+        for m in client.post(f"{members_url}query/", json={}).json()
+        if m["user"]["id"] == td_user.id
+    )
     assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
 
 
@@ -3023,7 +2999,11 @@ def test_guest_with_a_members_email_is_flagged(client, db, td_user, td_tournamen
     members_url = f"/tournaments/{td_tournament.id}/members/"
     client.post(members_url, json={"person": {"first_name": "T", "email": "TD@test.com"}})
     client.post(members_url, json={"person": {"first_name": "Someone", "email": "x@test.com"}})
-    flagged = {m["user"]["email"] for m in client.get(members_url).json() if m["also_member"]}
+    flagged = {
+        m["user"]["email"]
+        for m in client.post(f"{members_url}query/", json={}).json()
+        if m["also_member"]
+    }
     assert flagged == {"td@test.com"}
     # One email per tournament among entered details.
     taken = client.post(members_url, json={"person": {"email": "x@test.com"}})

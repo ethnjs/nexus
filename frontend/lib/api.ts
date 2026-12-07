@@ -1361,7 +1361,7 @@ export interface MembershipBase {
   custom_responses?: MembershipCustomAnswer[];
 }
 
-// Matches MembershipFullResponse — GET /members/ and /members/{id}/, both
+// Matches MembershipFullResponse — POST /members/query/ and GET /members/{id}/, both
 // manage_members. The roster row and the detail panel are the same type;
 // what differs between them is the `fields` each asks for.
 export interface MembershipFull extends MembershipBase {
@@ -1554,40 +1554,23 @@ export interface FilterOptionGroup {
   options: FilterOptionItem[];
 }
 
+export interface MembersQuery {
+  // Drops the surface's hidden items and, without `fields`, decides which groups the rows carry.
+  surface?: string;
+  // Omit for everything (or what `surface` implies); [] for identity only.
+  fields?: MembershipField[];
+  filter?: FilterGroup;
+  role_id?: number;
+  exclude_role_id?: number;
+  max_rank?: number;
+}
+
 export const membersApi = {
-  // `surface` filters hidden items and, when `fields` is not given, decides
-  // which field groups the rows carry (see fields_for_surface).
-  list: (
-    tournamentId: number,
-    opts: {
-      surface?: string;
-      // Which field groups to return. Omit for everything; pass [] for
-      // identity only. `surface` fills in when this is omitted, so the members
-      // table doesn't have to restate what its saved columns need.
-      fields?: MembershipField[];
-      // The roster filter, already pruned of half-built rows.
-      filter?: FilterGroup;
-      // Identity/authority narrowing — what the role pickers ask for. A picker
-      // is this roster with a name search and a role bound on it, which is why
-      // there is no separate search endpoint any more.
-      q?: string;
-      roleId?: number;
-      excludeRoleId?: number;
-      maxRank?: number;
-    } = {},
-  ) => {
-    const params = new URLSearchParams();
-    if (opts.surface) params.set("surface", opts.surface);
-    if (opts.fields) params.set("fields", opts.fields.join(","));
-    if (opts.q) params.set("q", opts.q);
-    if (opts.roleId !== undefined) params.set("role_id", String(opts.roleId));
-    if (opts.excludeRoleId !== undefined) params.set("exclude_role_id", String(opts.excludeRoleId));
-    if (opts.maxRank !== undefined) params.set("max_rank", String(opts.maxRank));
-    if (opts.filter && opts.filter.conditions.length > 0) {
-      params.set("filter", JSON.stringify(opts.filter));
-    }
-    return api.get<MembershipFull[]>(`/tournaments/${tournamentId}/members/?${params}`);
-  },
+  query: (tournamentId: number, { filter, ...body }: MembersQuery = {}) =>
+    api.post<MembershipFull[]>(`/tournaments/${tournamentId}/members/query/`, {
+      ...body,
+      ...(filter && filter.conditions.length > 0 ? { filter } : {}),
+    }),
 
   // What the roster's filter modal can offer, derived from what the
   // tournament actually holds.

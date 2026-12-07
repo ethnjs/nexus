@@ -35,7 +35,7 @@ export function InviteEmailForm({
   useEffect(() => {
     // Without manage_members this 403s, and the "already a member" warning is skipped.
     membersApi
-      .list(tournamentId, { fields: ["contact"] })
+      .query(tournamentId, { fields: ["contact"] })
       .then((members) =>
         setMemberEmails(
           new Set(members.flatMap((m) => (m.user.email ? [m.user.email.toLowerCase()] : []))),

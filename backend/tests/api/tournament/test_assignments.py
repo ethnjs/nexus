@@ -6,7 +6,6 @@ rather than in code: the two partial unique indexes, and the composite FK that
 keeps an assignment's membership_id and membership_role_id from disagreeing.
 """
 
-import json
 from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
 
@@ -1413,8 +1412,8 @@ class TestMembershipReads:
         return _staffing_rows(db).one().tournament_track_id
 
     def _roster(self, client, tournament, *conditions) -> list[int]:
-        group = json.dumps({"conditions": list(conditions)})
-        rows = client.get(f"/tournaments/{tournament.id}/members/", params={"filter": group})
+        group = {"conditions": list(conditions)}
+        rows = client.post(f"/tournaments/{tournament.id}/members/query/", json={"filter": group})
         return [m["user"]["id"] for m in rows.json()]
 
     def _assigned(self, track_id, op, *values) -> dict:
@@ -1473,9 +1472,9 @@ class TestMembershipReads:
         track_id = self._staffed_track_id(db)
 
         assigned = self._assigned(track_id, "not_empty")
-        rows = client.get(
-            f"/tournaments/{td_tournament.id}/members/",
-            params={"fields": "assignments", "filter": json.dumps({"conditions": [assigned]})},
+        rows = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/",
+            json={"fields": ["assignments"], "filter": {"conditions": [assigned]}},
         ).json()
 
         assert rows[0]["assignments"][0]["event"]["name"] == "Anatomy"
@@ -1487,7 +1486,9 @@ class TestMembershipReads:
         login(client, "td@test.com", "tdpass")
         self._assign_other_user(client, db, td_tournament, other_user)
 
-        rows = client.get(f"/tournaments/{td_tournament.id}/members/?fields=roles").json()
+        rows = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["roles"]}
+        ).json()
 
         assert "assignments" not in rows[0]
 
@@ -1514,8 +1515,9 @@ class TestAssignmentCardSurface:
         grant_role(db, td_tournament, other_user, "Test Writer")
         login(client, "td@test.com", "tdpass")
 
-        row = client.get(
-            f"/tournaments/{td_tournament.id}/members/?surface=assignment_card:all"
+        row = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/",
+            json={"surface": "assignment_card:all"},
         ).json()[0]
 
         assert "event_preferences" in row
@@ -1526,8 +1528,9 @@ class TestAssignmentCardSurface:
     def test_identity_survives_the_narrowing(self, client, db, td_user, td_tournament, other_user):
         login(client, "td@test.com", "tdpass")
 
-        row = client.get(
-            f"/tournaments/{td_tournament.id}/members/?surface=assignment_card:all"
+        row = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/",
+            json={"surface": "assignment_card:all"},
         ).json()[0]
 
         assert row["user"]["first_name"]

@@ -20,6 +20,7 @@ relationships and validate_requested never reads its fields.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Query, status
@@ -230,7 +231,11 @@ def parse_fields(raw: str | None) -> frozenset[str] | None:
     """
     if raw is None:
         return None
-    names = [part.strip() for part in raw.split(",")]
+    return check_groups(part.strip() for part in raw.split(","))
+
+
+def check_groups(names: Iterable[str]) -> frozenset[str]:
+    """The named groups, blanks dropped; 422 on an unknown name."""
     requested = {name for name in names if name}
     unknown = sorted(requested - ALL_GROUPS)
     if unknown:

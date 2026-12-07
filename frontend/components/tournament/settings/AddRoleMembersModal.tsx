@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { ApiError, type MembershipFull, membersApi } from "@/lib/api";
+import { matchesMemberSearch } from "@/lib/membershipDisplay";
 import { changeRoleScope, NO_SCOPE, type RoleScope, WIDE_SCOPE } from "@/lib/roles/roleScope";
 import { useRoleLock } from "@/lib/roles/useRoleLock";
 import { useTournament } from "@/lib/useTournament";
@@ -40,24 +41,19 @@ export function AddRoleMembersModal({
   // way, so simple tournaments keep the plain checklist.
   const { tracks, isSimple } = useTournament();
 
-  // Debounced so typing doesn't hit the server on every keystroke — only
-  // members who don't already hold this role are ever returned. Also drops
-  // anyone who ties or outranks the current user — assigning them a role
-  // would just 403 on save, so they shouldn't show up as pickable here.
+  // Only members without this role, and none who tie or outrank the current
+  // user: granting them a role would just 403 on save.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      membersApi
-        .list(tournamentId, {
-          fields: ["contact", "roles"],
-          excludeRoleId: roleId,
-          q: search.trim() || undefined,
-          maxRank: !bypassRankBound && ownRank !== null ? ownRank : undefined,
-        })
-        .then(setCandidates)
-        .catch(() => setError("Failed to load members."));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [tournamentId, roleId, search, ownRank, bypassRankBound]);
+    membersApi
+      .query(tournamentId, {
+        fields: ["contact", "roles"],
+        exclude_role_id: roleId,
+        max_rank: !bypassRankBound && ownRank !== null ? ownRank : undefined,
+      })
+      .then(setCandidates)
+      .catch(() => setError("Failed to load members."));
+  }, [tournamentId, roleId, ownRank, bypassRankBound]);
+  const shown = candidates?.filter((m) => matchesMemberSearch(m, search)) ?? null;
 
   function toggle(membershipId: number) {
     setSelected((cur) => {
@@ -127,10 +123,10 @@ export function AddRoleMembersModal({
             gap: "2px",
           }}
         >
-          {candidates === null ? (
+          {shown === null ? (
             <LoadingState context="section" />
           ) : (
-            candidates.length === 0 && (
+            shown.length === 0 && (
               <p
                 style={{
                   fontFamily: "var(--font-sans)",
@@ -143,7 +139,7 @@ export function AddRoleMembersModal({
               </p>
             )
           )}
-          {candidates?.map((m) => {
+          {shown?.map((m) => {
             const checked = selected.has(m.id);
             const name =
               `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || m.user.email;

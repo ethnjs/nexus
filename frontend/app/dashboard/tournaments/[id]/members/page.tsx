@@ -77,6 +77,7 @@ import {
   memberSortTiebreak,
   memberSortValue,
 } from "@/lib/memberSort";
+import { matchesMemberSearch } from "@/lib/membershipDisplay";
 import { persistSurfaceView } from "@/lib/persistSurfaceView";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { rowActivation } from "@/lib/rowActivation";
@@ -457,7 +458,7 @@ export default function MembersPage() {
     // superseded response is dropped rather than allowed to overwrite.
     let current = true;
     membersApi
-      .list(tournamentId, {
+      .query(tournamentId, {
         surface: MEMBERS_TABLE,
         filter,
       })
@@ -483,7 +484,7 @@ export default function MembersPage() {
     if (!canManageMembers) return;
     let current = true;
     membersApi
-      .list(tournamentId, { fields: [] })
+      .query(tournamentId, { fields: [] })
       .then((rows) => {
         if (current) setTotalMembers(rows.length);
       })
@@ -613,20 +614,8 @@ export default function MembersPage() {
 
   const visibleMembers = useMemo(() => {
     if (!members) return [];
-    const q = search.trim().toLowerCase();
-    const filtered = members.filter((m) => {
-      if (
-        q &&
-        !memberName(m).toLowerCase().includes(q) &&
-        !(m.user.email ?? "").toLowerCase().includes(q) &&
-        !(m.user.discord_username ?? "").toLowerCase().includes(q)
-      )
-        return false;
-      // Filtering is the server's job now — every filter matches against
-      // data the roster doesn't carry. Only search stays here, since it
-      // reads fields already on the row.
-      return true;
-    });
+    // Filters run on the server; search only reads fields already on the row.
+    const filtered = members.filter((m) => matchesMemberSearch(m, search));
     return sortRows(filtered, sortRules, memberSortValue, memberSortTiebreak);
   }, [members, search, sortRules]);
   useEffect(() => {

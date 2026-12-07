@@ -1057,56 +1057,21 @@ def _looks_dietary(category: str) -> bool:
     return any(word in category for word in ("dietary", "restriction", "allerg"))
 
 
-def apply_member_search(
+def apply_role_bounds(
     query: Query,
     db,
     *,
-    q: str | None = None,
     role_id: int | None = None,
     exclude_role_id: int | None = None,
     max_rank: int | None = None,
 ) -> Query:
-    """The identity/authority narrowing the role-assignment pickers need.
+    """Narrow the roster by role, for the roles editor's member lists.
 
-    Separate from apply_member_filter because it asks a different kind of
-    question: that one filters on what a member *answered*, this one on who
-    they are and how much authority they hold. Both apply to the same roster
-    query — a picker is the roster with a name search and a role bound on it,
-    which is why there is no longer a second route for it.
-
-    - `q` matches first name, last name or email, on the account or what was entered for a
-      guest or pending member.
-    - `role_id` keeps only members holding that role (the roles editor's
-      "Manage Members" tab).
-    - `exclude_role_id` drops members who already hold it (its "Add Members"
-      picker).
-    - `max_rank` drops members whose highest-authority role ties or outranks
-      that rank — lower rank number means more authority. Callers pass their
-      own rank so a picker never offers someone validate_role_action would
-      reject anyway.
-
-    All four are independent and combine.
+    - `role_id` keeps only members holding that role.
+    - `exclude_role_id` drops members who already hold it.
+    - `max_rank` drops members whose highest-authority role ties or outranks that rank (lower
+      number, more authority), so a picker never offers someone validate_role_action would reject.
     """
-    if q:
-        like = f"%{q}%"
-        query = (
-            # A pending member's account isn't searched: staff see only what was entered.
-            query.outerjoin(
-                User,
-                (User.id == TournamentMembership.user_id)
-                & TournamentMembership.accepted_at.is_not(None),
-            )
-            .outerjoin(MembershipPerson, MembershipPerson.membership_id == TournamentMembership.id)
-            .filter(
-                or_(
-                    *(
-                        column.ilike(like)
-                        for profile in (User, MembershipPerson)
-                        for column in (profile.first_name, profile.last_name, profile.email)
-                    )
-                )
-            )
-        )
     if role_id is not None:
         held_role = db.query(TournamentTrackAssignment.membership_id).filter(
             TournamentTrackAssignment.role_id == role_id

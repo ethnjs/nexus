@@ -1673,7 +1673,9 @@ def test_saved_sort_loads_its_data_onto_the_roster(client, td_user, td_tournamen
         },
     )
     login(client, "td@test.com", "tdpass")
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?surface=members_table").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"surface": "members_table"}
+    ).json()
     assert rows and all("onboarding" in row for row in rows)
 
 
@@ -1714,7 +1716,9 @@ def test_year_level_sort_loads_the_profile_onto_the_roster(client, td_user, td_t
         },
     )
     login(client, "td@test.com", "tdpass")
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?surface=members_table").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"surface": "members_table"}
+    ).json()
     assert rows and all("student_status" in row["user"] for row in rows)
 
 

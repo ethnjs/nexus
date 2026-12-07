@@ -464,7 +464,7 @@ export default function AssignmentsPage() {
       })
       .catch(() => {});
     membersApi
-      .list(tournamentId)
+      .query(tournamentId)
       .then((data) => {
         if (current) setMembers(data);
       })
