@@ -15,6 +15,7 @@ from app.core.discord.build import (
     VOLUNTEER_GUIDE_URL,
     Snapshot,
     Target,
+    _shows,
     above_bot_message,
     claim_build,
     claim_sync,
@@ -25,8 +26,9 @@ from app.core.discord.build import (
     release_sync,
     run_build,
     sync_warning,
+    verify_message,
 )
-from app.core.discord.help import GUIDE_COLOR, OPEN_BUTTON
+from app.core.discord.help import GUIDE_COLOR, GUIDE_SLOWMODE_SECONDS, OPEN_BUTTON, guide_post
 from app.core.discord.layout import HELP_KEY, ChannelSpec, Layout, slug
 from app.models.discord import (
     DiscordGuildLink,
@@ -356,6 +358,66 @@ class TestAdoption:
         verified = int(guild.role("Verified")["id"])
         assert row["components"][0]["custom_id"] == f"nexus:verify:{verified}"
 
+    async def test_a_changed_verify_message_is_edited_in_place(
+        self, db, link, guild, scope, mock_discord_rest
+    ):
+        await _build(db, link, scope)
+        verify_id = int(guild.channel("verify")["id"])
+        [message] = mock_discord_rest.posted[verify_id].values()
+        message["components"][0]["components"][2]["label"] = "Guide"
+        assert (await _preview(link, scope)).groups() == [("Create", ["#verify message"])]
+        await _build(db, link, scope)
+        assert list(mock_discord_rest.posted[verify_id].values()) == [message]
+        assert message["components"][0]["components"][2]["label"] == "Help"
+
+
+def _as_discord_returns(sent):
+    """What Discord sends back for `sent`: an id on every component, and spoiler on
+    containers."""
+    if isinstance(sent, list):
+        return [_as_discord_returns(item) for item in sent]
+    if not isinstance(sent, dict):
+        return sent
+    shown = {k: _as_discord_returns(v) for k, v in sent.items() if k != "allowed_mentions"}
+    if "type" in sent:
+        shown["id"] = 1
+    if sent.get("type") == 17:
+        shown["spoiler"] = False
+    return shown
+
+
+def _guide_message():
+    return guide_post()["message"]
+
+
+def _box(message):
+    return message["components"][0]
+
+
+@pytest.mark.parametrize(
+    ("change", "shows"),
+    [
+        (lambda m: None, True),
+        (lambda m: _box(m)["components"][0].update(content="Old text."), False),
+        (lambda m: _box(m)["components"][1]["components"][0].update(label="Ask"), False),
+        (lambda m: _box(m)["components"][1]["components"][0].update(custom_id="x"), False),
+        (lambda m: _box(m).update(accent_color=0), False),
+        (lambda m: _box(m)["components"].pop(), False),
+        (lambda m: _box(m)["components"].append({"type": 14, "id": 9}), False),
+    ],
+)
+def test_a_message_shows_its_payload_whatever_discord_adds(change, shows):
+    message = _as_discord_returns(_guide_message())
+    change(message)
+    assert _shows(message, _guide_message()) is shows
+
+
+def test_the_verify_message_shows_its_payload_as_discord_returns_it():
+    payload = verify_message(7)
+    assert _shows(_as_discord_returns(payload), payload)
+    assert not _shows(_as_discord_returns(verify_message(8)), payload)
+    assert not _shows(None, payload)
+
 
 def _snapshot(channel_ids: dict[str, int], specs: list[ChannelSpec]) -> Snapshot:
     layout = Layout(roles=(), categories=(), channels=tuple(specs))
@@ -672,6 +734,7 @@ class TestHelpForum:
         [post] = self._posts(guild)
         assert post["parent_id"] == forum["id"]
         assert post["flags"] & PINNED_THREAD
+        assert post["rate_limit_per_user"] == GUIDE_SLOWMODE_SECONDS
         assert link.help_post_id == int(post["id"])
         assert (int(post["id"]), int(post["id"])) in mock_discord_rest.pins
         message = mock_discord_rest.posted[int(post["id"])][int(post["id"])]
@@ -680,6 +743,9 @@ class TestHelpForum:
         [_text, row] = box["components"]
         [button] = row["components"]
         assert (button["label"], button["custom_id"]) == ("Create Request", OPEN_BUTTON)
+        assert "Please do not send messages in this post." in _text["content"]
+        # Neither the guide post nor #verify is rewritten by the next sync.
+        assert (await _preview(link, scope)).empty
 
     async def test_guidelines_are_filled_in_only_when_empty(self, db, link, guild, scope):
         await _build(db, link, scope)
@@ -702,16 +768,49 @@ class TestHelpForum:
         assert new["flags"] & PINNED_THREAD
         assert link.help_post_id == int(new["id"])
 
-    async def test_an_unsaved_unpinned_guide_is_taken_back(self, db, link, guild, scope):
+    @pytest.mark.parametrize(
+        "change", ["first message deleted", "text", "renamed", "someone else's message"]
+    )
+    async def test_a_guide_post_that_isnt_intact_is_replaced(
+        self, db, link, guild, scope, mock_discord_rest, change
+    ):
+        await _build(db, link, scope)
+        [old] = self._posts(guild)
+        old_id = int(old["id"])
+        messages = mock_discord_rest.posted[old_id]
+        if change == "first message deleted":
+            del messages[old_id]
+        elif change == "text":
+            messages[old_id] = {**messages[old_id], "components": []}
+        elif change == "renamed":
+            old["name"] = "Ask here"
+        else:
+            mock_discord_rest.add_message(old_id, 7001, content="Hi")
+
+        await _build(db, link, scope)
+        [new] = self._posts(guild)
+        assert new["id"] != old["id"]
+        assert new["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(new["id"])
+        assert (await _preview(link, scope)).empty
+
+    @pytest.mark.parametrize("stale", [False, True])
+    async def test_an_unsaved_unpinned_guide_is_taken_back(
+        self, db, link, guild, scope, mock_discord_rest, stale
+    ):
         await _build(db, link, scope)
         [guide] = self._posts(guild)
         guide["flags"] = 0
+        if stale:
+            # Posted by an older version of lobot.
+            mock_discord_rest.posted[int(guide["id"])][int(guide["id"])]["components"] = []
         link.help_post_id = None
         db.commit()
         await _build(db, link, scope)
-        assert self._posts(guild) == [guide]
-        assert guide["flags"] & PINNED_THREAD
-        assert link.help_post_id == int(guide["id"])
+        [post] = self._posts(guild)
+        assert (post["id"] != guide["id"]) == stale
+        assert post["flags"] & PINNED_THREAD
+        assert link.help_post_id == int(post["id"])
 
     async def test_a_pinned_request_isnt_taken_for_the_guide(
         self, db, link, guild, scope, mock_discord_rest
@@ -794,6 +893,7 @@ class TestHelpForum:
             "archived": False,
         }
 
+        writes = len(mock_discord_rest.writes)
         for _ in range(2):
             assert claim_build(db, link.id)
             error, outcome = await run_build(link.id, reset=False, target=None, session_scope=scope)
@@ -803,6 +903,9 @@ class TestHelpForum:
                 "#help already has a pinned post, and Discord allows only one. Unpin it so lobot "
                 "can pin its Create Request post."
             )
+        # Posted once: an unpinned guide post is still intact, so it isn't replaced again.
+        posts = [w for w in mock_discord_rest.writes[writes:] if w[0] == "create_forum_post"]
+        assert len(posts) == 1
         [ours] = [t for t in self._posts(guild) if int(t["id"]) != theirs]
         db.refresh(link)
         assert link.help_post_id == int(ours["id"])
@@ -816,7 +919,7 @@ class TestHelpForum:
     ):
         await _build(db, link, scope)
         [post] = self._posts(guild)
-        post["flags"] = 0
+        post.update(flags=0, rate_limit_per_user=0)
         edit = mock_discord_rest.edit_channel
 
         async def refuse_pins(channel_id, **fields):
@@ -833,6 +936,8 @@ class TestHelpForum:
         warning = sync_warning(set(), outcome) or ""
         assert "wouldn't pin lobot's Create Request post" in warning
         assert "Unpin" not in warning
+        assert self._posts(guild) == [post]
+        assert post["rate_limit_per_user"] == GUIDE_SLOWMODE_SECONDS
 
     async def test_tags_that_dont_fit_are_skipped_with_a_warning(
         self, db, link, guild, scope, mock_discord_rest

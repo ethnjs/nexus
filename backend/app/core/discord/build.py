@@ -27,9 +27,9 @@ from typing import Any, Literal
 from sqlalchemy import ColumnElement, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from app.core.discord.help import GUIDE_SLOWMODE_SECONDS, GUIDE_TITLE, guide_post
 from app.core.discord.help import GUIDELINES as HELP_GUIDELINES
 from app.core.discord.help import TAGS as HELP_TAGS
-from app.core.discord.help import guide_post
 from app.core.discord.layout import (
     CATEGORY_CAPACITY,
     FIXED_CHANNEL_KEYS,
@@ -299,8 +299,11 @@ class Live:
     channels: dict[int, LiveChannel]
     bot_role_ids: set[int]
     bot_permissions: int
-    verify_message_exists: bool
-    help_post_pinned: bool = False
+    bot_id: int = 0
+    verify_message: dict[str, Any] | None = None
+    help_post: dict[str, Any] | None = None
+    # The guide post's newest messages.
+    help_post_messages: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def everyone(self) -> LiveRole:
@@ -349,24 +352,20 @@ async def fetch_live(rest: DiscordRest, snapshot: Snapshot) -> Live:
     guild = await rest.guild(snapshot.guild_id)
     roles = parse_roles(guild["roles"])
     channels = parse_channels(await rest.channels(snapshot.guild_id))
-    me = await rest.member(snapshot.guild_id, await rest.me())
+    bot_id = await rest.me()
+    me = await rest.member(snapshot.guild_id, bot_id)
     bot_roles = [roles[int(r)] for r in (me or {}).get("roles", []) if int(r) in roles]
     permissions = roles[snapshot.guild_id].permissions
     for role in bot_roles:
         permissions |= role.permissions
     verify_id = snapshot.channel_ids.get(VERIFY_KEY)
-    message_exists = bool(
-        verify_id
-        and snapshot.verify_message_id
-        and verify_id in channels
-        and await rest.message_exists(verify_id, snapshot.verify_message_id)
-    )
-    help_post = snapshot.help_post_id
-    help_post_pinned = bool(
-        snapshot.channel_ids.get(HELP_KEY) in channels
-        and help_post
-        and _pinned(await rest.channel(help_post))
-    )
+    verify = None
+    if verify_id and snapshot.verify_message_id and verify_id in channels:
+        verify = await rest.message(verify_id, snapshot.verify_message_id)
+    post_id = snapshot.help_post_id
+    post = None
+    if post_id and snapshot.channel_ids.get(HELP_KEY) in channels:
+        post = await rest.channel(post_id)
     return Live(
         guild_id=snapshot.guild_id,
         owner_id=int(guild["owner_id"]),
@@ -374,8 +373,10 @@ async def fetch_live(rest: DiscordRest, snapshot: Snapshot) -> Live:
         channels=channels,
         bot_role_ids={r.id for r in bot_roles},
         bot_permissions=permissions,
-        verify_message_exists=message_exists,
-        help_post_pinned=help_post_pinned,
+        bot_id=bot_id,
+        verify_message=verify,
+        help_post=post,
+        help_post_messages=await rest.messages(post_id, limit=3) if post and post_id else [],
     )
 
 
@@ -893,7 +894,7 @@ class PostVerifyMessage(Action):
         )
         if earlier is None:
             message = await ctx.rest.send_message(channel_id, payload)
-        elif _shown(earlier) != _shown(payload):
+        elif not _shows(earlier, payload):
             message = await ctx.rest.edit_message(channel_id, int(earlier["id"]), payload)
         else:
             message = earlier
@@ -903,7 +904,8 @@ class PostVerifyMessage(Action):
 @dataclass
 class SetUpHelp(Action):
     """Adds #help's missing tags and, if it has none, its guidelines; then posts and pins its
-    guide post, or takes back lobot's own pinned post after lobot is added back."""
+    guide post, takes back lobot's own after lobot is added back, or replaces it when it isn't
+    intact, and puts back its pin and slowmode."""
 
     async def run(self, ctx: Context) -> None:
         forum_id = ctx.channel_ids.get(HELP_KEY)
@@ -929,10 +931,10 @@ class SetUpHelp(Action):
             fields["topic"] = HELP_GUIDELINES
         if fields:
             await ctx.rest.edit_channel(forum_id, **fields)
-        post_id = ctx.snapshot.help_post_id
-        post = await ctx.rest.channel(post_id) if post_id else None
+        saved_id = ctx.snapshot.help_post_id
+        bot_id = await ctx.rest.me()
+        post = await ctx.rest.channel(saved_id) if saved_id else None
         if post is None:
-            bot_id = await ctx.rest.me()
             post = next(
                 (
                     t
@@ -940,26 +942,38 @@ class SetUpHelp(Action):
                     if int(t.get("parent_id") or 0) == forum_id
                     and int(t.get("owner_id") or 0) == bot_id
                     # The name tells it from request posts, which lobot also owns.
-                    and t.get("name") == guide_post()["name"]
+                    and t.get("name") == GUIDE_TITLE
                 ),
                 None,
             )
-            created = post is None
-            if post is None:
-                post = await ctx.rest.create_forum_post(forum_id, **guide_post())
+        if post is not None:
+            messages = await ctx.rest.messages(int(post["id"]), limit=3)
+            if not guide_intact(post, messages, forum_id, bot_id):
+                # Deleted first: a forum pins one post, so a new one's pin would be refused.
+                await ctx.rest.delete_channel(int(post["id"]))
+                post = None
+        if post is None:
+            post = await ctx.rest.create_forum_post(forum_id, **guide_post())
             # Saved before pinning, so a failed pin can't leave a post the next sync won't find.
             await ctx.save(ctx.store.save_help_post, int(post["id"]))
-            if created:
-                # Pinned inside the post too, like a request's first message.
-                try:
-                    await ctx.rest.pin_message(int(post["id"]), int(post["id"]))
-                except Exception:
-                    discord_rest.log_failure(log, "Couldn't pin the #help guide's message")
-        if _pinned(post):
-            return
+            # Pinned inside the post too, like a request's first message.
+            try:
+                await ctx.rest.pin_message(int(post["id"]), int(post["id"]))
+            except Exception:
+                discord_rest.log_failure(log, "Couldn't pin the #help guide's message")
+        elif int(post["id"]) != saved_id:
+            await ctx.save(ctx.store.save_help_post, int(post["id"]))
+        if not _pinned(post):
+            await self._pin(ctx, int(post["id"]))
+        if post.get("rate_limit_per_user") != GUIDE_SLOWMODE_SECONDS:
+            await ctx.rest.edit_channel(
+                int(post["id"]), rate_limit_per_user=GUIDE_SLOWMODE_SECONDS, archived=False
+            )
+
+    async def _pin(self, ctx: Context, post_id: int) -> None:
         try:
             # An unpinned post may have auto-archived, and Discord won't edit an archived one.
-            await ctx.rest.edit_channel(int(post["id"]), flags=PINNED_THREAD, archived=False)
+            await ctx.rest.edit_channel(post_id, flags=PINNED_THREAD, archived=False)
         except Exception as exc:
             if not discord_rest.refused(exc):
                 raise
@@ -975,14 +989,47 @@ def _pinned(thread: dict[str, Any] | None) -> bool:
     return bool(thread and thread.get("flags", 0) & PINNED_THREAD)
 
 
-def _shown(message: dict[str, Any]) -> tuple[Any, ...]:
-    """What a message shows: its text and buttons, without the fields Discord adds."""
-    buttons = tuple(
-        (b.get("label"), b.get("custom_id"), b.get("url"))
-        for row in message.get("components", [])
-        for b in row.get("components", [])
+def _shows(message: dict[str, Any] | None, payload: dict[str, Any]) -> bool:
+    """Whether a fetched message shows what `payload` sends: every field lobot sets, at every
+    depth. Fields Discord adds, like component ids, are ignored."""
+    # Every field lobot sends must come back from Discord unchanged, or sync rewrites it each time.
+    return message is not None and all(
+        _same(sent, message.get(key))
+        for key, sent in payload.items()
+        if key not in ("allowed_mentions", "flags")
     )
-    return message.get("content"), buttons
+
+
+def _same(sent: Any, shown: Any) -> bool:
+    if isinstance(sent, dict):
+        return isinstance(shown, dict) and all(_same(v, shown.get(k)) for k, v in sent.items())
+    if isinstance(sent, list):
+        return (
+            isinstance(shown, list)
+            and len(sent) == len(shown)
+            and all(_same(a, b) for a, b in zip(sent, shown, strict=True))
+        )
+    return sent == shown
+
+
+def guide_intact(
+    post: dict[str, Any] | None, messages: list[dict[str, Any]], forum_id: int, bot_id: int
+) -> bool:
+    """Whether the post is lobot's guide post as guide_post() makes it, with nothing in it but
+    lobot's own messages. `messages` is its newest 3: a clean post has at most 2 (the pin notice
+    and the first message), so a stray message shows up or pushes the first one out."""
+    if post is None or int(post.get("parent_id") or 0) != forum_id:
+        return False
+    first = next((m for m in messages if m["id"] == post["id"]), None)
+    return (
+        post.get("name") == GUIDE_TITLE
+        and _shows(first, guide_post()["message"])
+        and all(int(m["author"]["id"]) == bot_id for m in messages)
+    )
+
+
+def guide_settled(post: dict[str, Any] | None) -> bool:
+    return _pinned(post) and (post or {}).get("rate_limit_per_user") == GUIDE_SLOWMODE_SECONDS
 
 
 def _is_verify_message(message: dict[str, Any], bot_id: int) -> bool:
@@ -1615,7 +1662,9 @@ class _Planner:
         forum_id = self.channels.get(HELP_KEY)
         forum = self.live.channels.get(forum_id) if forum_id else None
         ready = forum is not None and set(HELP_TAGS) <= forum.tags and bool(forum.topic)
-        if not ready or not self.live.help_post_pinned:
+        live = self.live
+        intact = guide_intact(live.help_post, live.help_post_messages, forum_id or 0, live.bot_id)
+        if not ready or not intact or not guide_settled(live.help_post):
             self.add(SetUpHelp(CREATE, "#help tags, guidelines, and pinned post"))
 
     def plan_general_channels(self) -> None:
@@ -1653,7 +1702,8 @@ class _Planner:
             position=0,
         )
         replaced = self.channels.get(VERIFY_KEY) != before or before is None
-        if replaced or not self.live.verify_message_exists:
+        payload = verify_message(self.roles.get(VERIFIED_KEY))
+        if replaced or not _shows(self.live.verify_message, payload):
             self.add(PostVerifyMessage(CREATE, "#verify message"))
 
     def plan_archived_categories(self) -> None:

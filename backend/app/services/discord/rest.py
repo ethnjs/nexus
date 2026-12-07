@@ -349,7 +349,7 @@ class DiscordRest:
         )
         await self._request(route)
 
-    async def message_exists(self, channel_id: int, message_id: int) -> bool:
+    async def message(self, channel_id: int, message_id: int) -> dict[str, Any] | None:
         route = Route(
             "GET",
             "/channels/{channel_id}/messages/{message_id}",
@@ -357,10 +357,9 @@ class DiscordRest:
             message_id=message_id,
         )
         try:
-            await self._request(route)
+            return await self._request(route)
         except (discord.NotFound, discord.Forbidden):
-            return False
-        return True
+            return None
 
     async def send_message(self, channel_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         route = Route("POST", "/channels/{channel_id}/messages", channel_id=channel_id)

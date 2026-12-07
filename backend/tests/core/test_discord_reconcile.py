@@ -1426,6 +1426,13 @@ class TestGatewayEvents:
         gateway_events.role_overwrites_removed(db, GUILD_ID, {mods})
         assert _marks(db) == []
 
+    async def test_only_the_guide_posts_deletion_marks_the_server(self, db, built):
+        assert built.help_post_id is not None
+        gateway_events.help_post_changed(db, GUILD_ID, built.help_post_id + 1)
+        assert _marks(db) == []
+        gateway_events.help_post_changed(db, GUILD_ID, built.help_post_id)
+        assert _marks(db) == [("structure", None)]
+
     async def test_a_server_marked_by_the_sweep(self, db, built, td_tournament):
         unbuilt = DiscordGuildLink(
             tournament_id=td_tournament.id,

@@ -277,6 +277,7 @@ class FakeDiscord:
     async def delete_channel(self, channel_id: int) -> None:
         guild = self._guild_of(channel_id)
         channel = guild.channels.pop(channel_id, None) or guild.threads.pop(channel_id)
+        self.posted.pop(channel_id, None)
         for child in guild.channels.values():
             if child.get("parent_id") == str(channel_id):
                 child["parent_id"] = None
@@ -356,6 +357,7 @@ class FakeDiscord:
             "flags": 0,
             "applied_tags": list(fields.get("applied_tags", [])),
             "archived": False,
+            "rate_limit_per_user": fields.get("rate_limit_per_user", 0),
         }
         message = {"id": str(thread_id), "author": {"id": str(BOT_USER_ID)}, **fields["message"]}
         self.posted.setdefault(thread_id, {})[thread_id] = message
@@ -364,6 +366,9 @@ class FakeDiscord:
 
     async def pin_message(self, channel_id: int, message_id: int) -> None:
         self.pins.add((channel_id, message_id))
+        if channel_id == message_id:
+            # Discord's "pinned a message" notice, sent as lobot, when a post's first is pinned.
+            self.add_message(channel_id, BOT_USER_ID, type=6)
         self._write("pin_message", channel_id)
 
     async def create_channel(self, guild_id: int, **fields: Any) -> dict[str, Any]:
@@ -438,8 +443,18 @@ class FakeDiscord:
         ]
         self._write("delete_overwrite", (channel["name"], target_id))
 
-    async def message_exists(self, channel_id: int, message_id: int) -> bool:
-        return message_id in self.posted.get(channel_id, {})
+    def add_message(self, channel_id: int, author_id: int, **fields: Any) -> int:
+        """A message sent without going through lobot, as by a member."""
+        message_id = next(self._ids)
+        self.posted.setdefault(channel_id, {})[message_id] = {
+            "id": str(message_id),
+            "author": {"id": str(author_id)},
+            **fields,
+        }
+        return message_id
+
+    async def message(self, channel_id: int, message_id: int) -> dict[str, Any] | None:
+        return self.posted.get(channel_id, {}).get(message_id)
 
     async def send_message(self, channel_id: int, payload: dict[str, Any]) -> dict[str, Any]:
         message_id = next(self._ids)
