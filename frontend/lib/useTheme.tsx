@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useSyncExternalStore,
-} from "react";
+import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from "react";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -41,19 +34,28 @@ function applyTheme() {
   else delete document.documentElement.dataset.theme;
 }
 
+// Applies the theme before React re-renders, so effects that read the colors see the new ones.
 function subscribePreference(onChange: () => void) {
-  window.addEventListener("storage", onChange);
-  window.addEventListener(CHANGE_EVENT, onChange);
+  const handler = () => {
+    applyTheme();
+    onChange();
+  };
+  window.addEventListener("storage", handler);
+  window.addEventListener(CHANGE_EVENT, handler);
   return () => {
-    window.removeEventListener("storage", onChange);
-    window.removeEventListener(CHANGE_EVENT, onChange);
+    window.removeEventListener("storage", handler);
+    window.removeEventListener(CHANGE_EVENT, handler);
   };
 }
 
 function subscribeSystem(onChange: () => void) {
   const query = window.matchMedia(DARK_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+  const handler = () => {
+    applyTheme();
+    onChange();
+  };
+  query.addEventListener("change", handler);
+  return () => query.removeEventListener("change", handler);
 }
 
 function setPreference(preference: ThemePreference) {
@@ -83,16 +85,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemDark = useSyncExternalStore(subscribeSystem, readSystemDark, () => false);
   const resolvedTheme: Theme["resolvedTheme"] =
     preference === "dark" || (preference === "system" && systemDark) ? "dark" : "light";
-
-  // Another tab changing the setting, or the OS flipping under "system".
-  useEffect(() => {
-    const unsubscribePreference = subscribePreference(applyTheme);
-    const unsubscribeSystem = subscribeSystem(applyTheme);
-    return () => {
-      unsubscribePreference();
-      unsubscribeSystem();
-    };
-  }, []);
 
   const value = useMemo(
     () => ({ preference, resolvedTheme, setPreference }),
