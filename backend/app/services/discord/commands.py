@@ -29,6 +29,21 @@ COMMANDS: list[dict[str, Any]] = [
         **_IN_SERVERS,
     },
     {
+        "name": "request",
+        "description": "Ask for help. Opens the form that posts a request in #help.",
+        **_IN_SERVERS,
+    },
+    {
+        "name": "resolve",
+        "description": "Mark a help request resolved. Run it in the request's post in #help.",
+        **_IN_SERVERS,
+    },
+    {
+        "name": "edit",
+        "description": "Edit a help request. Run it in the request's post in #help.",
+        **_IN_SERVERS,
+    },
+    {
         "name": "reopen",
         "description": "Reopen a resolved help request. Run it in the request's post in #help.",
         **_IN_SERVERS,

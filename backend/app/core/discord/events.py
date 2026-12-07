@@ -108,6 +108,14 @@ def role_overwrites_removed(db: Session, guild_id: int, role_ids: set[int]) -> N
         db.commit()
 
 
+def help_post_changed(db: Session, guild_id: int, post_id: int) -> None:
+    """Replaces #help's guide post within seconds when it or its first message is deleted."""
+    link = syncing_link(db, guild_id)
+    if link is not None and link.help_post_id == post_id:
+        mark_structure(db, link.id)
+        db.commit()
+
+
 class DatabaseEvents:
     @staticmethod
     def _run(fn: Callable[..., None], *args: object) -> None:
@@ -139,3 +147,6 @@ class DatabaseEvents:
 
     def role_overwrites_removed(self, guild_id: int, role_ids: set[int]) -> None:
         self._run(role_overwrites_removed, guild_id, role_ids)
+
+    def help_post_changed(self, guild_id: int, post_id: int) -> None:
+        self._run(help_post_changed, guild_id, post_id)

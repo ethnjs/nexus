@@ -35,7 +35,6 @@ async def fetch_roles(rest: DiscordRest, snapshot: Snapshot) -> Live:
         channels={},
         bot_role_ids=bot_roles,
         bot_permissions=0,
-        verify_message_exists=False,
     )
 
 

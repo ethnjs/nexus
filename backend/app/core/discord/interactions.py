@@ -188,16 +188,21 @@ def handle(db: Session, payload: dict[str, Any], schedule: Schedule) -> dict[str
         return reply("Link your Discord account to NEXUS:", components=_link_row())
     if name == "whoami":
         return _whoami(db, link, discord_user_id)
-    if name == "reopen":
+    if name == "request":
+        return _open_help_form(db, link, discord_user_id)
+    if name in ("reopen", "resolve", "edit"):
         request = _help_request(db, link, payload)
         if request is None:
             forum_id = _help_forum_id(db, link)
             where = f"<#{forum_id}>" if forum_id else "#help"
-            return reply(f"Run {mention('reopen')} in a help request's post in {where}.")
-        if request.resolved_at is None:
-            return reply("This request is already open.")
-        return _set_request_resolved(db, link, payload, request, False, schedule) or reply(
-            "Reopened."
+            return reply(f"Run {mention(name)} in a help request's post in {where}.")
+        if name == "edit":
+            return _edit_form(db, link, payload, request)
+        resolved = name == "resolve"
+        if (request.resolved_at is not None) == resolved:
+            return reply(f"This request is already {'resolved' if resolved else 'open'}.")
+        return _set_request_resolved(db, link, payload, request, resolved, schedule) or reply(
+            "Resolved." if resolved else "Reopened."
         )
     if name in STAFF_COMMANDS:
         options = {o["name"]: o.get("value") for o in data.get("options", [])}
@@ -540,6 +545,9 @@ def _open_help_form(db: Session, link: DiscordGuildLink, discord_user_id: str) -
     user = _volunteer(db, link, discord_user_id)
     if not isinstance(user, User):
         return user
+    # Checked before the form too, so no one fills it in for nothing.
+    if _help_forum_id(db, link) is None:
+        return reply("#help isn't set up in this server yet.")
     events = discord_help.requester_events(db, link, user.id)
     return modal(discord_help.NEW_FORM, "Create Request", discord_help.form(events))
 
@@ -729,17 +737,22 @@ def _help_post_button(
     if request is None:
         return reply("lobot has no record of this request.")
     if custom_id == discord_help.EDIT_BUTTON:
-        if not (_is_requester(payload, request) or _is_staff(payload)):
-            return reply("Only the original poster, or staff, can edit this request.")
-        if request.resolved_at is not None:
-            return reply("Reopen this request before editing it.")
-        fields = discord_help.form(_form_events(db, link, request), request)
-        return modal(discord_help.edit_form_id(request), "Edit Request", fields)
-
+        return _edit_form(db, link, payload, request)
     resolved = custom_id == discord_help.RESOLVE_BUTTON
     return _set_request_resolved(db, link, payload, request, resolved, schedule) or (
         deferred_update()
     )
+
+
+def _edit_form(
+    db: Session, link: DiscordGuildLink, payload: dict[str, Any], request: DiscordHelpRequest
+) -> dict[str, Any]:
+    if not (_is_requester(payload, request) or _is_staff(payload)):
+        return reply("Only the original poster, or staff, can edit this request.")
+    if request.resolved_at is not None:
+        return reply("Reopen this request before editing it.")
+    fields = discord_help.form(_form_events(db, link, request), request)
+    return modal(discord_help.edit_form_id(request), "Edit Request", fields)
 
 
 def _set_request_resolved(
@@ -750,7 +763,7 @@ def _set_request_resolved(
     resolved: bool,
     schedule: Schedule,
 ) -> dict[str, Any] | None:
-    """Resolves or reopens the request for the button or /reopen, or returns the refusal."""
+    """Resolves or reopens the request for a button or command, or returns the refusal."""
     allowed = (
         _is_requester(payload, request)
         or _is_staff(payload)

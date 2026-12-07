@@ -20,6 +20,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import discord_enabled, get_settings
 from app.core.discord.drain import Drain
 from app.core.discord.events import DatabaseEvents
+from app.core.discord.help import GUIDE_TITLE
 from app.core.discord.sweep import run_sweep
 from app.core.tournament.scheduler import start_scheduler
 from app.services.discord.gateway import Gateway
@@ -141,7 +142,10 @@ class LeaderWork:
                 int(settings.discord_dev_guild_id) if settings.discord_dev_guild_id else None
             )
             gateway = Gateway(
-                settings.discord_bot_token, dev_guild_id=dev_guild_id, events=DatabaseEvents()
+                settings.discord_bot_token,
+                dev_guild_id=dev_guild_id,
+                events=DatabaseEvents(),
+                help_guide_title=GUIDE_TITLE,
             )
             await gateway.start()
             self._gateway = gateway

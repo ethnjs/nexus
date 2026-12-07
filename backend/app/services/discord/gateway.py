@@ -33,15 +33,20 @@ class GatewayEvents(Protocol):
     def channel_deleted(self, guild_id: int, channel_id: int) -> None: ...
     def channel_created(self, guild_id: int) -> None: ...
     def role_overwrites_removed(self, guild_id: int, role_ids: set[int]) -> None: ...
+    def help_post_changed(self, guild_id: int, post_id: int) -> None: ...
 
 
 class _Client(discord.Client):
-    def __init__(self, *, dev_guild_id: int | None, events: GatewayEvents) -> None:
+    def __init__(
+        self, *, dev_guild_id: int | None, events: GatewayEvents, help_guide_title: str
+    ) -> None:
         intents = discord.Intents.none()
         intents.guilds = True
         intents.members = True
+        intents.guild_messages = True
         super().__init__(
             intents=intents,
+            max_messages=None,
             member_cache_flags=discord.MemberCacheFlags.none(),
             chunk_guilds_at_startup=False,
             status=discord.Status.online,
@@ -49,6 +54,7 @@ class _Client(discord.Client):
         )
         self._dev_guild_id = dev_guild_id
         self._events = events
+        self._help_guide_title = help_guide_title
         self.was_ready = False
 
     async def setup_hook(self) -> None:
@@ -89,6 +95,40 @@ class _Client(discord.Client):
         if removed:
             await asyncio.to_thread(self._events.role_overwrites_removed, after.guild.id, removed)
 
+    async def on_message(self, message: discord.Message) -> None:
+        """Deletes what anyone else sends in #help's guide post, which has to stay free of
+        messages. Read from the thread cache alone: the guide post's title is reserved."""
+        post = message.channel
+        assert self.user is not None
+        if (
+            not isinstance(post, discord.Thread)
+            or post.owner_id != self.user.id
+            or post.name != self._help_guide_title
+            or message.author.id == self.user.id
+        ):
+            return
+        try:
+            await message.delete()
+        except discord.NotFound:
+            return
+        except discord.HTTPException:
+            log_failure(log, "Couldn't delete a message in the #help guide post")
+
+    async def on_raw_message_delete(self, payload: discord.RawMessageDeleteEvent) -> None:
+        # Only a post's first message has the post's id.
+        if payload.guild_id and payload.message_id == payload.channel_id:
+            await self._help_post_changed(payload.guild_id, payload.channel_id)
+
+    async def on_raw_bulk_message_delete(self, payload: discord.RawBulkMessageDeleteEvent) -> None:
+        if payload.guild_id and payload.channel_id in payload.message_ids:
+            await self._help_post_changed(payload.guild_id, payload.channel_id)
+
+    async def on_raw_thread_delete(self, payload: discord.RawThreadDeleteEvent) -> None:
+        await self._help_post_changed(payload.guild_id, payload.thread_id)
+
+    async def _help_post_changed(self, guild_id: int, post_id: int) -> None:
+        await asyncio.to_thread(self._events.help_post_changed, guild_id, post_id)
+
     async def _register_commands(self) -> None:
         assert self.application_id is not None
         scope = f"server {self._dev_guild_id}" if self._dev_guild_id else "global"
@@ -119,10 +159,19 @@ class Gateway:
     """Runs the client as a background task, starting a new one after a failure until a stop():
     a closed discord.py client can't be restarted."""
 
-    def __init__(self, token: str, *, dev_guild_id: int | None, events: GatewayEvents) -> None:
+    def __init__(
+        self,
+        token: str,
+        *,
+        dev_guild_id: int | None,
+        events: GatewayEvents,
+        help_guide_title: str,
+    ) -> None:
         self._token = token
         self._dev_guild_id = dev_guild_id
         self._events = events
+        # Passed in, since services can't import the help module, which uses the models.
+        self._help_guide_title = help_guide_title
         self._client: _Client | None = None
         self._task: asyncio.Task[None] | None = None
 
@@ -132,7 +181,11 @@ class Gateway:
     async def _run(self) -> None:
         delay = FIRST_RETRY_SECONDS
         while True:
-            client = _Client(dev_guild_id=self._dev_guild_id, events=self._events)
+            client = _Client(
+                dev_guild_id=self._dev_guild_id,
+                events=self._events,
+                help_guide_title=self._help_guide_title,
+            )
             self._client = client
             try:
                 await client.start(self._token)

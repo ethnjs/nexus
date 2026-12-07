@@ -18,8 +18,14 @@ from app.core.discord.build import (
     MOVE_ABOVE_LOBOT,
     NO_ARCHIVED,
 )
+from app.core.discord.layout import HELP_KEY
 from app.core.discord.previews import NOTHING_TO_CHANGE
-from app.models.discord import DiscordGuildLink, DiscordHelpRequest, DiscordSyncMark
+from app.models.discord import (
+    DiscordGuildLink,
+    DiscordHelpRequest,
+    DiscordManagedChannel,
+    DiscordSyncMark,
+)
 from app.models.models import (
     OAuthIdentity,
     OAuthProvider,
@@ -890,8 +896,8 @@ def _post_click(custom_id: str, user_id: str, thread_id: int, permissions: int =
     return payload
 
 
-def _reopen(user_id: str, thread_id: int):
-    payload = _command("reopen", user_id=user_id)
+def _in_post(name: str, user_id: str, thread_id: int):
+    payload = _command(name, user_id=user_id)
     payload["channel_id"] = str(thread_id)
     payload["member"]["permissions"] = "0"
     return payload
@@ -981,7 +987,7 @@ class TestHelpRequests:
     def test_other_pings_every_runner(self, client, help_scene, guild, mock_discord_rest):
         _request_help(client, "other")
         post = _only_post(guild)
-        assert post["name"] == "[Other] Need batteries"
+        assert post["name"] == "Need batteries"
         assert "**Where:**" not in _text(_starter(mock_discord_rest, post))
         mentions = _starter(mock_discord_rest, post)["allowed_mentions"]["users"]
         assert sorted(mentions) == [REQUESTER, ZONE_A_RUNNER, ZONE_B_RUNNER]
@@ -1165,24 +1171,78 @@ class TestHelpRequests:
         _request_help(client, str(help_scene["event"].id))
         post = _only_post(guild)
         thread = int(post["id"])
-        assert _content(_post(client, _reopen(REQUESTER, thread))) == (
+        assert _content(_post(client, _in_post("reopen", REQUESTER, thread))) == (
             "This request is already open."
         )
         _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, thread))
-        assert "Only the original poster" in _content(_post(client, _reopen(STRANGER, thread)))
+        assert "Only the original poster" in _content(
+            _post(client, _in_post("reopen", STRANGER, thread))
+        )
 
-        assert _content(_post(client, _reopen(REQUESTER, thread))) == "Reopened."
+        assert _content(_post(client, _in_post("reopen", REQUESTER, thread))) == "Reopened."
         assert _tag_names(guild, post) == {"Urgent"}
         [resolve, _edit] = _buttons(_starter(mock_discord_rest, post))
         assert resolve["custom_id"] == discord_help.RESOLVE_BUTTON
         assert db.query(DiscordHelpRequest).one().resolved_at is None
 
-    def test_reopen_outside_a_request_is_refused(self, client, help_scene, guild):
+    @pytest.mark.parametrize("name", ["reopen", "resolve", "edit"])
+    def test_post_commands_outside_a_request_are_refused(self, client, help_scene, guild, name):
         general = int(guild.channel("general")["id"])
         forum = guild.channel("help", GUILD_FORUM)["id"]
-        assert _content(_post(client, _reopen(REQUESTER, general))) == (
-            f"Run </reopen:{COMMAND_IDS['reopen']}> in a help request's post in <#{forum}>."
+        assert _content(_post(client, _in_post(name, REQUESTER, general))) == (
+            f"Run </{name}:{COMMAND_IDS[name]}> in a help request's post in <#{forum}>."
         )
+
+    def test_resolve_and_edit_commands(self, client, db, help_scene, guild):
+        _request_help(client, "other")
+        thread = int(_only_post(guild)["id"])
+        edit = _post(client, _in_post("edit", REQUESTER, thread)).json()
+        assert edit["type"] == 9
+        assert edit["data"]["custom_id"].startswith(discord_help.EDIT_FORM)
+        assert "Only the original poster, or staff" in _content(
+            _post(client, _in_post("edit", ZONE_A_RUNNER, thread))
+        )
+        assert "Only the original poster" in _content(
+            _post(client, _in_post("resolve", STRANGER, thread))
+        )
+
+        assert _content(_post(client, _in_post("resolve", ZONE_A_RUNNER, thread))) == "Resolved."
+        assert _tag_names(guild, _only_post(guild)) == {"Resolved"}
+        assert db.query(DiscordHelpRequest).one().resolved_at is not None
+        assert _content(_post(client, _in_post("resolve", REQUESTER, thread))) == (
+            "This request is already resolved."
+        )
+        assert _content(_post(client, _in_post("edit", REQUESTER, thread))) == (
+            "Reopen this request before editing it."
+        )
+
+    def test_request_command_opens_the_form_anywhere(self, client, db, help_scene, link, guild):
+        general = guild.channel("general")["id"]
+        res = _post(client, _in_post("request", REQUESTER, general))
+        assert res.json()["type"] == 9
+        assert res.json()["data"]["custom_id"] == discord_help.NEW_FORM
+        assert _content(_post(client, _in_post("request", "7777", general))) == (
+            "Link your NEXUS account first."
+        )
+
+        db.query(DiscordManagedChannel).filter_by(link_id=link.id, key=HELP_KEY).update(
+            {"archived": True}
+        )
+        db.commit()
+        assert _content(_post(client, _in_post("request", REQUESTER, general))) == (
+            "#help isn't set up in this server yet."
+        )
+
+    def test_the_guide_posts_title_is_refused(self, client, help_scene, guild):
+        values = {
+            "urgency": "urgent",
+            "event": "other",
+            "title": f"  {discord_help.GUIDE_TITLE} ",
+            "details": "Hi.",
+        }
+        res = _post(client, _form(discord_help.NEW_FORM, REQUESTER, values))
+        assert _content(res) == "Pick a different title."
+        assert _requests(guild) == []
 
     def test_a_click_repairs_a_post_that_missed_an_update(
         self, client, db, help_scene, guild, mock_discord_rest
@@ -1197,7 +1257,8 @@ class TestHelpRequests:
         assert _tag_names(guild, post) == {"Resolved"}
         [reopen] = _buttons(_starter(mock_discord_rest, post))
         assert reopen["custom_id"] == discord_help.REOPEN_BUTTON
-        assert list(mock_discord_rest.posted[thread]) == [thread]
+        # Only the first message and the pin notice.
+        assert [m.get("type") for m in mock_discord_rest.posted[thread].values()] == [None, 6]
 
     def test_an_edit_finishing_after_a_resolve_keeps_it_resolved(
         self, client, db, help_scene, guild, mock_discord_rest
@@ -1293,7 +1354,8 @@ class TestHelpRequests:
         assert refilled["custom_id"] != form_id
         assert refilled["components"][2]["component"]["value"] == "Need AA batteries"
         # The same event pings no one again.
-        assert list(mock_discord_rest.posted[thread]) == [thread]
+        # Only the first message and the pin notice.
+        assert [m.get("type") for m in mock_discord_rest.posted[thread].values()] == [None, 6]
 
         stale = _form(form_id, REQUESTER, {**values, "urgency": "urgent"}, thread)
         assert _content(_post(client, stale)) == (
@@ -1403,7 +1465,7 @@ class TestHelpRequests:
             "about 5 minutes."
         )
         assert waits == [290]
-        assert post["name"] == "[Other] Newest"
+        assert post["name"] == "Newest"
 
     def test_a_resolve_waits_out_a_held_rename(
         self, client, help_scene, guild, mock_discord_rest, monkeypatch
@@ -1412,7 +1474,7 @@ class TestHelpRequests:
         post = _only_post(guild)
         thread = int(post["id"])
         # As after a restart dropped an edit's held rename.
-        post["name"] = "[Other] Older"
+        post["name"] = "Older"
         mock_discord_rest.rename_waits[thread] = 290
         waits = []
 
@@ -1423,7 +1485,7 @@ class TestHelpRequests:
         monkeypatch.setattr("app.core.discord.interactions.sleep", wait_out)
         _post(client, _post_click(discord_help.RESOLVE_BUTTON, REQUESTER, thread))
         assert waits == [290]
-        assert post["name"] == "[Other] Need batteries"
+        assert post["name"] == "Need batteries"
 
     def test_a_late_rename_cant_undo_a_newer_title(
         self, client, db, help_scene, guild, mock_discord_rest, monkeypatch
@@ -1463,7 +1525,7 @@ class TestHelpRequests:
             await asyncio.gather(rename, redraw)
 
         asyncio.run(race())
-        assert post["name"] == "[Other] Newer"
+        assert post["name"] == "Newer"
 
     def test_one_held_rename_waits_per_post(
         self, client, help_scene, guild, mock_discord_rest, monkeypatch
@@ -1485,7 +1547,7 @@ class TestHelpRequests:
         _post(client, _form(_edit_form_id(client, thread), REQUESTER, values, thread))
         # The rename already waiting renames the post when it wakes; this edit adds no other.
         assert waits == []
-        assert post["name"] == "[Other] Need batteries"
+        assert post["name"] == "Need batteries"
 
     def test_a_resolved_request_must_be_reopened_to_edit(self, client, help_scene, guild):
         _request_help(client, "other")

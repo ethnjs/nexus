@@ -68,15 +68,23 @@ EDIT_BUTTON = "nexus:help:edit"
 NEW_FORM = "nexus:help:new"
 EDIT_FORM = "nexus:help:save"
 
+GUIDE_TITLE = "📝 Click here to create a request."
+# Discord's maximum. lobot isn't held by slowmode.
+GUIDE_SLOWMODE_SECONDS = 21600
+
 
 def guide_post() -> dict[str, Any]:
     """The pinned post with the Create Request button, as create_forum_post's fields."""
     text = (
         "Click **Create Request** below to post a request. lobot will create a post for you and "
-        "ping the zone runners for your event. Anyone verified can reply in your post."
+        "ping the zone runners for your event. Anyone verified can reply in your post.\n\n"
+        "Please do not send messages in this post."
     )
+    # No mention(): command ids resolve per process, so the text would flip between "/name" and
+    # "</name:id>" and sync would recreate the post each time.
     return {
-        "name": "📝 Click here to create a request.",
+        "name": GUIDE_TITLE,
+        "rate_limit_per_user": GUIDE_SLOWMODE_SECONDS,
         "message": {
             "flags": COMPONENTS_V2,
             "components": [
@@ -179,7 +187,7 @@ def event_label(event: TournamentEvent | None) -> str:
 
 
 def thread_name(event: TournamentEvent | None, title: str) -> str:
-    return f"[{event_label(event)}] {title}"[:100].rstrip()
+    return (f"[{event_label(event)}] {title}" if event else title)[:100].rstrip()
 
 
 def location(db: Session, link: DiscordGuildLink, event: TournamentEvent | None) -> str | None:
@@ -351,4 +359,7 @@ def read_form(values: dict[str, str | None], events: list[TournamentEvent]) -> A
         return "That event can't be picked any more. Open the form again."
     if not title or not details:
         return "Fill in a title and details."
+    # Sync and the gateway take lobot's post with this name for the guide post.
+    if title == GUIDE_TITLE:
+        return "Pick a different title."
     return Answers(urgency, allowed.get(event or ""), title, details)

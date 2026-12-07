@@ -96,6 +96,9 @@ def test_staff_commands_are_hidden_from_members_without_manage_channels():
     assert by_name.keys() == {
         "link",
         "whoami",
+        "request",
+        "resolve",
+        "edit",
         "reopen",
         "sync",
         "setup",
@@ -104,6 +107,6 @@ def test_staff_commands_are_hidden_from_members_without_manage_channels():
     }
     for name in ("sync", "setup", "reset", "delete-archived"):
         assert by_name[name]["default_member_permissions"] == str(1 << 4)
-    for name in ("link", "whoami", "reopen"):
+    for name in ("link", "whoami", "request", "resolve", "edit", "reopen"):
         assert "default_member_permissions" not in by_name[name]
     assert all(c["contexts"] == [0] for c in COMMANDS)
