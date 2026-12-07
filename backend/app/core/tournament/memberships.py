@@ -390,7 +390,7 @@ def get_custom_form_answers_bulk(
     membership_ids: list[int],
 ) -> dict[int, list[MembershipCustomAnswerRead]]:
     """Each membership's answers to non-reserved fields on the tournament's
-    published forms, one per field_key: forms may share a key, and the latest
+    forms (Form.answers_on_record), one per field_key: forms may share a key, and the latest
     answer wins. Reserved keys (availability_, lunch_, ...) are left out; they
     have their own structural fields. Memberships with no answers are absent.
     """
@@ -410,7 +410,7 @@ def get_custom_form_answers_bulk(
         .filter(
             FormResponse.membership_id.in_(membership_ids),
             Form.tournament_id == tournament_id,
-            Form.answers_show_on_members(),
+            Form.answers_on_record(),
         )
         .order_by(FormAnswer.answered_at)
         .all()

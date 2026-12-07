@@ -832,7 +832,7 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
         .filter(
             Form.owner_type == "tournament",
             Form.tournament_id == tournament_id,
-            Form.answers_show_on_members(),
+            Form.answers_on_record(),
         )
         .all()
     )

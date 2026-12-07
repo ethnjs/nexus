@@ -755,7 +755,7 @@ def build_filter_options(db, tournament) -> dict:
     fields = (
         db.query(FormField)
         .join(Form, FormField.form_id == Form.id)
-        .filter(Form.tournament_id == tournament.id, FormField.is_archived == False)
+        .filter(Form.tournament_id == tournament.id)
         .order_by(FormField.order)
         .all()
     )

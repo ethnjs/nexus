@@ -2409,6 +2409,12 @@ class Form(Base):
         import forms in use, which are never published."""
         return or_(cls.status == "published", and_(cls.kind == "import", cls.status == "draft"))
 
+    @classmethod
+    def answers_on_record(cls):
+        """Like answers_show_on_members, plus archived forms: what a member answered stays on
+        their record after the form closes."""
+        return or_(cls.answers_show_on_members(), cls.status == "archived")
+
 
 # ---------------------------------------------------------------------------
 # TournamentForm — 1:1 companion row every tournament-scoped Form gets at
