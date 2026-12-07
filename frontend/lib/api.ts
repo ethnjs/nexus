@@ -1524,6 +1524,7 @@ export interface MemberFilterOptions {
   // run the same Saturday.
   shift_days: FilterOptionGroup[];
   lunch_categories: FilterOptionGroup[];
+  custom_fields: CustomFieldFilterOption[];
   event_preferences: FilterOptionGroup[];
   // Per track, the events a member can be assigned to there.
   assignments: FilterOptionGroup[];
@@ -1542,6 +1543,16 @@ export interface MemberFilterOptions {
 export interface FilterOptionItem {
   value: string;
   label: string;
+}
+
+// A custom response key: the question types forms asked it as, and the
+// options of its choice questions, merged by stored value.
+export interface CustomFieldFilterOption {
+  value: string;
+  label: string;
+  question_types: string[];
+  options: FilterOptionItem[];
+  has_other: boolean;
 }
 
 // A paired filter's left half (a day, a lunch category, an event-preference
@@ -2926,6 +2937,9 @@ export type FilterOp =
   | "any_of"
   | "all_of"
   | "none_of"
+  | "contains_any_of"
+  | "contains_all_of"
+  | "contains_none_of"
   | "empty"
   | "not_empty"
   | "before"

@@ -16,6 +16,16 @@ function conditionMatches<Row>(
       return condition.values.every((value) => values.includes(value));
     case "none_of":
       return !values.some((value) => condition.values.includes(value));
+    case "contains_any_of":
+    case "contains_all_of":
+    case "contains_none_of": {
+      const texts = values.map((value) => value.toLowerCase());
+      const found = (needle: string) =>
+        texts.some((text) => text.includes(needle.trim().toLowerCase()));
+      if (condition.op === "contains_all_of") return condition.values.every(found);
+      const any = condition.values.some(found);
+      return condition.op === "contains_any_of" ? any : !any;
+    }
     case "empty":
       return values.length === 0;
     case "not_empty":
