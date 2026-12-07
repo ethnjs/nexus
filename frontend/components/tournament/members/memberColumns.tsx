@@ -50,9 +50,8 @@ const WIDTHS = {
   // cut off, and the table scrolls sideways instead (see Table.module.css's
   // .scroll). Low flex on email, since the spare width is better spent on Roles.
   email: "minmax(max-content, 0.7fr)",
-  // Fixed, and sized to the widest formatted number — "(555) 123-4567" is
-  // ~101px at 12px mono. This is the one column that must never shrink: it
-  // has no useful truncation, and squeezing it is what made it wrap.
+  // Fixed, and sized to the widest formatted number (~95px at 13px sans). It
+  // must never shrink: a phone number has no useful truncation.
   phone: "108px",
   discord: "minmax(max-content, 0.6fr)",
   duration: "74px",
@@ -87,8 +86,8 @@ const WIDTHS = {
 // item defaults to min-width:auto, so it refuses to shrink below its content
 // and pushes the row wide instead of ellipsing.
 const LEFT_TEXT_CELL: CSSProperties = {
-  fontFamily: "var(--font-mono)",
-  fontSize: "12px",
+  fontFamily: "var(--font-sans)",
+  fontSize: "13px",
   color: "var(--color-text-secondary)",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -100,8 +99,8 @@ const LEFT_TEXT_CELL: CSSProperties = {
 };
 
 const TEXT_CELL: CSSProperties = {
-  fontFamily: "var(--font-mono)",
-  fontSize: "12px",
+  fontFamily: "var(--font-sans)",
+  fontSize: "13px",
   color: "var(--color-text-secondary)",
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -179,10 +178,7 @@ function fixedColumn(
         align: "start",
         render: (m) =>
           m.user.discord_username ? (
-            <span
-              style={{ ...LEFT_TEXT_CELL, fontFamily: "var(--font-sans)" }}
-              title={`@${m.user.discord_username}`}
-            >
+            <span style={LEFT_TEXT_CELL} title={`@${m.user.discord_username}`}>
               @{m.user.discord_username}
             </span>
           ) : (
@@ -243,10 +239,7 @@ function fixedColumn(
         render: (m) => {
           const text = userAffiliation(m.user, true);
           return text ? (
-            <span
-              style={{ ...TEXT_CELL, fontFamily: "var(--font-sans)" }}
-              title={userAffiliation(m.user) ?? undefined}
-            >
+            <span style={TEXT_CELL} title={userAffiliation(m.user) ?? undefined}>
               {text}
             </span>
           ) : (
@@ -260,11 +253,7 @@ function fixedColumn(
         label: "Year Level",
         width: WIDTHS.yearLevel,
         sortField: "year_level",
-        render: (m) => (
-          <span style={{ ...TEXT_CELL, fontFamily: "var(--font-sans)" }}>
-            {userYearLevel(m.user) ?? "—"}
-          </span>
-        ),
+        render: (m) => <span style={TEXT_CELL}>{userYearLevel(m.user) ?? "—"}</span>,
       };
     case "dietary_restriction":
       return {
