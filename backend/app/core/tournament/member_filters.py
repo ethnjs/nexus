@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import operator
 
-from sqlalchemy import and_, exists, func, or_, true
+from sqlalchemy import String, and_, cast, exists, func, or_, select, true
 from sqlalchemy.orm import Query, aliased, joinedload
 
 from app.core.filter_conditions import FILTER_GROUP_OPS
@@ -382,13 +382,60 @@ def _discord_clause(values: list[str]):
     return or_(*clauses) if clauses else None
 
 
+DISCORD_SERVER_STATES = ("not_joined", "joined", "verified")
+
+
+def _discord_server_clause(group: str | None, values: list[str]):
+    """The member's state in the track's server, as the roster shows it: only linked, accepted
+    members have one, and only in a server that's built with the bot still in it."""
+    from app.models.discord import DiscordGuildLink, DiscordGuildMember
+
+    if not (group and group.isdigit()):
+        return None
+    wanted = [value for value in values if value in DISCORD_SERVER_STATES]
+    if not wanted:
+        return None
+    link_id = (
+        select(DiscordGuildLink.id)
+        .where(
+            DiscordGuildLink.track_id == int(group),
+            DiscordGuildLink.built_at.is_not(None),
+            DiscordGuildLink.bot_removed_at.is_(None),
+        )
+        .scalar_subquery()
+    )
+
+    def in_server(verified: bool | None):
+        clause = DiscordGuildMember.link_id == link_id
+        if verified is not None:
+            clause &= DiscordGuildMember.verified.is_(verified)
+        return exists().where(
+            clause
+            & (
+                cast(DiscordGuildMember.discord_user_id, String)
+                == OAuthIdentity.provider_account_id
+            )
+        )
+
+    chosen = {
+        "not_joined": link_id.is_not(None) & ~in_server(None),
+        "joined": in_server(False),
+        "verified": in_server(True),
+    }
+    return TournamentMembership.accepted_at.is_not(None) & exists().where(
+        (OAuthIdentity.user_id == TournamentMembership.user_id)
+        & (OAuthIdentity.provider == OAuthProvider.discord)
+        & or_(*(chosen[value] for value in wanted))
+    )
+
+
 # ---------------------------------------------------------------------------
 # Filter conditions
 #
 # The roster's filter is a FilterGroup (see filter_conditions.py). Paired
 # fields name their track or lunch category in `group`; the rest take none.
 # ---------------------------------------------------------------------------
-PAIRED_FIELDS = frozenset({"track", "assigned", "lunch", "event_pref", "shift"})
+PAIRED_FIELDS = frozenset({"track", "assigned", "lunch", "event_pref", "shift", "discord_server"})
 _ANY_NONE = frozenset({"any_of", "none_of"})
 _ALL_OPS = _ANY_NONE | {"empty", "not_empty"}
 # "Has every one of", for fields a member can hold several values of at once.
@@ -409,6 +456,9 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     "status": _ANY_NONE,
     "join_method": _ANY_NONE,
     "discord": frozenset({"any_of"}),
+    # Only any_of: negating would match members with no state at all, which the roster shows as
+    # nothing rather than as a state.
+    "discord_server": frozenset({"any_of"}),
 }
 
 
@@ -536,6 +586,8 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
             return _join_method_clause(values)
         case "discord":
             return _discord_clause(values)
+        case "discord_server":
+            return _discord_server_clause(group, values)
         case "age" | "onboarding":
             return TournamentMembership.id.in_(ctx.derived_ids(field, values))
     return None
@@ -675,6 +727,7 @@ def build_filter_options(db, tournament) -> dict:
     """
     from sqlalchemy import func
 
+    from app.core.discord.guild_members import roster_links
     from app.core.form.validation import (
         EVENT_PREFERENCE_FIELD_KEY_PATTERN,
         LUNCH_FIELD_KEY_PATTERN,
@@ -874,8 +927,10 @@ def build_filter_options(db, tournament) -> dict:
 
     # Roles aren't here: the members page already holds the tournament's role
     # list for the roles editor, so refetching it would be a second source.
+    discord_server_tracks = {str(link.track_id) for link in roster_links(db, tournament.id)}
     return {
         "tracks": tracks,
+        "discord_servers": [track for track in tracks if track["value"] in discord_server_tracks],
         "shift_days": list(shift_days.values()),
         "lunch_categories": lunch_categories,
         "event_preferences": event_preferences,

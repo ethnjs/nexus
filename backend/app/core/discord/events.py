@@ -1,10 +1,12 @@
 """What the leader does with gateway events. Servers without a link are ignored, and so are
-links that don't sync. Each handler only marks things dirty; the drain does the work."""
+links that don't sync. Each handler only marks things dirty or records who is in the server;
+the drain does the work."""
 
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
+from app.core.discord.guild_members import forget_guild_members, record_guild_members
 from app.core.discord.links import link_for_guild, mark_removed
 from app.core.discord.marks import mark_full, mark_member, mark_structure
 from app.models.discord import DiscordGuildLink, DiscordManagedChannel, DiscordManagedRole
@@ -40,7 +42,15 @@ def member_joined(db: Session, guild_id: int, user_id: int) -> None:
     """Verifies a linked, eligible member within seconds, before they ever click Verify."""
     link = syncing_link(db, guild_id)
     if link is not None:
+        record_guild_members(db, link.id, {user_id: False})
         mark_member(db, link.id, user_id)
+        db.commit()
+
+
+def member_left(db: Session, guild_id: int, user_id: int) -> None:
+    link = link_for_guild(db, guild_id)
+    if link is not None:
+        forget_guild_members(db, link.id, {user_id})
         db.commit()
 
 
@@ -132,6 +142,9 @@ class DatabaseEvents:
 
     def member_joined(self, guild_id: int, user_id: int) -> None:
         self._run(member_joined, guild_id, user_id)
+
+    def member_left(self, guild_id: int, user_id: int) -> None:
+        self._run(member_left, guild_id, user_id)
 
     def role_deleted(self, guild_id: int, role_id: int) -> None:
         self._run(role_deleted, guild_id, role_id)

@@ -3,12 +3,14 @@
 import { FieldGrid, FieldList, FieldValue, PanelField } from "@/components/profile/PanelField";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import { SectionHeading } from "@/components/profile/SectionHeading";
+import { DiscordServerBadge } from "@/components/tournament/members/DiscordServerBadge";
 import { JoinMethodCell } from "@/components/tournament/members/JoinMethodCell";
 import { OnboardingProgress } from "@/components/tournament/members/OnboardingProgress";
 import { AgeFlagsBadges } from "@/components/tournament/members/sections/AgeFlagsBadges";
 import { RolesCell } from "@/components/tournament/roles/RolesCell";
 import { Badge } from "@/components/ui/Badge";
-import type { MembershipFull, MembershipView, Role } from "@/lib/api";
+import { IconDiscord } from "@/components/ui/Icons";
+import type { MembershipDiscordServer, MembershipFull, MembershipView, Role } from "@/lib/api";
 import { formatDate } from "@/lib/timeFormat";
 
 interface MembershipSectionProps {
@@ -54,7 +56,13 @@ export function MembershipSection({
   // Tracks are hidden individually via the surface's hidden list, which the
   // server already applies — so an empty list here means every track was
   // turned off (or none exist), and the field has nothing to show either way.
-  const showTracks = (membership.track_statuses ?? []).length > 0;
+  const trackStatuses = membership.track_statuses ?? [];
+  const discordServers = new Map((membership.discord_servers ?? []).map((s) => [s.track_id, s]));
+  // A server whose track this member has no status on still gets a row.
+  const serversOnly = [...discordServers.values()].filter(
+    (server) => !trackStatuses.some((ts) => ts.track_id === server.track_id),
+  );
+  const showTracks = trackStatuses.length > 0 || serversOnly.length > 0;
   const showRoles = shows("roles");
   const showAge = shows("age") && (collectIsOver18 || collectIsOver21);
   // null means no onboarding step is on this member's path — nothing to show,
@@ -92,7 +100,7 @@ export function MembershipSection({
               {showTracks && (
                 <PanelField label="Tracks">
                   <FieldList>
-                    {(membership.track_statuses ?? []).map((ts) => (
+                    {trackStatuses.map((ts) => (
                       // Every live track appears, answered or not — a
                       // "pending" one is a member who still owes an answer,
                       // which absence alone wouldn't show. An archived
@@ -111,9 +119,26 @@ export function MembershipSection({
                         title={ts.is_archived ? "Archived track" : undefined}
                       >
                         <FieldValue>{ts.name}</FieldValue>
-                        <Badge variant={ts.status === "pending" ? "pending" : ts.status}>
-                          {ts.status}
-                        </Badge>
+                        <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                          <DiscordServerState server={discordServers.get(ts.track_id)} />
+                          <Badge variant={ts.status === "pending" ? "pending" : ts.status}>
+                            {ts.status}
+                          </Badge>
+                        </span>
+                      </div>
+                    ))}
+                    {serversOnly.map((server) => (
+                      <div
+                        key={server.track_id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                        }}
+                      >
+                        <FieldValue>{server.name}</FieldValue>
+                        <DiscordServerState server={server} />
                       </div>
                     ))}
                   </FieldList>
@@ -160,5 +185,18 @@ export function MembershipSection({
         </div>
       </SectionHeading>
     </ProfileCard>
+  );
+}
+
+function DiscordServerState({ server }: { server: MembershipDiscordServer | undefined }) {
+  if (!server) return null;
+  return (
+    <span
+      style={{ display: "flex", alignItems: "center", gap: "4px" }}
+      title={`Discord server: ${server.state.replace("_", " ")}`}
+    >
+      <IconDiscord size={14} />
+      <DiscordServerBadge state={server.state} />
+    </span>
   );
 }

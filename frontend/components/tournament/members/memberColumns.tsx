@@ -1,6 +1,7 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
+import { DiscordServerBadge } from "@/components/tournament/members/DiscordServerBadge";
 import { JoinMethodCell } from "@/components/tournament/members/JoinMethodCell";
 import { OnboardingProgress } from "@/components/tournament/members/OnboardingProgress";
 import { AgeFlagsBadges } from "@/components/tournament/members/sections/AgeFlagsBadges";
@@ -12,6 +13,7 @@ import { formatPhone } from "@/lib/auth";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import {
   AVAILABILITY_TRACK_PREFIX,
+  DISCORD_SERVER_PREFIX,
   EVENT_PREF_PREFIX,
   FIELD_KEY_PREFIX,
   LUNCH_PREFIX,
@@ -25,6 +27,7 @@ import { formatDateTime, formatDuration } from "@/lib/timeFormat";
 // Re-exported so existing importers keep working; the definitions live in lib.
 export {
   AVAILABILITY_TRACK_PREFIX,
+  DISCORD_SERVER_PREFIX,
   EVENT_PREF_PREFIX,
   FIELD_KEY_PREFIX,
   LUNCH_PREFIX,
@@ -329,6 +332,7 @@ function splitLunchKey(key: string): [number, string] {
 export function soleTrackColumnLabel(key: string): string | null {
   if (key.startsWith(TRACK_PREFIX)) return "Status";
   if (key.startsWith(AVAILABILITY_TRACK_PREFIX)) return "Availability";
+  if (key.startsWith(DISCORD_SERVER_PREFIX)) return "Discord server";
   if (key.startsWith(EVENT_PREF_PREFIX)) return "Event prefs";
   if (key.startsWith(LUNCH_PREFIX)) return unslug(splitLunchKey(key)[1]);
   return null;
@@ -351,6 +355,18 @@ function entityColumn(key: string, label: string, simple: boolean): MemberColumn
             {status.status}
           </Badge>
         );
+      },
+    };
+  }
+  if (key.startsWith(DISCORD_SERVER_PREFIX)) {
+    const trackId = Number(key.slice(DISCORD_SERVER_PREFIX.length));
+    return {
+      key,
+      label: sole ?? `${label} Discord`,
+      width: WIDTHS.track,
+      render: (m) => {
+        const server = (m.discord_servers ?? []).find((s) => s.track_id === trackId);
+        return server ? <DiscordServerBadge state={server.state} /> : <Dash />;
       },
     };
   }

@@ -34,6 +34,12 @@ const DISCORD_OPTIONS: FilterOptionItem[] = [
   { value: "not_linked", label: "Not linked" },
 ];
 
+const DISCORD_SERVER_OPTIONS: FilterOptionItem[] = [
+  { value: "not_joined", label: "Not joined" },
+  { value: "joined", label: "Joined" },
+  { value: "verified", label: "Verified" },
+];
+
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
 const PICK = ["any_of", "none_of"] as const;
 // For what a member can hold several of at once: every one of them.
@@ -52,6 +58,7 @@ export function memberFilterFields(
   const byTrack = { groupLabel: "Which track", hideSingleGroup: tracks.length <= 1 };
   const perTrack = (choices: FilterOptionItem[]): FilterOptionGroup[] =>
     tracks.map((track) => ({ ...track, options: choices }));
+  const discordServers = options?.discord_servers ?? [];
   // Under is a known flag, not a missing one: "none of 18+" would also let
   // in everyone whose age is unknown.
   const age: FilterOptionItem[] = [
@@ -156,6 +163,16 @@ export function memberFilterFields(
       single: true,
       control: "buttons",
       options: DISCORD_OPTIONS,
+    },
+    discordServers.length > 0 && {
+      key: "discord_server",
+      label: "Discord server",
+      section: "Membership",
+      ops: ["any_of"],
+      control: "buttons",
+      groups: discordServers.map((track) => ({ ...track, options: DISCORD_SERVER_OPTIONS })),
+      groupLabel: "Which track",
+      hideSingleGroup: discordServers.length <= 1,
     },
     age.length > 0 && {
       key: "age",

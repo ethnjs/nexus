@@ -98,6 +98,7 @@ NOTES = "notes"
 AGE = "age"
 ASSIGNMENTS = "assignments"
 ONBOARDING = "onboarding"
+DISCORD_SERVERS = "discord_servers"
 
 GROUPS: dict[str, FieldGroup] = {
     CONTACT: FieldGroup(
@@ -203,6 +204,12 @@ GROUPS: dict[str, FieldGroup] = {
     ONBOARDING: FieldGroup(
         name=ONBOARDING,
         keys=frozenset({"onboarding"}),
+        built=True,
+    ),
+    # Whether the member is in each built track server, from discord_guild_members.
+    DISCORD_SERVERS: FieldGroup(
+        name=DISCORD_SERVERS,
+        keys=frozenset({"discord_servers"}),
         built=True,
     ),
 }

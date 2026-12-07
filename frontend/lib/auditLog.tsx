@@ -76,6 +76,7 @@ const EXPORT_FIELD_LABELS: Record<MembershipField, string> = {
   age: "Age",
   assignments: "Assignments",
   onboarding: "Onboarding",
+  discord_servers: "Discord servers",
 };
 
 const EXPORT_FILE_TYPES: Record<string, string> = { csv: "CSV", txt: "text" };

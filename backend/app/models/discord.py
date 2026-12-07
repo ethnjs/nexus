@@ -85,6 +85,9 @@ class DiscordGuildLink(Base):
     help_requests: Mapped[list["DiscordHelpRequest"]] = relationship(
         back_populates="link", cascade="all, delete-orphan", passive_deletes=True
     )
+    guild_members: Mapped[list["DiscordGuildMember"]] = relationship(
+        back_populates="link", cascade="all, delete-orphan", passive_deletes=True
+    )
 
 
 class DiscordManagedRole(Base):
@@ -196,4 +199,24 @@ class DiscordSyncMark(Base):
             name="uq_discord_sync_mark",
             postgresql_nulls_not_distinct=True,
         ),
+    )
+
+
+class DiscordGuildMember(Base):
+    """Someone in a linked server, as the last sync or gateway event saw them. Bots aren't
+    recorded. `verified` is whether they held the Verified role."""
+
+    __tablename__ = "discord_guild_members"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    link_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("discord_guild_links.id", ondelete="CASCADE")
+    )
+    discord_user_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    link: Mapped[DiscordGuildLink] = relationship(back_populates="guild_members")
+
+    __table_args__ = (
+        UniqueConstraint("link_id", "discord_user_id", name="uq_discord_guild_member"),
     )

@@ -1308,7 +1308,14 @@ export type MembershipField =
   | "notes"
   | "age"
   | "assignments"
-  | "onboarding";
+  | "onboarding"
+  | "discord_servers";
+
+export interface MembershipDiscordServer {
+  track_id: number;
+  name: string;
+  state: "not_joined" | "joined" | "verified";
+}
 
 export interface MembershipOnboardingStep {
   form_id: string;
@@ -1385,6 +1392,8 @@ export interface MembershipFull extends MembershipBase {
   assignments?: Assignment[];
   // null when the tournament has no live onboarding steps — nothing to report.
   onboarding?: MembershipOnboarding | null;
+  /** One per built track server with lobot in it; empty unless the account is linked to Discord. */
+  discord_servers?: MembershipDiscordServer[];
   // Sections this surface's display config emptied out. A section renders
   // even with no data ("No info yet"), so an empty list no longer means
   // "hidden" — this is what says so. Reports display_config removals only:
@@ -1418,6 +1427,7 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
       | "hidden_sections"
       | "assignments"
       | "onboarding"
+      | "discord_servers"
     >
   >;
 
@@ -1507,6 +1517,8 @@ export interface MemberSummary {
 // `value` is exactly what the matching query param takes.
 export interface MemberFilterOptions {
   tracks: FilterOptionItem[];
+  // Tracks whose Discord server is built with lobot in it.
+  discord_servers: FilterOptionItem[];
   // Shifts grouped by their track — the param value is "{trackId}:{shiftId}"
   // (or ":__any__"). Named for the group, not the day, since two sites can
   // run the same Saturday.
@@ -2909,6 +2921,7 @@ export interface DisplayConfigCatalog {
   availability: DisplayConfigCatalogItem[];
   event_preferences: DisplayConfigCatalogItem[];
   custom_fields: DisplayConfigCatalogItem[];
+  discord_servers: DisplayConfigCatalogItem[];
   // Members table: every column that can be turned on, fixed ones first.
   columns: DisplayConfigCatalogItem[];
   // Events table: its own column universe, sharing no keys with `columns`.

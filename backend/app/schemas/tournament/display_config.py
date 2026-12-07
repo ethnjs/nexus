@@ -128,6 +128,8 @@ class DisplayConfigCatalog(BaseModel):
     lunch_categories: list[DisplayConfigCatalogItem] = []
     event_preferences: list[DisplayConfigCatalogItem] = []
     custom_fields: list[DisplayConfigCatalogItem] = []
+    # One per track server that's built with lobot in it.
+    discord_servers: list[DisplayConfigCatalogItem] = []
     # Members table: every column that can be turned on, fixed ones first
     # then the per-entity ones, in the order the modal should list them.
     columns: list[DisplayConfigCatalogItem] = []

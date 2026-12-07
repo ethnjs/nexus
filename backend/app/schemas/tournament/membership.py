@@ -346,6 +346,12 @@ class MembershipOnboardingRead(BaseModel):
     steps: list[MembershipOnboardingStepRead]
 
 
+class MembershipDiscordServerRead(BaseModel):
+    track_id: int
+    name: str
+    state: Literal["not_joined", "joined", "verified"]
+
+
 class MembershipFullResponse(MembershipBaseResponse):
     """Manager-facing view of one membership. The roster row and the detail
     panel are the same shape, narrowed by the `fields` query parameter rather
@@ -377,6 +383,9 @@ class MembershipFullResponse(MembershipBaseResponse):
     assignments: list[AssignmentRead] = []
     # Null when no step is on this member's path — "0/0" would misstate it.
     onboarding: MembershipOnboardingRead | None = None
+    # One per built track server with lobot in it; empty unless the member's account is linked
+    # to Discord.
+    discord_servers: list[MembershipDiscordServerRead] = []
 
     # Sections the surface's display config emptied out — set by
     # apply_display_config, never by the ORM. The panel renders a section even

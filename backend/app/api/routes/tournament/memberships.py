@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
+from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
@@ -33,6 +34,7 @@ from app.core.tournament.display_config import (
 from app.core.tournament.field_groups import (
     AVAILABILITY,
     CUSTOM,
+    DISCORD_SERVERS,
     EVENT_PREFS,
     LUNCH,
     MEMBERSHIP,
@@ -496,6 +498,8 @@ def membership_detail(
         _resolve_join_code_creators(db, tournament_id, [m], [resp])
     if wants(requested, ONBOARDING):
         resp.onboarding = onboarding_reads(db, tournament_id, [m])[0]
+    if wants(requested, DISCORD_SERVERS):
+        resp.discord_servers = discord_server_states(db, tournament_id, [m]).get(m.id, [])
     resp.also_member = bool(guests_also_members(db, tournament_id, [m]))
     data = gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude))
     return apply_display_config(config, surface, data)

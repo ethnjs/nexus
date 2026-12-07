@@ -482,10 +482,23 @@ def enrich_built_groups(
     membership. Mutates `responses` in place, positionally paired with
     `memberships`. Pass `onboarding_paths` when the caller already has them.
     """
-    from app.core.tournament.field_groups import CUSTOM, EVENT_PREFS, LUNCH, ONBOARDING, wants
+    from app.core.discord.guild_members import discord_server_states
+    from app.core.tournament.field_groups import (
+        CUSTOM,
+        DISCORD_SERVERS,
+        EVENT_PREFS,
+        LUNCH,
+        ONBOARDING,
+        wants,
+    )
 
     if not memberships:
         return
+
+    if wants(requested, DISCORD_SERVERS):
+        states = discord_server_states(db, tournament.id, memberships)
+        for membership, response in zip(memberships, responses, strict=True):
+            response.discord_servers = states.get(membership.id, [])
 
     if wants(requested, ONBOARDING):
         for response, progress in zip(

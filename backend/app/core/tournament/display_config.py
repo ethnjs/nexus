@@ -142,6 +142,7 @@ KNOWN_FILTER_KEYS = frozenset(
         "year_level",
         "onboarding",
         "discord",
+        "discord_server",
     }
 )
 
@@ -531,6 +532,8 @@ AVAILABILITY_TRACK_NAMESPACE = "availability_track:"
 # TRACK_NAMESPACE, so hiding a track's status in Membership leaves its
 # assignments showing. Only the client reads it; the data isn't filtered.
 ASSIGNMENT_TRACK_NAMESPACE = "assignment_track:"
+# Whether a member is in a track's Discord server.
+DISCORD_SERVER_NAMESPACE = "discord_server:"
 
 KNOWN_NAMESPACES = (
     TRACK_NAMESPACE,
@@ -539,6 +542,7 @@ KNOWN_NAMESPACES = (
     FIELD_KEY_NAMESPACE,
     AVAILABILITY_TRACK_NAMESPACE,
     ASSIGNMENT_TRACK_NAMESPACE,
+    DISCORD_SERVER_NAMESPACE,
 )
 
 
@@ -638,6 +642,7 @@ def is_known_column(surface: str, key: str) -> bool:
             LUNCH_NAMESPACE,
             EVENT_PREF_NAMESPACE,
             FIELD_KEY_NAMESPACE,
+            DISCORD_SERVER_NAMESPACE,
         )
     )
 
@@ -731,6 +736,7 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     submitted — the same data that would ever appear on a panel worth hiding
     something from. Custom fields reuse get_custom_form_answers' reserved-key
     exclusion, but tournament-wide rather than per-user."""
+    from app.core.discord.guild_members import roster_links
     from app.core.form.validation import (
         LUNCH_FIELD_KEY_PATTERN,
         TOURNAMENT_PRESET_FIELD_KEY_PATTERNS,
@@ -862,6 +868,15 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
         if track_id in track_names
     ]
 
+    discord_server_items = [
+        {"key": f"{DISCORD_SERVER_NAMESPACE}{track_id}", "label": track_names[track_id]}
+        for track_id in sorted(
+            {link.track_id for link in roster_links(db, tournament_id)},
+            key=lambda track_id: track_names.get(track_id, ""),
+        )
+        if track_id in track_names
+    ]
+
     # Table columns: the fixed ones, then one per entity. Entity columns reuse
     # the same namespaced keys the panel hides by, so a key means the same
     # thing on both surfaces and the catalog never has to define it twice.
@@ -872,6 +887,7 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     column_items = [{"key": key, "label": label} for key, label in FIXED_COLUMNS] + [
         {"key": item["key"], "label": item["label"]}
         for item in track_items
+        + discord_server_items
         + availability_items
         + lunch_items
         + event_pref_items
@@ -888,7 +904,7 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     # so offering them here needs no second filtering path, and the modal
     # writes them to `hidden` rather than to the section's hidden_fields.
     entity_fields = {
-        "membership": track_items,
+        "membership": track_items + discord_server_items,
         # Tracks, not availability days: this section is laid out one timeline
         # per track, so a track is the thing you turn off.
         "assignments": [
@@ -916,6 +932,7 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
         "lunch_categories": lunch_items,
         "event_preferences": event_pref_items,
         "custom_fields": custom_field_items,
+        "discord_servers": discord_server_items,
         "columns": column_items,
         # Served from the catalog rather than hardcoded in the client, so the
         # labels have one source.
@@ -986,6 +1003,12 @@ def apply_display_config(config: dict | None, surface: str | None, data: dict) -
             for ts in data["track_statuses"]
             if f"{TRACK_NAMESPACE}{ts['track_id']}" not in hidden
         ]
+    if "discord_servers" in data:
+        data["discord_servers"] = [
+            server
+            for server in data["discord_servers"]
+            if f"{DISCORD_SERVER_NAMESPACE}{server['track_id']}" not in hidden
+        ]
     if "availability" in data:
         before_availability = data["availability"]
         # Keyed by the shift's track, which the row carries outright.
@@ -1055,13 +1078,14 @@ _NAMESPACE_GROUPS: tuple[tuple[str, str], ...] = (
     (EVENT_PREF_NAMESPACE, "event_prefs"),
     (FIELD_KEY_NAMESPACE, "custom"),
     (AVAILABILITY_TRACK_NAMESPACE, "availability"),
+    (DISCORD_SERVER_NAMESPACE, "discord_servers"),
 )
 
 # Panel/member-page sections and the groups each one renders. A section
 # holding several kinds of thing pulls several groups — Membership shows join
 # provenance, roles, age flags and track statuses in one block.
 _SECTION_GROUPS: dict[str, tuple[str, ...]] = {
-    "membership": ("membership", "roles", "age", "tracks", "onboarding"),
+    "membership": ("membership", "roles", "age", "tracks", "onboarding", "discord_servers"),
     "availability": ("availability",),
     # Availability rides along for the shading behind the timeline, which is
     # a field of this section rather than a section of its own.
