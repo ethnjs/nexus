@@ -579,13 +579,13 @@ export default function MembersPage() {
   );
 
   const tableColumns = useMemo(() => {
-    const labels = new Map(columnCatalog.map((item) => [item.key, item.label]));
+    const catalog = new Map(columnCatalog.map((item) => [item.key, item]));
     // A saved list of [] means "no columns"; only a missing one falls back to
     // the defaults, which is why null and [] are kept apart.
     const keys = columnKeys ?? DEFAULT_TABLE_COLUMNS;
     return resolveColumns(
       keys,
-      labels,
+      catalog,
       !!selectedTournament?.collect_is_over_18,
       !!selectedTournament?.collect_is_over_21,
       isSimple,

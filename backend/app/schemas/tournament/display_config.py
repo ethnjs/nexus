@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DisplayConfigSection(BaseModel):
@@ -106,6 +106,8 @@ class DisplayConfigCatalogItem(BaseModel):
 
     key: str
     label: str
+    # Custom fields only: every type the key is asked as across forms. Absent elsewhere.
+    question_types: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class DisplayConfigSectionCatalogItem(BaseModel):

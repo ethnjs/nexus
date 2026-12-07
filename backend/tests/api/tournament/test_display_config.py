@@ -814,9 +814,13 @@ def test_get_display_config_catalog_includes_custom_fields_excludes_reserved(
     response = client.get(f"/tournaments/{td_tournament.id}/display-config/catalog/")
     assert response.status_code == 200
     # One item per key, unslugged — not the question label, and not per form.
-    assert response.json()["custom_fields"] == [
-        {"key": "field_key:favorite_color", "label": "Favorite Color"},
-    ]
+    favorite_color = {
+        "key": "field_key:favorite_color",
+        "label": "Favorite Color",
+        "question_types": ["short_text", "single_select_dropdown"],
+    }
+    assert response.json()["custom_fields"] == [favorite_color]
+    assert favorite_color in response.json()["columns"]
 
 
 def test_get_display_config_catalog_requires_manage_members(client, td_user, other_tournament, db):

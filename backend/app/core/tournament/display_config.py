@@ -842,16 +842,20 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     )
     # One item per key, labelled by it rather than the question's sentence:
     # forms may share a key, and a member's latest answer to it is what shows.
-    custom_keys = {
-        field.field_key
-        for field, _form in field_rows
-        if not field.saves_to_account
-        and not any(
+    custom_key_types: dict[str, set[str]] = {}
+    for field, _form in field_rows:
+        if field.saves_to_account or any(
             pattern.match(field.field_key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
-        )
-    }
+        ):
+            continue
+        custom_key_types.setdefault(field.field_key, set()).add(field.question_type)
     custom_field_items = [
-        {"key": f"{FIELD_KEY_NAMESPACE}{key}", "label": unslug(key)} for key in sorted(custom_keys)
+        {
+            "key": f"{FIELD_KEY_NAMESPACE}{key}",
+            "label": unslug(key),
+            "question_types": sorted(types),
+        }
+        for key, types in sorted(custom_key_types.items())
     ]
 
     # One item per track that has shifts. Was one per *day*, which is the
@@ -888,15 +892,18 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     # "Track: " in front of it, and the config modal groups these under their
     # own headings anyway. The key still carries the namespace, so nothing
     # depends on the label to tell the kinds apart.
-    column_items = [{"key": key, "label": label} for key, label in FIXED_COLUMNS] + [
-        {"key": item["key"], "label": item["label"]}
-        for item in track_items
-        + discord_server_items
-        + availability_items
-        + lunch_items
-        + event_pref_items
+    column_items = (
+        [{"key": key, "label": label} for key, label in FIXED_COLUMNS]
+        + [
+            {"key": item["key"], "label": item["label"]}
+            for item in track_items
+            + discord_server_items
+            + availability_items
+            + lunch_items
+            + event_pref_items
+        ]
         + custom_field_items
-    ]
+    )
 
     # A section's own toggleable pieces are its static fields plus whatever
     # entities it actually renders — one entry per track, availability day,

@@ -2907,6 +2907,8 @@ export function tabSurface(base: string, trackId?: number | null): string {
 export interface DisplayConfigCatalogItem {
   key: string;
   label: string;
+  /** Custom fields only: every type the key is asked as across forms. */
+  question_types?: string[];
 }
 
 export interface DisplayConfigCatalog {

@@ -3,12 +3,13 @@
 import type { CSSProperties, ReactNode } from "react";
 import { DiscordServerBadge } from "@/components/tournament/members/DiscordServerBadge";
 import { JoinMethodCell } from "@/components/tournament/members/JoinMethodCell";
+import { LongTextCell } from "@/components/tournament/members/LongTextCell";
 import { OnboardingProgress } from "@/components/tournament/members/OnboardingProgress";
 import { AgeFlagsBadges } from "@/components/tournament/members/sections/AgeFlagsBadges";
 import { PreferenceOptionLine } from "@/components/tournament/members/sections/EventPreferencesSection";
 import { Badge } from "@/components/ui/Badge";
 import { Tooltip } from "@/components/ui/Tooltip";
-import type { MembershipFull } from "@/lib/api";
+import type { DisplayConfigCatalogItem, MembershipFull } from "@/lib/api";
 import { formatPhone } from "@/lib/auth";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import {
@@ -70,6 +71,8 @@ const WIDTHS = {
   availabilityDay: "minmax(110px, 0.7fr)",
   lunchCategory: "minmax(max-content, 0.8fr)",
   customField: "minmax(max-content, 1fr)",
+  // Paragraph answers wrap to three lines instead of setting the column's width.
+  longText: "minmax(200px, 320px)",
   // Free text ("Peanut allergy, vegetarian") — open-ended, read left to right.
   dietary: "minmax(max-content, 1fr)",
   // Never narrower than its longest line: the list is shown whole, and the
@@ -327,7 +330,12 @@ export function soleTrackColumnLabel(key: string): string | null {
   return null;
 }
 
-function entityColumn(key: string, label: string, simple: boolean): MemberColumn | null {
+function entityColumn(
+  key: string,
+  label: string,
+  simple: boolean,
+  questionTypes: string[] = [],
+): MemberColumn | null {
   const sole = simple ? soleTrackColumnLabel(key) : null;
   if (key.startsWith(TRACK_PREFIX)) {
     const trackId = Number(key.slice(TRACK_PREFIX.length));
@@ -452,15 +460,19 @@ function entityColumn(key: string, label: string, simple: boolean): MemberColumn
     };
   }
   if (key.startsWith(FIELD_KEY_PREFIX)) {
+    const longText = questionTypes.includes("long_text");
     return {
       key,
       label,
-      width: WIDTHS.customField,
+      width: longText ? WIDTHS.longText : WIDTHS.customField,
+      align: longText ? "start" : undefined,
       render: (m) => {
         const answer = (m.custom_responses ?? []).find(
           (a) => `${FIELD_KEY_PREFIX}${a.field_key}` === key,
         );
         const text = answer ? formatAnswer(answer.value) : "—";
+        if (longText)
+          return answer ? <LongTextCell text={text} /> : <span style={LEFT_TEXT_CELL}>—</span>;
         return (
           <span style={TEXT_CELL} title={text}>
             {text}
@@ -475,12 +487,12 @@ function entityColumn(key: string, label: string, simple: boolean): MemberColumn
 /**
  * Resolves saved column keys into renderable columns, dropping any that no
  * longer resolve — a deleted track's key outlives the track, and a stale key
- * must not blank out the whole table. `labels` comes from the display-config
+ * must not blank out the whole table. Labels come from the display-config
  * catalog; the fallback only matters if the catalog hasn't loaded yet.
  */
 export function resolveColumns(
   keys: string[],
-  labels: Map<string, string>,
+  catalog: Map<string, DisplayConfigCatalogItem>,
   collectIsOver18: boolean,
   collectIsOver21: boolean,
   simple: boolean,
@@ -489,7 +501,12 @@ export function resolveColumns(
     .map(
       (key) =>
         fixedColumn(key, collectIsOver18, collectIsOver21) ??
-        entityColumn(key, labels.get(key) ?? unslug(key.split(":").pop() ?? key), simple),
+        entityColumn(
+          key,
+          catalog.get(key)?.label ?? unslug(key.split(":").pop() ?? key),
+          simple,
+          catalog.get(key)?.question_types,
+        ),
     )
     .filter((column): column is MemberColumn => column !== null);
 }
