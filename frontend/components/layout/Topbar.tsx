@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { TopbarCrumb } from "@/components/layout/TopbarCrumb";
 import { TournamentDropdown } from "@/components/layout/TournamentDropdown";
 import { Button } from "@/components/ui/Button";
@@ -43,11 +44,17 @@ export function Topbar({
 }: TopbarProps) {
   const { open, setOpen } = useNavDrawer();
   const { resolvedTheme } = useTheme();
+  const headerRef = useRef<HTMLElement>(null);
+
+  // iOS Safari tints its status bar from this sticky bar but re-samples only when the element
+  // is re-inserted, not when its colors change. Moving the same node keeps React state intact.
+  useEffect(() => {
+    const header = headerRef.current;
+    header?.parentNode?.insertBefore(header, header.nextSibling);
+  }, [resolvedTheme]);
 
   return (
-    // A new element per theme: iOS Safari tints its status bar from this sticky bar but
-    // re-samples only when the element changes, not when its colors do.
-    <header key={resolvedTheme} className={styles.topbar}>
+    <header ref={headerRef} className={styles.topbar}>
       {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
           for why. Hidden on desktop, where the rail expands on hover. */}
       {showNavToggle && (
