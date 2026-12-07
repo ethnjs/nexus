@@ -24,13 +24,15 @@ function smoothstep(t: number): number {
 // `lineColorVar` names a color token, re-read when the theme changes since three.js can't use var().
 export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColorVar?: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const materialRef = useRef<THREE.LineBasicMaterial>(null);
   const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
-    const lineColor = getComputedStyle(container).getPropertyValue(lineColorVar).trim();
+    const material = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.9 });
+    materialRef.current = material;
     let width = window.innerWidth;
     let height = window.innerHeight;
 
@@ -94,11 +96,6 @@ export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColor
       geometry = new THREE.BufferGeometry();
       geometry.setAttribute("position", new THREE.BufferAttribute(posArray, 3));
 
-      const material = new THREE.LineBasicMaterial({
-        color: lineColor,
-        transparent: true,
-        opacity: 0.9,
-      });
       lines = new THREE.LineSegments(geometry, material);
       scene.add(lines);
     }
@@ -173,10 +170,21 @@ export function GridWarp({ lineColorVar = "--color-border-strong" }: { lineColor
       cancelAnimationFrame(frameId);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("resize", onResize);
-      renderer.dispose();
       geometry.dispose();
+      material.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      materialRef.current = null;
       container.removeChild(renderer.domElement);
     };
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    materialRef.current?.color.set(
+      getComputedStyle(container).getPropertyValue(lineColorVar).trim(),
+    );
   }, [lineColorVar, resolvedTheme]);
 
   return <div ref={containerRef} className="absolute inset-0 pointer-events-none" />;
