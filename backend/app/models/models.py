@@ -386,6 +386,17 @@ class User(Base):
         "OAuthIdentity", back_populates="user", passive_deletes=True
     )
 
+    @property
+    def discord_username(self) -> str | None:
+        return next(
+            (
+                identity.username_at_provider
+                for identity in self.oauth_identities
+                if identity.provider == OAuthProvider.discord
+            ),
+            None,
+        )
+
 
 class OAuthProvider(enum.StrEnum):
     google = "google"
@@ -750,6 +761,7 @@ class PersonAsUser(NamedTuple):
     competition_experience: tuple = ()
     volunteer_experience: tuple = ()
     memberships: tuple = ()
+    discord_username: None = None
 
 
 class HeldRole(NamedTuple):

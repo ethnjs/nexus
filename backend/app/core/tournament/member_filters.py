@@ -23,6 +23,8 @@ from app.core.filter_conditions import FILTER_GROUP_OPS
 from app.core.tournament.onboarding import onboarding_paths
 from app.models.models import (
     MembershipPerson,
+    OAuthIdentity,
+    OAuthProvider,
     TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipEventPreference,
@@ -80,6 +82,8 @@ ONBOARDING_COMPLETE = "complete"
 # also pending until they accept.
 MEMBER_STATUSES = ("member", "invited", "pending", "guest")
 JOIN_METHODS = ("join_code", "public", "manual", "import")
+DISCORD_LINKED = "linked"
+DISCORD_NOT_LINKED = "not_linked"
 
 
 def _university_short_name():
@@ -366,6 +370,18 @@ def _join_method_clause(values: list[str]):
     return TournamentMembership.source.in_(methods)
 
 
+def _discord_clause(values: list[str]):
+    # A pending member's account is theirs until they accept, so it reads as not linked,
+    # as the roster shows it.
+    linked = TournamentMembership.accepted_at.is_not(None) & exists().where(
+        (OAuthIdentity.user_id == TournamentMembership.user_id)
+        & (OAuthIdentity.provider == OAuthProvider.discord)
+    )
+    chosen = {DISCORD_LINKED: linked, DISCORD_NOT_LINKED: ~linked}
+    clauses = [chosen[value] for value in values if value in chosen]
+    return or_(*clauses) if clauses else None
+
+
 # ---------------------------------------------------------------------------
 # Filter conditions
 #
@@ -392,6 +408,7 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     "onboarding": _ANY_NONE,
     "status": _ANY_NONE,
     "join_method": _ANY_NONE,
+    "discord": frozenset({"any_of"}),
 }
 
 
@@ -517,6 +534,8 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
             return _status_clause(values)
         case "join_method":
             return _join_method_clause(values)
+        case "discord":
+            return _discord_clause(values)
         case "age" | "onboarding":
             return TournamentMembership.id.in_(ctx.derived_ids(field, values))
     return None

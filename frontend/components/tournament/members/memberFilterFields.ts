@@ -29,6 +29,11 @@ const STATUS_OPTIONS: FilterOptionItem[] = [
   { value: "guest", label: "Guest" },
 ];
 
+const DISCORD_OPTIONS: FilterOptionItem[] = [
+  { value: "linked", label: "Linked" },
+  { value: "not_linked", label: "Not linked" },
+];
+
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
 const PICK = ["any_of", "none_of"] as const;
 // For what a member can hold several of at once: every one of them.
@@ -142,6 +147,15 @@ export function memberFilterFields(
         value: method,
         label: SOURCE_LABELS[method],
       })),
+    },
+    {
+      key: "discord",
+      label: "Discord",
+      section: "Membership",
+      ops: ["any_of"],
+      single: true,
+      control: "buttons",
+      options: DISCORD_OPTIONS,
     },
     age.length > 0 && {
       key: "age",

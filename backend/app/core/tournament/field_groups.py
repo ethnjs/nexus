@@ -102,7 +102,8 @@ ONBOARDING = "onboarding"
 GROUPS: dict[str, FieldGroup] = {
     CONTACT: FieldGroup(
         name=CONTACT,
-        user_keys=frozenset({"email", "phone"}),
+        user_keys=frozenset({"email", "phone", "discord_username"}),
+        user_relationships=("oauth_identities",),
     ),
     # The expensive one: two collections and a join off User. A role picker
     # asking for contact must not pay for this.

@@ -618,7 +618,8 @@ export default function MembersPage() {
       if (
         q &&
         !memberName(m).toLowerCase().includes(q) &&
-        !(m.user.email ?? "").toLowerCase().includes(q)
+        !(m.user.email ?? "").toLowerCase().includes(q) &&
+        !(m.user.discord_username ?? "").toLowerCase().includes(q)
       )
         return false;
       // Filtering is the server's job now — every filter matches against
@@ -925,7 +926,7 @@ export default function MembersPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onClear={() => setSearch("")}
-                placeholder="Search name or email"
+                placeholder="Search name, email or Discord"
                 icon={<IconSearch size={14} />}
                 font="sans"
                 size="md"

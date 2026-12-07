@@ -84,6 +84,7 @@ class AdminUserListResponse(AdminUserSlimResponse):
     university: UniversityResponse | None = None
     year_level: int | None = None
     employer: str | None = None
+    discord_username: str | None = None
     tournament_ids: list[int] = Field(default=[], validation_alias="memberships")
     # Set by the route; the same test as the dashboard's incomplete-profile banner.
     is_profile_complete: bool = False
@@ -179,6 +180,7 @@ class MemberUserRead(UserFullResponse):
 
     id: int | None  # ty: ignore[incompatible-attribute-override]
     email: EmailStr | None = None  # ty: ignore[incompatible-attribute-override]
+    discord_username: str | None = None
     competition_experience_text: str | None = None
     volunteer_experience_text: str | None = None
 
@@ -196,6 +198,7 @@ class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
     # Read off User.tournaments. The admin delete confirmation lists these —
     # they survive the delete but are left without an owner.
     owned_tournaments: list[OwnedTournamentRef] = Field(default=[], validation_alias="tournaments")
+    discord_username: str | None = None
 
 
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):

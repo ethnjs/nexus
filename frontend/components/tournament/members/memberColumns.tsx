@@ -51,6 +51,7 @@ const WIDTHS = {
   // ~101px at 12px mono. This is the one column that must never shrink: it
   // has no useful truncation, and squeezing it is what made it wrap.
   phone: "108px",
+  discord: "minmax(max-content, 0.6fr)",
   duration: "74px",
   // Wider than `duration` only because "ACCOUNT AGE" is the long header; the
   // value inside is the same "3mo" the other duration columns hold.
@@ -166,6 +167,24 @@ function fixedColumn(
         render: (m) => (
           <span style={TEXT_CELL}>{m.user.phone ? formatPhone(m.user.phone) : "—"}</span>
         ),
+      };
+    case "discord":
+      return {
+        key,
+        label: "Discord",
+        width: WIDTHS.discord,
+        align: "start",
+        render: (m) =>
+          m.user.discord_username ? (
+            <span
+              style={{ ...LEFT_TEXT_CELL, fontFamily: "var(--font-sans)" }}
+              title={`@${m.user.discord_username}`}
+            >
+              @{m.user.discord_username}
+            </span>
+          ) : (
+            <Dash />
+          ),
       };
     case "account_age":
       return {

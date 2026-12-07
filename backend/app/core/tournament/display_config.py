@@ -141,6 +141,7 @@ KNOWN_FILTER_KEYS = frozenset(
         "affiliation",
         "year_level",
         "onboarding",
+        "discord",
     }
 )
 
@@ -188,10 +189,12 @@ COLUMN_AFFILIATION = "affiliation"
 COLUMN_YEAR_LEVEL = "year_level"
 COLUMN_ONBOARDING = "onboarding"
 COLUMN_DIETARY = "dietary_restriction"
+COLUMN_DISCORD = "discord"
 
 FIXED_COLUMNS: tuple[tuple[str, str], ...] = (
     (COLUMN_EMAIL, "Email"),
     (COLUMN_PHONE, "Phone"),
+    (COLUMN_DISCORD, "Discord"),
     (COLUMN_ACCOUNT_AGE, "Account age"),
     (COLUMN_JOINED, "Joined"),
     (COLUMN_METHOD, "Join method"),
@@ -1032,6 +1035,7 @@ def apply_display_config(config: dict | None, surface: str | None, data: dict) -
 _COLUMN_GROUPS: dict[str, tuple[str, ...]] = {
     COLUMN_EMAIL: ("contact",),
     COLUMN_PHONE: ("contact",),
+    COLUMN_DISCORD: ("contact",),
     # account_age and joined read timestamps that are never in a group.
     COLUMN_ACCOUNT_AGE: (),
     COLUMN_JOINED: (),

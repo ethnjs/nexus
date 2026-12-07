@@ -238,6 +238,7 @@ export interface AdminUserSlim extends UserSlim {
 export interface AdminUserListItem
   extends AdminUserSlim,
     Pick<UserFull, "student_status" | "university" | "year_level" | "employer"> {
+  discord_username: string | null;
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
@@ -276,6 +277,8 @@ export interface UserFull extends UserSlim {
 export interface MemberUser extends Omit<UserFull, "id" | "email"> {
   id: number | null;
   email: string | null;
+  /** Null for a guest or pending member, as staff don't see their account. */
+  discord_username: string | null;
   competition_experience_text?: string | null;
   volunteer_experience_text?: string | null;
 }
@@ -292,6 +295,7 @@ export interface OwnedTournamentRef {
 
 export interface AdminUserFull extends UserFull, AdminUserSlim {
   owned_tournaments: OwnedTournamentRef[];
+  discord_username: string | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
