@@ -45,12 +45,18 @@ export function Topbar({
   const { open, setOpen } = useNavDrawer();
   const { resolvedTheme } = useTheme();
   const headerRef = useRef<HTMLElement>(null);
+  const sampledTheme = useRef<string | null>(null);
 
   // iOS Safari tints its status bar from this sticky bar but re-samples only when the element
   // is re-inserted, not when its colors change. Moving the same node keeps React state intact.
   useEffect(() => {
     const header = headerRef.current;
     if (!header?.parentNode) return;
+    // The DOM, not resolvedTheme: hydration flips resolvedTheme without a real change.
+    const theme = document.documentElement.dataset.theme ?? "light";
+    const changed = sampledTheme.current !== null && sampledTheme.current !== theme;
+    sampledTheme.current = theme;
+    if (!changed) return;
     const focused = document.activeElement;
     header.parentNode.insertBefore(header, header.nextSibling);
     if (focused instanceof HTMLElement && header.contains(focused)) {
