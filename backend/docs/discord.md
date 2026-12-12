@@ -24,7 +24,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 | Path | Contents |
 |---|---|
-| `app/api/routes/discord/` | `interactions.py` (the endpoint), `guilds.py` (install flow, per-track settings, build) |
+| `app/api/routes/discord/` | `interactions.py` (the endpoint), `guilds.py` (install flow, per-track settings, build), `admin.py` (site admins' read-only list of lobot's servers and every link) |
 | `app/api/routes/oauth.py` | Account-link start and callback, next to Google's |
 | `app/services/discord/` | Discord protocol only: gateway client, REST, OAuth, signatures, command definitions, permission bits. Never imports `app.models`. |
 | `app/core/discord/` | NEXUS logic: `layout.py` (pure), `build.py`, `reconcile.py`, `drain.py`, `marks.py`, `eligibility.py`, `interactions.py`, `help.py`, `events.py`, `sweep.py`, `leader.py`, `links.py`, `previews.py`, `guild_members.py` |

@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconExpand, IconForms } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { type AdminForm, ApiError, type Form, type FormStatus, formsApi } from "@/lib/api";
+import { tournamentNameWithYear } from "@/lib/tournamentDisplay";
 
 export const ADMIN_FORM_PANEL_WIDTH = 560;
 
@@ -19,11 +20,8 @@ export const FORM_STATUS_BADGE_VARIANT: Record<FormStatus, "warning" | "confirme
   archived: "removed",
 };
 
-/** Year first, since tournaments reuse names across seasons. */
 export function adminFormTournamentLabel(form: AdminForm): string {
-  return form.tournament_year === null
-    ? form.tournament_name
-    : `${form.tournament_year} ${form.tournament_name}`;
+  return tournamentNameWithYear(form.tournament_name, form.tournament_year);
 }
 
 export function adminFormType(form: AdminForm): string {

@@ -2,6 +2,7 @@
 
 import { Sidebar, type SidebarItem } from "@/components/layout/Sidebar";
 import {
+  IconDiscord,
   IconEvents,
   IconForms,
   IconHome,
@@ -21,6 +22,12 @@ const ADMIN_ITEMS: SidebarItem[] = [
   { key: "users", href: "/dashboard/admin/users", icon: <IconMembers />, label: "Users" },
   { key: "events", href: "/dashboard/admin/events", icon: <IconEvents />, label: "Events" },
   { key: "forms", href: "/dashboard/admin/forms", icon: <IconForms />, label: "Forms" },
+  {
+    key: "discord",
+    href: "/dashboard/admin/discord",
+    icon: <IconDiscord variant="current" />,
+    label: "Discord",
+  },
   {
     key: "universities",
     href: "/dashboard/admin/universities",

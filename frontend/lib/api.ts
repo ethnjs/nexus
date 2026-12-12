@@ -2351,6 +2351,40 @@ export interface AdminForm {
   tournament_year: number | null;
 }
 
+// Matches AdminDiscordLink.
+export interface AdminDiscordLink extends DiscordLink {
+  tournament_id: number;
+  tournament_name: string;
+  /** null while the tournament has no dates. */
+  tournament_year: number | null;
+  track_id: number;
+  track_name: string;
+  build_running: boolean;
+  sync_running: boolean;
+}
+
+// Matches AdminDiscordServer.
+export interface AdminDiscordServer {
+  guild_id: string;
+  name: string | null;
+  icon_url: string | null;
+  /** Whether lobot is in the server; null when Discord is off or couldn't be reached. */
+  in_server: boolean | null;
+  link: AdminDiscordLink | null;
+}
+
+export interface AdminDiscordServers {
+  discord_enabled: boolean;
+  /** Discord didn't answer, so only linked servers are listed. */
+  discord_unreachable: boolean;
+  servers: AdminDiscordServer[];
+}
+
+export const adminDiscordApi = {
+  // GET /admin/discord/servers/ — lobot's servers and every linked one, linked first
+  servers: () => api.get<AdminDiscordServers>("/admin/discord/servers/"),
+};
+
 export const adminFormsApi = {
   // GET /admin/forms/ — every tournament's forms, most recently edited first
   list: () => api.get<AdminForm[]>("/admin/forms/"),
