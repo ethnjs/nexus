@@ -40,6 +40,9 @@ def set_person(
     """Replaces what's entered for a guest or pending member with `values` (missing columns
     become null), and returns what changed as {field, old, new}, for the audit log: the
     university by name, as `university`."""
+    university_id = values.get("university_id")
+    if university_id is not None and db.get(University, university_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="University not found")
     record = membership.person
     if record is None:
         record = MembershipPerson(membership=membership, tournament_id=membership.tournament_id)
@@ -47,19 +50,15 @@ def set_person(
     changes = []
     for column in PERSON_COLUMNS:
         old, new = getattr(record, column), values.get(column)
-        if old == new:
-            continue
-        if column == "university_id":
-            new_name = _university_name(db, new)
-            if new is not None and new_name is None:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND, detail="University not found"
-                )
-            column, old, new = "university", _university_name(db, old), new_name
-            record.university_id = values.get("university_id")
-        else:
+        if old != new:
             setattr(record, column, new)
-        changes.append({"field": column, "old": old, "new": new})
+            if column == "university_id":
+                column, old, new = (
+                    "university",
+                    _university_name(db, old),
+                    _university_name(db, new),
+                )
+            changes.append({"field": column, "old": old, "new": new})
     return changes
 
 
