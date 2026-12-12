@@ -25,6 +25,7 @@ from app.core.discord.marks import mark_full, mark_member, mark_structure
 from app.core.discord.sweep import mark_all_full
 from app.models.discord import (
     DiscordGuildLink,
+    DiscordGuildMember,
     DiscordManagedChannel,
     DiscordManagedRole,
     DiscordSyncMark,
@@ -1414,10 +1415,55 @@ async def test_the_sweep_keeps_a_failing_servers_backoff(db, built):
     assert (mark.attempts, mark.next_attempt_at) == (3, retry_at)
 
 
+def _in_server(db, link_id: int) -> dict[int, bool]:
+    return {
+        m.discord_user_id: m.verified
+        for m in db.query(DiscordGuildMember).filter_by(link_id=link_id)
+    }
+
+
+class TestServerMembers:
+    """Who is in the server and whether they're verified, as the roster shows it."""
+
+    async def test_a_full_sync_replaces_the_servers_members(
+        self, db, built, guild, scope, td_tournament
+    ):
+        coordinator = _user(db, "vc@test.com", 6101)
+        grant_role(db, td_tournament, coordinator, "Volunteer Coordinator")
+        guild.join(6101)
+        guild.join(6102)
+        guild.join(6103, bot=True)
+        db.add(DiscordGuildMember(link_id=built.id, discord_user_id=6199, verified=True))
+        mark_full(db, built.id)
+        db.commit()
+        await _sync(scope)
+        # Verified as the sync leaves them, a bot never, and one who left in between forgotten.
+        assert _in_server(db, built.id) == {TD_DISCORD: True, 6101: True, 6102: False}
+
+    async def test_a_member_sync_records_joins_and_forgets_leaves(self, db, built, guild, scope):
+        guild.join(6104)
+        mark_member(db, built.id, 6104)
+        db.commit()
+        await _sync(scope)
+        assert _in_server(db, built.id)[6104] is False
+
+        del guild.members[6104]
+        mark_member(db, built.id, 6104)
+        db.commit()
+        await _sync(scope)
+        assert 6104 not in _in_server(db, built.id)
+
+
 class TestGatewayEvents:
     async def test_member_join_marks_the_member(self, db, built):
         gateway_events.member_joined(db, GUILD_ID, 7001)
         assert _marks(db) == [("member", 7001)]
+        assert _in_server(db, built.id)[7001] is False
+
+    async def test_member_leave_forgets_the_member(self, db, built):
+        gateway_events.member_joined(db, GUILD_ID, 7001)
+        gateway_events.member_left(db, GUILD_ID, 7001)
+        assert 7001 not in _in_server(db, built.id)
 
     async def test_a_role_move_marks_the_server(self, db, built):
         gateway_events.role_moved(db, GUILD_ID)

@@ -9,6 +9,7 @@ from sqlalchemy import null
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.permissions import MANAGE_MEMBERS
+from app.models.discord import DiscordGuildLink, DiscordGuildMember
 from app.models.models import (
     AuditLogEntry,
     Form,
@@ -16,14 +17,18 @@ from app.models.models import (
     FormField,
     FormResponse,
     MembershipPerson,
+    OAuthIdentity,
+    OAuthProvider,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipLunch,
     TournamentRole,
+    TournamentTrack,
     TournamentTrackAssignment,
     University,
     User,
+    utcnow,
 )
 from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
 
@@ -1918,6 +1923,120 @@ class TestCustomResponseFilters:
         ]
 
 
+class TestDiscord:
+    """Members' linked Discord accounts and their state in each track's server."""
+
+    @staticmethod
+    def _member(db, tournament_id, name, discord_id=None, *, accepted=True) -> TournamentMembership:
+        user = _db_user_for_filter(db, f"{name}@example.com")
+        if discord_id is not None:
+            db.add(
+                OAuthIdentity(
+                    user_id=user.id,
+                    provider=OAuthProvider.discord,
+                    provider_account_id=str(discord_id),
+                    username_at_provider=f"{name}_disc",
+                )
+            )
+        membership = _make_membership(db, tournament_id, user.id)
+        if not accepted:
+            # Passing None to the constructor gets the column default instead.
+            membership.accepted_at = None
+            db.commit()
+        return membership
+
+    @staticmethod
+    def _query(client, tournament_id, *conditions, fields=None) -> dict[str, dict]:
+        body: dict = {"filter": {"conditions": list(conditions)}}
+        if fields is not None:
+            body["fields"] = fields
+        res = client.post(f"/tournaments/{tournament_id}/members/query/", json=body)
+        assert res.status_code == 200, res.json()
+        return {r["user"]["email"]: r for r in res.json() if r["user"]["email"] != "td@test.com"}
+
+    def test_discord_account_shows_and_filters_as_linked_only_once_accepted(
+        self, client, db, td_tournament
+    ):
+        self._member(db, td_tournament.id, "linked", 501)
+        self._member(db, td_tournament.id, "pending", 502, accepted=False)
+        self._member(db, td_tournament.id, "unlinked")
+
+        login(client, "td@test.com", "tdpass")
+        rows = self._query(client, td_tournament.id, fields=["contact"])
+        assert rows["linked@example.com"]["user"]["discord_username"] == "linked_disc"
+        assert rows["unlinked@example.com"]["user"]["discord_username"] is None
+        assert set(self._query(client, td_tournament.id, _cond("discord", "linked"))) == {
+            "linked@example.com"
+        }
+        assert set(self._query(client, td_tournament.id, _cond("discord", "not_linked"))) == {
+            "pending@example.com",
+            "unlinked@example.com",
+        }
+
+    def test_server_state_per_track(self, client, db, td_tournament):
+        day1 = primary_track_id(db, td_tournament.id)
+        day2 = TournamentTrack(tournament_id=td_tournament.id, name="Day 2")
+        unbuilt = TournamentTrack(tournament_id=td_tournament.id, name="Day 3")
+        db.add_all([day2, unbuilt])
+        db.flush()
+        links = [
+            DiscordGuildLink(
+                tournament_id=td_tournament.id, track_id=day1, guild_id=1, built_at=utcnow()
+            ),
+            DiscordGuildLink(
+                tournament_id=td_tournament.id, track_id=day2.id, guild_id=2, built_at=utcnow()
+            ),
+            DiscordGuildLink(tournament_id=td_tournament.id, track_id=unbuilt.id, guild_id=3),
+        ]
+        db.add_all(links)
+        db.flush()
+        self._member(db, td_tournament.id, "verified", 501)
+        self._member(db, td_tournament.id, "joined", 502)
+        self._member(db, td_tournament.id, "absent", 503)
+        self._member(db, td_tournament.id, "pending", 504, accepted=False)
+        self._member(db, td_tournament.id, "unlinked")
+        db.add_all(
+            [
+                DiscordGuildMember(link_id=links[0].id, discord_user_id=501, verified=True),
+                DiscordGuildMember(link_id=links[1].id, discord_user_id=501, verified=False),
+                DiscordGuildMember(link_id=links[0].id, discord_user_id=502, verified=False),
+                DiscordGuildMember(link_id=links[0].id, discord_user_id=504, verified=True),
+                DiscordGuildMember(link_id=links[2].id, discord_user_id=503, verified=True),
+            ]
+        )
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        rows = self._query(client, td_tournament.id, fields=["contact", "discord_servers"])
+        states = {
+            email: [(s["name"], s["state"]) for s in row["discord_servers"]]
+            for email, row in rows.items()
+        }
+        # Only built servers; nothing for a pending member or an unlinked account.
+        assert states == {
+            "verified@example.com": [("Day 2", "joined"), ("Main", "verified")],
+            "joined@example.com": [("Day 2", "not_joined"), ("Main", "joined")],
+            "absent@example.com": [("Day 2", "not_joined"), ("Main", "not_joined")],
+            "pending@example.com": [],
+            "unlinked@example.com": [],
+        }
+
+        def matching(*states, track=day1):
+            condition = _cond("discord_server", *states, group=track)
+            return set(self._query(client, td_tournament.id, condition))
+
+        assert matching("verified") == {"verified@example.com"}
+        assert matching("joined") == {"joined@example.com"}
+        assert matching("not_joined") == {"absent@example.com"}
+        assert matching("joined", "not_joined", track=day2.id) == {
+            "verified@example.com",
+            "joined@example.com",
+            "absent@example.com",
+        }
+        # An unbuilt server has no states to match.
+        assert matching("not_joined", track=unbuilt.id) == set()
+
+
 def test_search_memberships_by_role_id(client, td_user, td_tournament, db):
     from app.models.models import User as UserModel
 
@@ -2382,19 +2501,28 @@ def test_get_membership_custom_responses_excludes_reserved_field_keys(
     assert response.json()["custom_responses"] == []
 
 
-def test_get_membership_custom_responses_excludes_unpublished_forms(
+def test_get_membership_custom_responses_keep_archived_forms_and_questions_but_not_drafts(
     client, td_user, td_tournament, db
 ):
     u = _make_user(db)
     m = _make_membership(db, td_tournament.id, u["id"])
     draft_form = _make_form(db, td_user, td_tournament.id, status="draft")
-    field = _make_field(db, draft_form)
-    _make_answer(db, u["id"], draft_form, field, "opt_1")
+    _make_answer(db, u["id"], draft_form, _make_field(db, draft_form, field_key="draft_q"), "a")
+    archived_form = _make_form(db, td_user, td_tournament.id, status="archived")
+    _make_answer(
+        db, u["id"], archived_form, _make_field(db, archived_form, field_key="closed_form"), "b"
+    )
+    live_form = _make_form(db, td_user, td_tournament.id)
+    retired = _make_field(db, live_form, field_key="retired_q", is_archived=True)
+    _make_answer(db, u["id"], live_form, retired, "c")
 
     login(client, "td@test.com", "tdpass")
     response = client.get(f"/tournaments/{td_tournament.id}/members/{m.id}/")
     assert response.status_code == 200
-    assert response.json()["custom_responses"] == []
+    assert sorted((a["field_key"], a["value"]) for a in response.json()["custom_responses"]) == [
+        ("closed_form", "b"),
+        ("retired_q", "c"),
+    ]
 
 
 # ---------------------------------------------------------------------------

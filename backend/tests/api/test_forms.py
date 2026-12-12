@@ -4701,8 +4701,14 @@ class TestGridQuestion:
         self, client, db, td_user, td_tournament
     ):
         config = _grid_config(
-            rows=[*_grid_config()["rows"][:2], {"option_id": "row_fri", "label": "Friday"}],
-            columns=[*_grid_config()["columns"], {"option_id": "col_eve", "label": "Evening"}],
+            rows=[
+                *_grid_config()["rows"][:2],
+                {"option_id": "row_fri", "value": "fri", "label": "Friday"},
+            ],
+            columns=[
+                *_grid_config()["columns"],
+                {"option_id": "col_eve", "value": "eve", "label": "Evening"},
+            ],
         )
         form = _make_form(db, td_user, td_tournament, status="published")
         form.allow_response_edits = True

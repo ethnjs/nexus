@@ -807,7 +807,26 @@ def test_get_display_config_catalog_includes_custom_fields_excludes_reserved(
         field_key="favorite_color",
         config={"required": False},
     )
-    db.add_all([custom_field, reserved_field, shared_field])
+    closed_form = Form(
+        owner_type="tournament",
+        tournament_id=td_tournament.id,
+        chapter_id=None,
+        name="Last season",
+        title="Last season",
+        status="archived",
+        created_by=td_user.id,
+    )
+    db.add(closed_form)
+    db.flush()
+    closed_field = FormField(
+        form_id=closed_form.id,
+        order=1,
+        label="Returning?",
+        question_type="single_select_radio",
+        field_key="returning",
+        config={"required": False, "options": []},
+    )
+    db.add_all([custom_field, reserved_field, shared_field, closed_field])
     db.commit()
 
     login(client, "td@test.com", "tdpass")
@@ -819,7 +838,15 @@ def test_get_display_config_catalog_includes_custom_fields_excludes_reserved(
         "label": "Favorite Color",
         "question_types": ["short_text", "single_select_dropdown"],
     }
-    assert response.json()["custom_fields"] == [favorite_color]
+    # An archived form's answers stay on members' records, so its keys stay too.
+    assert response.json()["custom_fields"] == [
+        favorite_color,
+        {
+            "key": "field_key:returning",
+            "label": "Returning",
+            "question_types": ["single_select_radio"],
+        },
+    ]
     assert favorite_color in response.json()["columns"]
 
 
