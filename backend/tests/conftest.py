@@ -238,6 +238,14 @@ def _make_tournament_with_td(db: Session, owner: User, name: str) -> Tournament:
     return tournament
 
 
+def end_tournament(db: Session, tournament: Tournament) -> None:
+    """Moves the primary tracks' dates into the past, past the rule that refuses them on PATCH."""
+    for track in tournament.primary_tracks:
+        track.start_date = date.today() - timedelta(days=10)
+        track.end_date = date.today() - timedelta(days=9)
+    db.commit()
+
+
 def primary_track_id(db: Session, tournament_id: int) -> int:
     """The tournament's primary track, the only kind a shift may belong to."""
     return (

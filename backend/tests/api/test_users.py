@@ -14,7 +14,7 @@ from app.models.models import (
     UserCompetitionExperience,
     UserVolunteerExperience,
 )
-from tests.conftest import end_on_local_day, form_response, grant_role, login
+from tests.conftest import end_tournament, form_response, grant_role, login
 
 VALID_PHONE = "9495551234"
 
@@ -456,19 +456,27 @@ class TestUserTournamentMemberships:
     def test_profile_lists_memberships_with_roles(
         self, client, admin_user, other_user, td_tournament, db
     ):
+        """Upcoming tournaments too, which only admins see."""
         grant_role(db, td_tournament, other_user, "Runner")
-        end_on_local_day(db, td_tournament, "America/Los_Angeles", 1)
         login(client, "admin@test.com", "adminpass")
         memberships = client.get(f"/admin/users/{other_user.id}/").json()["tournament_memberships"]
         here = next(m for m in memberships if m["tournament_id"] == td_tournament.id)
         assert here["tournament_name"] == td_tournament.name
-        assert here["has_ended"] is True
+        assert here["has_ended"] is False
         assert here["assignments"] == [{"role": "Runner", "event": None}]
 
-    def test_own_full_profile_lists_memberships(self, client, td_user, td_tournament):
+    def test_own_full_profile_lists_only_ended_tournaments(
+        self, client, db, td_user, td_tournament
+    ):
         login(client, "td@test.com", "tdpass")
-        memberships = client.get("/users/me/?full=true").json()["tournament_memberships"]
-        assert td_tournament.id in [m["tournament_id"] for m in memberships]
+
+        def listed() -> list[int]:
+            memberships = client.get("/users/me/?full=true").json()["tournament_memberships"]
+            return [m["tournament_id"] for m in memberships]
+
+        assert td_tournament.id not in listed()
+        end_tournament(db, td_tournament)
+        assert td_tournament.id in listed()
 
 
 class TestMyDisplayConfig:

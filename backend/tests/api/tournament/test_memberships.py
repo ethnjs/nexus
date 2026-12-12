@@ -30,7 +30,14 @@ from app.models.models import (
     User,
     utcnow,
 )
-from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
+from tests.conftest import (
+    end_tournament,
+    form_response,
+    grant_role,
+    login,
+    primary_track_id,
+    set_display_config,
+)
 
 
 def _cond(field, *values, group=None, op="any_of") -> dict:
@@ -307,7 +314,7 @@ def test_profile_lists_this_tournaments_roles_without_the_roles_group(
     """The profile's tournament history includes this tournament, and its
     roles come from the same rows the roles group reads."""
     grant_role(db, td_tournament, other_user, "Volunteer")
-    db.commit()
+    end_tournament(db, td_tournament)
     login(client, "td@test.com", "tdpass")
 
     rows = client.post(
@@ -319,6 +326,30 @@ def test_profile_lists_this_tournaments_roles_without_the_roles_group(
     )
     assert here["assignments"] == [{"role": "Volunteer", "event": None}]
     assert "roles" not in row
+
+
+def test_profile_lists_only_tournaments_that_have_ended(
+    client, td_user, td_tournament, other_user, other_tournament, db
+):
+    """An upcoming tournament is still settling its roles, so they stay its own staff's
+    business; one with no dates hasn't ended either."""
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    login(client, "td@test.com", "tdpass")
+
+    def history() -> set[int]:
+        rows = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["profile"]}
+        ).json()
+        row = next(r for r in rows if r["user"]["id"] == other_user.id)
+        return {t["tournament_id"] for t in row["user"]["tournament_memberships"]}
+
+    assert history() == set()
+    for track in other_tournament.primary_tracks:
+        track.start_date = track.end_date = None
+    db.commit()
+    assert history() == set()
+    end_tournament(db, other_tournament)
+    assert history() == {other_tournament.id}
 
 
 @pytest.mark.parametrize("group", sorted(ALL_GROUPS))
