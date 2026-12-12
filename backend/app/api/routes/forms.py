@@ -1407,7 +1407,7 @@ def list_form_responses(
             FormResponseManagerRead(
                 **FormResponseRead.model_validate(response).model_dump(),
                 respondent=FormRespondentRead(
-                    user_id=response.membership.user_id if response.membership else user.id,
+                    user_id=_respondent_user_id(response, user),
                     membership_id=response.membership_id,
                     first_name=user.first_name,
                     last_name=user.last_name,
@@ -1416,6 +1416,13 @@ def list_form_responses(
             )
         )
     return result
+
+
+def _respondent_user_id(response: FormResponse, user: User | PersonAsUser) -> int | None:
+    membership = response.membership
+    if membership is None:
+        return user.id
+    return None if membership.is_pending else membership.user_id
 
 
 def _respondent_user(response: FormResponse) -> User | PersonAsUser:

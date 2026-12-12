@@ -51,10 +51,11 @@ class PersonNameRef(BaseModel):
 
     @classmethod
     def from_membership(cls, membership) -> PersonNameRef:
-        """Built from a TournamentMembership, named as staff see the member (member_user)."""
+        """Built from a TournamentMembership, named as staff see the member (member_user). A
+        pending member's account stays hidden, its id included."""
         person = membership.member_user
         return cls(
-            user_id=membership.user_id,
+            user_id=None if membership.is_pending else membership.user_id,
             membership_id=membership.id,
             first_name=person.first_name,
             last_name=person.last_name,

@@ -4241,6 +4241,19 @@ class TestListResponsesRespondent:
         assert respondent["membership_id"] == membership.id
         assert respondent["email"] == other_user.email
 
+    def test_pending_respondent_has_no_user_id(
+        self, client, db, td_user, td_tournament, other_user
+    ):
+        membership = grant_role(db, td_tournament, other_user, "Runner")
+        membership.accepted_at = None
+        form = _make_form(db, td_user, td_tournament)
+        db.add(form_response(db, form, other_user.id))
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+
+        respondent = client.get(f"/forms/{form.id}/responses/").json()[0]["respondent"]
+        assert (respondent["user_id"], respondent["membership_id"]) == (None, membership.id)
+
     def test_me_has_no_respondent(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament)
         db.add(form_response(db, form, td_user.id))
