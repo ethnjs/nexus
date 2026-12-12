@@ -54,7 +54,19 @@ def test_create_event_minimal(client, td_user, td_tournament):
     assert data["format"] is None
     assert data["has_impound"] is False
     assert data["has_self_schedule"] is False
-    assert data["track_details"] == []
+
+
+def test_a_simple_tournaments_event_stays_on_its_track(client, db, td_user, td_tournament):
+    """Its UI has no track controls, so an event left on no track could never be placed."""
+    login(client, "td@test.com", "tdpass")
+    track_id = primary_track_id(db, td_tournament.id)
+
+    created = _make_event(client, td_tournament.id).json()
+    assert [d["track_id"] for d in created["track_details"]] == [track_id]
+    patched = client.patch(
+        f"/tournaments/{td_tournament.id}/events/{created['id']}/", json={"track_details": []}
+    ).json()
+    assert [d["track_id"] for d in patched["track_details"]] == [track_id]
 
 
 def test_create_event_full(client, td_user, td_tournament):
@@ -939,11 +951,15 @@ def test_roster_returns_event_preferences_only_when_asked_for(client, db, td_use
     membership = _td_membership(db, td_user, td_tournament)
     _add_preference(db, membership.id, morning_track, event["id"], 1)
 
-    res = client.get(f"/tournaments/{td_tournament.id}/members/?surface=members_table")
+    res = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"surface": "members_table"}
+    )
     assert res.status_code == 200
     assert "event_preferences" not in res.json()[0]
 
-    res = client.get(f"/tournaments/{td_tournament.id}/members/?fields=event_prefs")
+    res = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["event_prefs"]}
+    )
     row = next(r for r in res.json() if r["id"] == membership.id)
     assert [group["track_name"] for group in row["event_preferences"]] == ["Morning"]
 
@@ -1295,8 +1311,10 @@ def test_dropping_a_track_drops_its_location(client, db, td_user, td_tournament)
         f"/tournaments/{td_tournament.id}/events/{created['id']}/",
         json={"track_details": []},
     ).json()
-    assert body["track_details"] == []
-    assert body["tracks"] == []
+    # A simple tournament's event goes back on its one track, without the old room.
+    by_track = _details(body)
+    assert list(by_track) == [track_id]
+    assert (by_track[track_id]["building_id"], by_track[track_id]["rooms"]) == (None, [])
 
 
 def test_track_details_sort_by_schedule_with_cosmetic_tracks_last(

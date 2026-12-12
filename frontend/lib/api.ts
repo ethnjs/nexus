@@ -238,6 +238,7 @@ export interface AdminUserSlim extends UserSlim {
 export interface AdminUserListItem
   extends AdminUserSlim,
     Pick<UserFull, "student_status" | "university" | "year_level" | "employer"> {
+  discord_username: string | null;
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
@@ -276,6 +277,8 @@ export interface UserFull extends UserSlim {
 export interface MemberUser extends Omit<UserFull, "id" | "email"> {
   id: number | null;
   email: string | null;
+  /** Null for a guest or pending member, as staff don't see their account. */
+  discord_username: string | null;
   competition_experience_text?: string | null;
   volunteer_experience_text?: string | null;
 }
@@ -292,6 +295,7 @@ export interface OwnedTournamentRef {
 
 export interface AdminUserFull extends UserFull, AdminUserSlim {
   owned_tournaments: OwnedTournamentRef[];
+  discord_username: string | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
@@ -1304,7 +1308,14 @@ export type MembershipField =
   | "notes"
   | "age"
   | "assignments"
-  | "onboarding";
+  | "onboarding"
+  | "discord_servers";
+
+export interface MembershipDiscordServer {
+  track_id: number;
+  name: string;
+  state: "not_joined" | "joined" | "verified";
+}
 
 export interface MembershipOnboardingStep {
   form_id: string;
@@ -1350,7 +1361,7 @@ export interface MembershipBase {
   custom_responses?: MembershipCustomAnswer[];
 }
 
-// Matches MembershipFullResponse — GET /members/ and /members/{id}/, both
+// Matches MembershipFullResponse — POST /members/query/ and GET /members/{id}/, both
 // manage_members. The roster row and the detail panel are the same type;
 // what differs between them is the `fields` each asks for.
 export interface MembershipFull extends MembershipBase {
@@ -1381,6 +1392,8 @@ export interface MembershipFull extends MembershipBase {
   assignments?: Assignment[];
   // null when the tournament has no live onboarding steps — nothing to report.
   onboarding?: MembershipOnboarding | null;
+  /** One per built track server with lobot in it; empty unless the account is linked to Discord. */
+  discord_servers?: MembershipDiscordServer[];
   // Sections this surface's display config emptied out. A section renders
   // even with no data ("No info yet"), so an empty list no longer means
   // "hidden" — this is what says so. Reports display_config removals only:
@@ -1414,6 +1427,7 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
       | "hidden_sections"
       | "assignments"
       | "onboarding"
+      | "discord_servers"
     >
   >;
 
@@ -1503,11 +1517,14 @@ export interface MemberSummary {
 // `value` is exactly what the matching query param takes.
 export interface MemberFilterOptions {
   tracks: FilterOptionItem[];
+  // Tracks whose Discord server is built with lobot in it.
+  discord_servers: FilterOptionItem[];
   // Shifts grouped by their track — the param value is "{trackId}:{shiftId}"
   // (or ":__any__"). Named for the group, not the day, since two sites can
   // run the same Saturday.
   shift_days: FilterOptionGroup[];
   lunch_categories: FilterOptionGroup[];
+  custom_fields: CustomFieldFilterOption[];
   event_preferences: FilterOptionGroup[];
   // Per track, the events a member can be assigned to there.
   assignments: FilterOptionGroup[];
@@ -1528,6 +1545,16 @@ export interface FilterOptionItem {
   label: string;
 }
 
+// A custom response key: the question types forms asked it as, and the
+// options of its choice questions, merged by stored value.
+export interface CustomFieldFilterOption {
+  value: string;
+  label: string;
+  question_types: string[];
+  options: FilterOptionItem[];
+  has_other: boolean;
+}
+
 // A paired filter's left half (a day, a lunch category, an event-preference
 // question) carrying the right halves it can be narrowed to. The query param
 // takes them joined: "{group}:{option}", or "{group}:__any__" for a group
@@ -1538,40 +1565,23 @@ export interface FilterOptionGroup {
   options: FilterOptionItem[];
 }
 
+export interface MembersQuery {
+  // Drops the surface's hidden items and, without `fields`, decides which groups the rows carry.
+  surface?: string;
+  // Omit for everything (or what `surface` implies); [] for identity only.
+  fields?: MembershipField[];
+  filter?: FilterGroup;
+  role_id?: number;
+  exclude_role_id?: number;
+  max_rank?: number;
+}
+
 export const membersApi = {
-  // `surface` filters hidden items and, when `fields` is not given, decides
-  // which field groups the rows carry (see fields_for_surface).
-  list: (
-    tournamentId: number,
-    opts: {
-      surface?: string;
-      // Which field groups to return. Omit for everything; pass [] for
-      // identity only. `surface` fills in when this is omitted, so the members
-      // table doesn't have to restate what its saved columns need.
-      fields?: MembershipField[];
-      // The roster filter, already pruned of half-built rows.
-      filter?: FilterGroup;
-      // Identity/authority narrowing — what the role pickers ask for. A picker
-      // is this roster with a name search and a role bound on it, which is why
-      // there is no separate search endpoint any more.
-      q?: string;
-      roleId?: number;
-      excludeRoleId?: number;
-      maxRank?: number;
-    } = {},
-  ) => {
-    const params = new URLSearchParams();
-    if (opts.surface) params.set("surface", opts.surface);
-    if (opts.fields) params.set("fields", opts.fields.join(","));
-    if (opts.q) params.set("q", opts.q);
-    if (opts.roleId !== undefined) params.set("role_id", String(opts.roleId));
-    if (opts.excludeRoleId !== undefined) params.set("exclude_role_id", String(opts.excludeRoleId));
-    if (opts.maxRank !== undefined) params.set("max_rank", String(opts.maxRank));
-    if (opts.filter && opts.filter.conditions.length > 0) {
-      params.set("filter", JSON.stringify(opts.filter));
-    }
-    return api.get<MembershipFull[]>(`/tournaments/${tournamentId}/members/?${params}`);
-  },
+  query: (tournamentId: number, { filter, ...body }: MembersQuery = {}) =>
+    api.post<MembershipFull[]>(`/tournaments/${tournamentId}/members/query/`, {
+      ...body,
+      ...(filter && filter.conditions.length > 0 ? { filter } : {}),
+    }),
 
   // What the roster's filter modal can offer, derived from what the
   // tournament actually holds.
@@ -2339,7 +2349,44 @@ export interface AdminForm {
   tournament_name: string;
   /** null while the tournament has no dates. */
   tournament_year: number | null;
+  tournament_dates: string[];
+  /** null once the owner deletes their account. */
+  tournament_owner: UserSlim | null;
 }
+
+// Matches AdminDiscordLink.
+export interface AdminDiscordLink extends DiscordLink {
+  tournament_id: number;
+  tournament_name: string;
+  /** null while the tournament has no dates. */
+  tournament_year: number | null;
+  track_id: number;
+  track_name: string;
+  build_running: boolean;
+  sync_running: boolean;
+}
+
+// Matches AdminDiscordServer.
+export interface AdminDiscordServer {
+  guild_id: string;
+  name: string | null;
+  icon_url: string | null;
+  /** Whether lobot is in the server; null when Discord is off or couldn't be reached. */
+  in_server: boolean | null;
+  link: AdminDiscordLink | null;
+}
+
+export interface AdminDiscordServers {
+  discord_enabled: boolean;
+  /** Discord didn't answer, so only linked servers are listed. */
+  discord_unreachable: boolean;
+  servers: AdminDiscordServer[];
+}
+
+export const adminDiscordApi = {
+  // GET /admin/discord/servers/ — lobot's servers and every linked one, linked first
+  servers: () => api.get<AdminDiscordServers>("/admin/discord/servers/"),
+};
 
 export const adminFormsApi = {
   // GET /admin/forms/ — every tournament's forms, most recently edited first
@@ -2897,6 +2944,8 @@ export function tabSurface(base: string, trackId?: number | null): string {
 export interface DisplayConfigCatalogItem {
   key: string;
   label: string;
+  /** Custom fields only: every type the key is asked as across forms. */
+  question_types?: string[];
 }
 
 export interface DisplayConfigCatalog {
@@ -2905,6 +2954,7 @@ export interface DisplayConfigCatalog {
   availability: DisplayConfigCatalogItem[];
   event_preferences: DisplayConfigCatalogItem[];
   custom_fields: DisplayConfigCatalogItem[];
+  discord_servers: DisplayConfigCatalogItem[];
   // Members table: every column that can be turned on, fixed ones first.
   columns: DisplayConfigCatalogItem[];
   // Events table: its own column universe, sharing no keys with `columns`.
@@ -2926,6 +2976,9 @@ export type FilterOp =
   | "any_of"
   | "all_of"
   | "none_of"
+  | "contains_any_of"
+  | "contains_all_of"
+  | "contains_none_of"
   | "empty"
   | "not_empty"
   | "before"

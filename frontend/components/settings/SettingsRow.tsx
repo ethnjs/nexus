@@ -6,6 +6,8 @@ interface SettingsRowProps {
   label: ReactNode;
   helper?: ReactNode;
   children: ReactNode;
+  /** Marks the label with an asterisk, as Input's `required` does. */
+  required?: boolean;
   last?: boolean;
   /** Right-aligns a small control such as a switch or button; it moves left when the row stacks on a phone. */
   alignEnd?: boolean;
@@ -16,6 +18,7 @@ export function SettingsRow({
   label,
   helper,
   children,
+  required = false,
   last = false,
   alignEnd = false,
   contentStyle,
@@ -23,7 +26,10 @@ export function SettingsRow({
   return (
     <div className={last ? `${styles.row} ${styles.rowLast}` : styles.row}>
       <div className={styles.rowLabel}>
-        <div className={styles.rowLabelText}>{label}</div>
+        <div className={styles.rowLabelText}>
+          {label}
+          {required && <span style={{ color: "var(--color-danger)" }}> *</span>}
+        </div>
         {helper && <div className={styles.rowHelper}>{helper}</div>}
       </div>
       {/* Label and control stack on a phone — see Settings.module.css. */}

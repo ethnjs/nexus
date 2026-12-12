@@ -4,12 +4,12 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
 from sqlalchemy import null
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
+from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
@@ -33,12 +33,14 @@ from app.core.tournament.display_config import (
 from app.core.tournament.field_groups import (
     AVAILABILITY,
     CUSTOM,
+    DISCORD_SERVERS,
     EVENT_PREFS,
     LUNCH,
     MEMBERSHIP,
     ONBOARDING,
     ROLES,
     TRACKS,
+    check_groups,
     dump_exclude,
     field_selection,
     loader_options,
@@ -54,7 +56,7 @@ from app.core.tournament.guests import (
 )
 from app.core.tournament.member_filters import (
     apply_member_filter,
-    apply_member_search,
+    apply_role_bounds,
     build_filter_options,
 )
 from app.core.tournament.member_summary import build_member_summary
@@ -82,7 +84,6 @@ from app.models.models import (
     TournamentMembership,
     User,
 )
-from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.member_summary import MemberSummaryResponse
 from app.schemas.tournament.membership import (
     AcceptInvitationRequest,
@@ -92,6 +93,7 @@ from app.schemas.tournament.membership import (
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
     MembershipMeResponse,
+    MembersQuery,
 )
 from app.schemas.user import UserFullResponse
 from app.services.email_service import (
@@ -194,39 +196,27 @@ router = APIRouter(prefix="/tournaments/{tournament_id}/members", tags=["tournam
 
 
 # ---------------------------------------------------------------------------
-# GET /tournaments/{tournament_id}/members/ — manage_members
+# POST /tournaments/{tournament_id}/members/query/ — manage_members
 #
-# The one read of many memberships: the roster, the roles editor's member list,
-# and its add-members picker are this route with different params. Not
-# paginated; tournaments rarely pass 150 members.
-#
-# `surface` names the display_config surface to render for: it drops hidden
-# items and, when `fields` is absent, decides which groups to load. Omitted
-# means no filtering, the same as on the detail route.
+# The one read of many memberships: the roster, the belt, exports and the roles
+# editor's lists are this route with different bodies. A POST so a long filter
+# fits. Not paginated.
 # ---------------------------------------------------------------------------
-@router.get("/", response_model=list[MembershipFullResponse])
-def list_memberships(
+@router.post("/query/", response_model=list[MembershipFullResponse])
+def query_memberships(
     tournament_id: int,
-    surface: str | None = Query(default=None),
-    # Omitted means everything, or what `surface` implies (see resolve_fields).
-    requested: frozenset[str] | None = Depends(field_selection),
-    # The roster filter: a FilterGroup as JSON (see apply_member_filter).
-    filter_json: str | None = Query(default=None, alias="filter"),
-    # Identity/authority narrowing — what the role-assignment pickers ask for.
-    # A picker is this roster with a name search and a role bound on it, not a
-    # different kind of read, so it is the same route.
-    q: str | None = Query(default=None),
-    role_id: int | None = Query(default=None),
-    exclude_role_id: int | None = Query(default=None),
-    max_rank: int | None = Query(default=None),
+    body: MembersQuery,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
     tournament = get_tournament(tournament_id, db)
+    surface = body.surface
     # The viewer's own config decides both what a surface implies about
     # `fields` and what to drop from each row — see viewer_display_config.
     config = viewer_display_config(db, tournament_id, current_user.id)
-    requested = resolve_fields(requested, config, surface)
+    requested = resolve_fields(
+        None if body.fields is None else check_groups(body.fields), config, surface
+    )
 
     query = (
         db.query(TournamentMembership)
@@ -238,21 +228,14 @@ def list_memberships(
         .filter(TournamentMembership.tournament_id == tournament_id)
     )
     paths = None
-    if filter_json is not None:
-        try:
-            member_filter = FilterGroup.model_validate_json(filter_json)
-        except ValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Malformed filter"
-            ) from exc
-        query, paths = apply_member_filter(query, tournament, member_filter)
-    query = apply_member_search(
+    if body.filter is not None:
+        query, paths = apply_member_filter(query, tournament, body.filter)
+    query = apply_role_bounds(
         query,
         db,
-        q=q,
-        role_id=role_id,
-        exclude_role_id=exclude_role_id,
-        max_rank=max_rank,
+        role_id=body.role_id,
+        exclude_role_id=body.exclude_role_id,
+        max_rank=body.max_rank,
     )
     memberships = query.order_by(TournamentMembership.id).all()
     exclude = dump_exclude(requested)
@@ -295,7 +278,7 @@ def get_member_filter_options(
 # ---------------------------------------------------------------------------
 # GET /tournaments/{tournament_id}/members/summary/ — manage_members
 # The overview's members widget. Its own route rather than a roster param:
-# it returns counts, not memberships, so it shares no shape with GET /members/.
+# it returns counts, not memberships, so it shares no shape with POST /members/query/.
 # Registered before "/{membership_id}/" so the literal path wins.
 # ---------------------------------------------------------------------------
 @router.get("/summary/", response_model=MemberSummaryResponse)
@@ -496,6 +479,8 @@ def membership_detail(
         _resolve_join_code_creators(db, tournament_id, [m], [resp])
     if wants(requested, ONBOARDING):
         resp.onboarding = onboarding_reads(db, tournament_id, [m])[0]
+    if wants(requested, DISCORD_SERVERS):
+        resp.discord_servers = discord_server_states(db, tournament_id, [m]).get(m.id, [])
     resp.also_member = bool(guests_also_members(db, tournament_id, [m]))
     data = gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude))
     return apply_display_config(config, surface, data)
@@ -515,9 +500,11 @@ def update_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
-    """Edit a member's notes. For a guest, also replace the details entered for them (`person`).
-    A guest or pending member can be switched between the two (`is_guest`). Becoming pending
-    needs an email: the account with it is linked, or with none an invited account is made. `send_email` then emails them to sign up or sign in and accept."""
+    """Edit a member's notes, and for a guest the details entered for them (`person`).
+
+    `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
+    the account with that email is linked, or an invited account is made from the details. With
+    `send_email`, they're emailed to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 

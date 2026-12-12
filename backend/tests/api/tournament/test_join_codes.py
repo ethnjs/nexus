@@ -292,6 +292,49 @@ def test_update_join_code_replaces_roles(client, td_user, td_tournament, db):
     assert entry.extra_data["changes"]["roles"] == {"old": ["Volunteer"], "new": ["Test Writer"]}
 
 
+def test_invite_roles_must_rank_below_the_creator(client, td_user, other_tournament, db):
+    """Redeeming grants an invite's roles, so adding one is rank-bound like any grant."""
+    db.add_all(
+        [
+            TournamentRole(
+                tournament_id=other_tournament.id,
+                label="Inviter",
+                permissions=["manage_invites", "manage_members"],
+                rank=45,
+            ),
+            TournamentRole(tournament_id=other_tournament.id, label="Senior", rank=15),
+        ]
+    )
+    db.commit()
+    grant_role(db, other_tournament, td_user, "Inviter")
+    senior = _role(db, other_tournament, "Senior")
+    volunteer = _role(db, other_tournament, "Volunteer")
+    login(client, "td@test.com", "tdpass")
+    base = f"/tournaments/{other_tournament.id}/join-codes/"
+
+    assert client.post(base, json={"role_ids": [senior.id]}).status_code == 403
+    created = client.post(base, json={"role_ids": [volunteer.id]})
+    assert created.status_code == 201
+    url = f"{base}{created.json()['id']}/"
+    assert client.patch(url, json={"role_ids": [volunteer.id, senior.id]}).status_code == 403
+
+
+def test_update_join_code_keeps_a_role_that_gained_permissions(client, td_user, td_tournament, db):
+    """Only roles new to the invite are checked, so an edit can keep one that gained permissions."""
+    volunteer = _role(db, td_tournament, "Volunteer")
+    writer = _role(db, td_tournament, "Test Writer")
+    join_code = make_join_code(db, td_tournament.id, td_user.id, code="ROLEKEEP", roles=[volunteer])
+    volunteer.permissions = ["manage_events"]
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/join-codes/{join_code.id}/"
+
+    response = client.patch(url, json={"role_ids": [volunteer.id, writer.id]})
+
+    assert response.status_code == 200
+    assert {r["id"] for r in response.json()["roles"]} == {volunteer.id, writer.id}
+
+
 def test_list_join_codes_flags_role_that_gained_permissions(client, td_user, td_tournament, db):
     volunteer = _role(db, td_tournament, "Volunteer")
     make_join_code(db, td_tournament.id, td_user.id, code="ROLEFLAG", roles=[volunteer])

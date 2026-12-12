@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import {
   ADMIN_FORM_PANEL_WIDTH,
   AdminFormPanel,
+  AdminFormTypeBadge,
   adminFormTournamentLabel,
-  adminFormType,
   FORM_STATUS_BADGE_VARIANT,
 } from "@/components/admin/AdminFormPanel";
+import { AdminOwnerCell } from "@/components/admin/AdminOwnerCell";
+import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -19,16 +21,19 @@ import table from "@/components/ui/Table.module.css";
 import { type AdminForm, ApiError, adminFormsApi } from "@/lib/api";
 import { rowActivation } from "@/lib/rowActivation";
 import { stickyHeader } from "@/lib/stickyHeader";
+import { formatDates } from "@/lib/tournamentDisplay";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
 
 const COLUMNS = [
-  "minmax(240px, 2fr)", // name
-  "minmax(200px, 1.5fr)", // tournament
+  "minmax(210px, 1.7fr)", // name
+  "minmax(220px, 1.6fr)", // tournament — wraps rather than cutting off a long one
+  "minmax(160px, 0.8fr)", // dates — wraps like tournament
+  "minmax(170px, 0.9fr)", // owner — avatar + gap eat ~32px before the name
   "110px", // status
   "110px", // type
 ].join(" ");
 
-const MIN_TABLE_WIDTH = 660;
+const MIN_TABLE_WIDTH = 1000;
 
 const CELL_TEXT: React.CSSProperties = {
   fontFamily: "var(--font-sans)",
@@ -39,14 +44,23 @@ const CELL_TEXT: React.CSSProperties = {
   whiteSpace: "nowrap",
 };
 
+const WRAP_CELL: React.CSSProperties = {
+  ...CELL_TEXT,
+  color: "var(--color-text-secondary)",
+  whiteSpace: "normal",
+  overflowWrap: "break-word",
+};
+
 function FormRow({
   form,
   active,
   onOpen,
+  onOpenOwner,
 }: {
   form: AdminForm;
   active: boolean;
   onOpen: () => void;
+  onOpenOwner: (userId: number) => void;
 }) {
   return (
     <div
@@ -57,15 +71,13 @@ function FormRow({
       style={{ cursor: "pointer" }}
     >
       <span style={{ ...CELL_TEXT, fontWeight: 500 }}>{form.name}</span>
-      <span style={{ ...CELL_TEXT, color: "var(--color-text-secondary)" }}>
-        {adminFormTournamentLabel(form)}
-      </span>
+      <span style={WRAP_CELL}>{adminFormTournamentLabel(form)}</span>
+      <span style={WRAP_CELL}>{formatDates(form.tournament_dates) ?? "—"}</span>
+      <AdminOwnerCell owner={form.tournament_owner} onOpen={onOpenOwner} />
       <Badge variant={FORM_STATUS_BADGE_VARIANT[form.status]} style={{ justifySelf: "start" }}>
         {form.status}
       </Badge>
-      <Badge variant="default" style={{ justifySelf: "start" }}>
-        {adminFormType(form)}
-      </Badge>
+      <AdminFormTypeBadge form={form} style={{ justifySelf: "start" }} />
     </div>
   );
 }
@@ -75,6 +87,8 @@ export default function AdminFormsPage() {
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState("");
   const [panelFormId, setPanelFormId] = useState<string | null>(null);
+  // Shares the panel slot with the form preview; opening one closes the other.
+  const [ownerUserId, setOwnerUserId] = useState<number | null>(null);
   const { setPanel, clearPanel } = useSetLayoutPanel();
 
   useEffect(() => {
@@ -82,7 +96,6 @@ export default function AdminFormsPage() {
       .list()
       .then(setForms)
       .catch((err: unknown) => {
-        setForms([]);
         setLoadError(err instanceof ApiError ? err.message : "Couldn't load forms.");
       });
   }, []);
@@ -108,6 +121,13 @@ export default function AdminFormsPage() {
   useEffect(() => clearPanel, [clearPanel]);
 
   useEffect(() => {
+    if (ownerUserId !== null) {
+      setPanel(
+        <AdminUserPanel userId={ownerUserId} onClose={() => setOwnerUserId(null)} />,
+        ADMIN_USER_PANEL_WIDTH,
+      );
+      return;
+    }
     if (panelForm === null) {
       clearPanel();
       return;
@@ -126,7 +146,7 @@ export default function AdminFormsPage() {
       ),
       width: ADMIN_FORM_PANEL_WIDTH,
     });
-  }, [panelForm, prevForm, nextForm, setPanel, clearPanel]);
+  }, [ownerUserId, panelForm, prevForm, nextForm, setPanel, clearPanel]);
 
   const isFiltered = search.trim() !== "";
 
@@ -161,7 +181,7 @@ export default function AdminFormsPage() {
         />
       </div>
 
-      {forms === null ? (
+      {loadError ? null : forms === null ? (
         <LoadingState />
       ) : visible.length === 0 ? (
         <Card radius="lg" style={{ padding: "8px 12px" }}>
@@ -184,6 +204,8 @@ export default function AdminFormsPage() {
             <div ref={stickyHeader} className={table.header}>
               <span>Name</span>
               <span>Tournament</span>
+              <span>Dates</span>
+              <span>Owner</span>
               <span>Status</span>
               <span>Type</span>
             </div>
@@ -193,7 +215,14 @@ export default function AdminFormsPage() {
                 key={f.id}
                 form={f}
                 active={f.id === panelFormId}
-                onOpen={() => setPanelFormId(f.id)}
+                onOpen={() => {
+                  setOwnerUserId(null);
+                  setPanelFormId(f.id);
+                }}
+                onOpenOwner={(userId) => {
+                  setPanelFormId(null);
+                  setOwnerUserId(userId);
+                }}
               />
             ))}
           </div>

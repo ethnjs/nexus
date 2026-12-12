@@ -990,7 +990,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                               </div>
                               {expanded && (
                                 <div style={{ padding: "0 12px 4px 34px" }}>
-                                  <SettingsRow label="Name">
+                                  <SettingsRow label="Name" required>
                                     <Input
                                       font="sans"
                                       fullWidth

@@ -34,8 +34,9 @@ from app.core.tournament.permissions import (
     has_permission,
     require_permission,
 )
+from app.core.tournament.roles import validate_rank_bound
 from app.db.session import get_db
-from app.models.models import AuditLogEntry, JoinCode, TournamentRole, User
+from app.models.models import AuditLogEntry, JoinCode, Tournament, TournamentRole, User
 from app.schemas.join_code import (
     InviteEmailCreate,
     InviteEmailRecipient,
@@ -79,24 +80,32 @@ def _require_manage_members(db: Session, tournament_id: int, current_user: User)
 
 
 def _resolve_invite_roles(
-    db: Session, tournament_id: int, role_ids: list[int]
+    db: Session,
+    tournament: Tournament,
+    role_ids: list[int],
+    current_user: User,
+    already_on: set[int] | None = None,
 ) -> list[TournamentRole]:
-    """This tournament's roles by id, refusing any that has permissions."""
+    """This tournament's roles by id. A role not `already_on` the invite must have no
+    permissions and rank below the actor's own, since redeeming grants it."""
     if not role_ids:
         return []
     roles = (
         db.query(TournamentRole)
-        .filter(TournamentRole.tournament_id == tournament_id, TournamentRole.id.in_(role_ids))
+        .filter(TournamentRole.tournament_id == tournament.id, TournamentRole.id.in_(role_ids))
         .order_by(TournamentRole.rank)
         .all()
     )
     if len(roles) != len(set(role_ids)):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
-    if any(r.permissions for r in roles):
+    added = [r for r in roles if r.id not in (already_on or set())]
+    if any(r.permissions for r in added):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Only roles with no permissions can be added to an invite",
         )
+    for role in added:
+        validate_rank_bound(current_user, tournament, role.rank, db)
     return roles
 
 
@@ -143,7 +152,7 @@ def create_join_code(
     require_not_archived(tournament)
     if payload.role_ids:
         _require_manage_members(db, tournament_id, current_user)
-    roles = _resolve_invite_roles(db, tournament_id, payload.role_ids)
+    roles = _resolve_invite_roles(db, tournament, payload.role_ids, current_user)
 
     expires_at = None
     if payload.expires_in_hours is not None:
@@ -202,11 +211,14 @@ def update_join_code(
     old_label = join_code.label
     old_expires_at = join_code.expires_at
     old_roles = [r.label for r in join_code.roles]
+    old_role_ids = {r.id for r in join_code.roles}
 
     apply_join_code_update(join_code, payload.label, payload.add_hours)
-    if payload.role_ids is not None and set(payload.role_ids) != {r.id for r in join_code.roles}:
+    if payload.role_ids is not None and set(payload.role_ids) != old_role_ids:
         _require_manage_members(db, tournament_id, current_user)
-        join_code.roles = _resolve_invite_roles(db, tournament_id, payload.role_ids)
+        join_code.roles = _resolve_invite_roles(
+            db, tournament, payload.role_ids, current_user, old_role_ids
+        )
 
     extra_data = {}
     changes = {}

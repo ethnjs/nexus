@@ -337,7 +337,7 @@ export function ExportModal({
     if (!fetchKey || !fields) return;
     let current = true;
     membersApi
-      .list(tournamentId, { fields, filter: memberFilter })
+      .query(tournamentId, { fields, filter: memberFilter })
       .then((rows) => {
         if (current) {
           setMembers(rows);

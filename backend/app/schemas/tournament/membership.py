@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 from app.core.phone import normalize_phone
 from app.schemas.person import PersonRefResponse
 from app.schemas.tournament.assignment import AssignmentRead
+from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
 from app.schemas.user import STUDENT_STATUS, MemberUserRead, UserFullResponse
@@ -86,6 +87,18 @@ class MembershipCoordinatorUpdate(BaseModel):
     is_guest: bool | None = None
     # With is_guest false on a guest: email them to sign up or sign in and accept.
     send_email: bool = False
+
+
+class MembersQuery(BaseModel):
+    # The display_config surface to render for: drops hidden items and, when `fields` is
+    # absent, decides which groups to load.
+    surface: str | None = None
+    # Omitted means everything, or what `surface` implies; [] means identity only.
+    fields: list[str] | None = None
+    filter: FilterGroup | None = None
+    role_id: int | None = None
+    exclude_role_id: int | None = None
+    max_rank: int | None = None
 
 
 class MembershipJoinCodeInfo(BaseModel):
@@ -346,6 +359,12 @@ class MembershipOnboardingRead(BaseModel):
     steps: list[MembershipOnboardingStepRead]
 
 
+class MembershipDiscordServerRead(BaseModel):
+    track_id: int
+    name: str
+    state: Literal["not_joined", "joined", "verified"]
+
+
 class MembershipFullResponse(MembershipBaseResponse):
     """Manager-facing view of one membership. The roster row and the detail
     panel are the same shape, narrowed by the `fields` query parameter rather
@@ -377,6 +396,9 @@ class MembershipFullResponse(MembershipBaseResponse):
     assignments: list[AssignmentRead] = []
     # Null when no step is on this member's path — "0/0" would misstate it.
     onboarding: MembershipOnboardingRead | None = None
+    # One per built track server with lobot in it; empty unless the member's account is linked
+    # to Discord.
+    discord_servers: list[MembershipDiscordServerRead] = []
 
     # Sections the surface's display config emptied out — set by
     # apply_display_config, never by the ORM. The panel renders a section even

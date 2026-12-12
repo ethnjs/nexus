@@ -19,7 +19,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 
-type ProfileUser = Omit<AdminUserFull, "owned_tournaments">;
+type ProfileUser = Omit<AdminUserFull, "owned_tournaments" | "discord_username">;
 
 import { AccountBadges } from "@/components/admin/AccountBadges";
 import shell from "@/components/layout/Shell.module.css";

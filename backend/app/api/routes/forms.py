@@ -227,7 +227,7 @@ def list_all_forms(
         db.query(Form, Tournament, TournamentForm.is_onboarding)
         .join(Tournament, Tournament.id == Form.tournament_id)
         .outerjoin(TournamentForm, TournamentForm.form_id == Form.id)
-        .options(selectinload(Tournament.tracks))
+        .options(selectinload(Tournament.tracks), selectinload(Tournament.owner))
         .filter(Form.owner_type == "tournament")
         .order_by(Form.updated_at.desc())
         .all()
@@ -242,6 +242,8 @@ def list_all_forms(
             tournament_id=tournament.id,
             tournament_name=tournament.name,
             tournament_year=tournament.season_year,
+            tournament_dates=tournament.dates,
+            tournament_owner=tournament.owner,
         )
         for form, tournament, is_onboarding in rows
     ]
@@ -1405,7 +1407,7 @@ def list_form_responses(
             FormResponseManagerRead(
                 **FormResponseRead.model_validate(response).model_dump(),
                 respondent=FormRespondentRead(
-                    user_id=response.membership.user_id if response.membership else user.id,
+                    user_id=_respondent_user_id(response, user),
                     membership_id=response.membership_id,
                     first_name=user.first_name,
                     last_name=user.last_name,
@@ -1414,6 +1416,13 @@ def list_form_responses(
             )
         )
     return result
+
+
+def _respondent_user_id(response: FormResponse, user: User | PersonAsUser) -> int | None:
+    membership = response.membership
+    if membership is None:
+        return user.id
+    return None if membership.is_pending else membership.user_id
 
 
 def _respondent_user(response: FormResponse) -> User | PersonAsUser:

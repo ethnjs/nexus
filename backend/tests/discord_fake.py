@@ -20,6 +20,7 @@ COMMAND_IDS = {c["name"]: 9000 + n for n, c in enumerate(COMMANDS)}
 class FakeGuild:
     def __init__(self, guild_id: int, owner_id: int, ids: itertools.count) -> None:
         self.id = guild_id
+        self.name = "Server"
         self.owner_id = owner_id
         self._ids = ids
         self.roles: dict[int, dict[str, Any]] = {
@@ -178,7 +179,7 @@ def _refuse(code: int, message: str) -> NoReturn:
 class FakeDiscord:
     def __init__(self) -> None:
         self._ids = itertools.count(10_000)
-        self.guilds: dict[int, FakeGuild] = {}
+        self.servers: dict[int, FakeGuild] = {}
         self.posted: dict[int, dict[int, dict[str, Any]]] = {}
         self.writes: list[tuple[str, Any]] = []
         self.interaction_replies: list[tuple[str, dict[str, Any]]] = []
@@ -190,13 +191,14 @@ class FakeDiscord:
         self.refused_types: set[int] = set()
         self.pins: set[tuple[int, int]] = set()
 
-    def add_guild(self, guild_id: int, owner_id: int = 1) -> FakeGuild:
+    def add_guild(self, guild_id: int, owner_id: int = 1, name: str = "Server") -> FakeGuild:
         guild = FakeGuild(guild_id, owner_id, self._ids)
-        self.guilds[guild_id] = guild
+        guild.name = name
+        self.servers[guild_id] = guild
         return guild
 
     def _guild_of(self, channel_id: int) -> FakeGuild:
-        for guild in self.guilds.values():
+        for guild in self.servers.values():
             if channel_id in guild.channels or channel_id in guild.threads:
                 return guild
         raise AssertionError(f"unknown channel {channel_id}")
@@ -214,8 +216,11 @@ class FakeDiscord:
     async def commands(self) -> list[dict[str, Any]]:
         return [{"id": str(i), "name": name} for name, i in COMMAND_IDS.items()]
 
+    async def guilds(self) -> list[dict[str, Any]]:
+        return [{"id": str(g.id), "name": g.name, "icon": None} for g in self.servers.values()]
+
     async def guild(self, guild_id: int) -> dict[str, Any]:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         return {
             "id": str(guild_id),
             "owner_id": str(guild.owner_id),
@@ -225,11 +230,11 @@ class FakeDiscord:
     async def channels(self, guild_id: int) -> list[dict[str, Any]]:
         return [
             {**c, "permission_overwrites": [dict(o) for o in c["permission_overwrites"]]}
-            for c in self.guilds[guild_id].channels.values()
+            for c in self.servers[guild_id].channels.values()
         ]
 
     async def member(self, guild_id: int, user_id: int) -> dict[str, Any] | None:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         if user_id not in guild.members:
             return None
         return _member_json(guild, user_id)
@@ -237,13 +242,13 @@ class FakeDiscord:
     async def members(
         self, guild_id: int, *, after: int = 0, limit: int = 1000
     ) -> list[dict[str, Any]]:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         ids = sorted(i for i in guild.members if i > after)[:limit]
         self._write("list_members", after)
         return [_member_json(guild, i) for i in ids]
 
     async def add_member_role(self, guild_id: int, user_id: int, role_id: int) -> None:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         if user_id not in guild.members or role_id not in guild.roles:
             return
         _require_below_bot(guild, role_id)
@@ -252,14 +257,14 @@ class FakeDiscord:
         self._write("add_member_role", (user_id, guild.roles[role_id]["name"]))
 
     async def remove_member_role(self, guild_id: int, user_id: int, role_id: int) -> None:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         _require_below_bot(guild, role_id)
         if role_id in guild.members.get(user_id, []):
             guild.members[user_id].remove(role_id)
         self._write("remove_member_role", (user_id, guild.roles[role_id]["name"]))
 
     async def edit_member_nick(self, guild_id: int, user_id: int, nick: str) -> bool:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         if user_id == guild.owner_id:
             raise RuntimeError("Missing Permissions")
         for role_id in guild.members[user_id]:
@@ -284,7 +289,7 @@ class FakeDiscord:
         self._write("delete_channel", channel["name"])
 
     async def delete_role(self, guild_id: int, role_id: int) -> None:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         role = guild.roles.pop(role_id, None)
         for roles in guild.members.values():
             if role_id in roles:
@@ -298,7 +303,7 @@ class FakeDiscord:
     async def create_role(
         self, guild_id: int, *, name: str, permissions: int, hoist: bool = False
     ) -> dict[str, Any]:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         for role in guild.roles.values():
             if int(role["position"]) >= 1 and not guild.tied_positions:
                 role["position"] = int(role["position"]) + 1
@@ -315,7 +320,7 @@ class FakeDiscord:
         return dict(guild.roles[role_id])
 
     async def edit_role(self, guild_id: int, role_id: int, **fields: Any) -> dict[str, Any]:
-        role = self.guilds[guild_id].roles[role_id]
+        role = self.servers[guild_id].roles[role_id]
         if "permissions" in fields:
             fields["permissions"] = str(fields["permissions"])
         role.update(fields)
@@ -326,7 +331,7 @@ class FakeDiscord:
         """Discord takes any numbers, the bot's own role and roles above it included, as long as
         nothing from the top down to the bot's role changes rank. Otherwise: "400 Bad Request
         (error code: 50013): Missing Permissions"."""
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         before = guild.ranked_ids()
         top = before[: before.index(guild.bot_role) + 1]
         moved = {int(entry["id"]): entry["position"] for entry in positions}
@@ -344,7 +349,7 @@ class FakeDiscord:
             return None
 
     async def active_threads(self, guild_id: int) -> list[dict[str, Any]]:
-        return [dict(t) for t in self.guilds[guild_id].threads.values() if not t["archived"]]
+        return [dict(t) for t in self.servers[guild_id].threads.values() if not t["archived"]]
 
     async def create_forum_post(self, forum_id: int, **fields: Any) -> dict[str, Any]:
         guild = self._guild_of(forum_id)
@@ -374,7 +379,7 @@ class FakeDiscord:
     async def create_channel(self, guild_id: int, **fields: Any) -> dict[str, Any]:
         if fields["type"] in self.refused_types:
             _refuse(50024, "Refused")
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         _require_room(guild, fields.get("parent_id"))
         channel_id = guild.add_channel(
             fields["name"],
@@ -422,7 +427,7 @@ class FakeDiscord:
         return None
 
     async def move_channels(self, guild_id: int, positions: list[dict[str, Any]]) -> None:
-        guild = self.guilds[guild_id]
+        guild = self.servers[guild_id]
         for entry in positions:
             guild.channels[int(entry["id"])]["position"] = entry["position"]
         self._write("move_channels", len(positions))

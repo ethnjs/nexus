@@ -3,6 +3,7 @@
 import { ColumnToggleModal } from "@/components/tournament/ColumnToggleModal";
 import {
   AVAILABILITY_TRACK_PREFIX,
+  DISCORD_SERVER_PREFIX,
   EVENT_PREF_PREFIX,
   FIELD_KEY_PREFIX,
   LUNCH_PREFIX,
@@ -54,9 +55,12 @@ export function TableColumnsModal({ tournamentId, onClose, onSaved }: TableColum
             ...(isSimple
               ? named(
                   columns.filter((c) =>
-                    [TRACK_PREFIX, AVAILABILITY_TRACK_PREFIX, EVENT_PREF_PREFIX].some((prefix) =>
-                      c.key.startsWith(prefix),
-                    ),
+                    [
+                      TRACK_PREFIX,
+                      DISCORD_SERVER_PREFIX,
+                      AVAILABILITY_TRACK_PREFIX,
+                      EVENT_PREF_PREFIX,
+                    ].some((prefix) => c.key.startsWith(prefix)),
                   ),
                 )
               : []),
@@ -65,6 +69,11 @@ export function TableColumnsModal({ tournamentId, onClose, onSaved }: TableColum
         {
           title: "Track status",
           items: perTrack(columns.filter((c) => c.key.startsWith(TRACK_PREFIX))),
+          layout: "chips",
+        },
+        {
+          title: "Discord server",
+          items: perTrack(columns.filter((c) => c.key.startsWith(DISCORD_SERVER_PREFIX))),
           layout: "chips",
         },
         {

@@ -2226,6 +2226,12 @@ def build_running(link: DiscordGuildLink) -> bool:
     return utcnow() - link.last_build_at < timedelta(minutes=STALE_BUILD_MINUTES)
 
 
+def sync_running(link: DiscordGuildLink) -> bool:
+    if link.sync_started_at is None:
+        return False
+    return utcnow() - link.sync_started_at < timedelta(minutes=STALE_BUILD_MINUTES)
+
+
 def _no_build_running(now: datetime) -> ColumnElement[bool]:
     return or_(
         DiscordGuildLink.last_build_status.is_distinct_from("running"),

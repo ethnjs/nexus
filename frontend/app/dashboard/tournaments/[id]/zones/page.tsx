@@ -206,7 +206,7 @@ export default function ZonesPage() {
   useEffect(() => {
     if (!canManageMembers) return;
     membersApi
-      .list(tournamentId)
+      .query(tournamentId)
       .then(setMembers)
       .catch(() => setMembers([]));
   }, [tournamentId, canManageMembers]);

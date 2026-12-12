@@ -1,6 +1,8 @@
 import type {
+  CustomFieldFilterOption,
   FilterCondition,
   FilterGroup,
+  FilterOp,
   FilterOptionGroup,
   FilterOptionItem,
   MemberFilterOptions,
@@ -29,10 +31,66 @@ const STATUS_OPTIONS: FilterOptionItem[] = [
   { value: "guest", label: "Guest" },
 ];
 
+const DISCORD_OPTIONS: FilterOptionItem[] = [
+  { value: "linked", label: "Linked" },
+  { value: "not_linked", label: "Not linked" },
+];
+
+const DISCORD_SERVER_OPTIONS: FilterOptionItem[] = [
+  { value: "not_joined", label: "Not joined" },
+  { value: "joined", label: "Joined" },
+  { value: "verified", label: "Verified" },
+];
+
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
 const PICK = ["any_of", "none_of"] as const;
 // For what a member can hold several of at once: every one of them.
 const MANY = ["any_of", "all_of", "none_of", "empty", "not_empty"] as const;
+const ANSWERED = { empty: "is not answered", not_empty: "is answered" } as const;
+
+const CHOICE_TYPES = new Set([
+  "single_select_radio",
+  "single_select_dropdown",
+  "multi_select_checkbox",
+  "ranked_choice",
+]);
+const TEXT_TYPES = new Set(["short_text", "long_text"]);
+// The value meaning "picked Other", whatever was typed into it (OTHER in member_filters.py).
+const OTHER: FilterOptionItem = { value: "__other__", label: "Other" };
+
+/** A custom response key's filter. A key asked as different question types
+ *  on different forms offers every operator any of them takes. */
+function customResponseField(custom: CustomFieldFilterOption): FilterField {
+  const types = custom.question_types;
+  const choice = types.some((type) => CHOICE_TYPES.has(type));
+  const text = types.some((type) => TEXT_TYPES.has(type));
+  const ranked = types.includes("ranked_choice");
+  const pickable = choice || text;
+  const ops: FilterOp[] = [
+    ...(pickable ? (["any_of"] as const) : []),
+    // Only a checkbox answer holds several picks for "all of" to need.
+    ...(types.includes("multi_select_checkbox") ? (["all_of"] as const) : []),
+    ...(pickable ? (["none_of"] as const) : []),
+    ...(text || custom.has_other
+      ? (["contains_any_of", "contains_all_of", "contains_none_of"] as const)
+      : []),
+    "empty",
+    "not_empty",
+  ];
+  return {
+    key: `field_key:${custom.value}`,
+    label: custom.label,
+    section: "Custom responses",
+    ops,
+    options: custom.has_other ? [...custom.options, OTHER] : custom.options,
+    rank: ranked || undefined,
+    freeText: text || undefined,
+    opLabels: {
+      ...ANSWERED,
+      ...(ranked ? { any_of: "ranked any of", none_of: "ranked none of" } : {}),
+    },
+  };
+}
 
 /** The roster's filter fields (see ROSTER_FIELD_OPS in member_filters.py),
  *  leaving out any this tournament has nothing to offer for. The roster
@@ -47,6 +105,7 @@ export function memberFilterFields(
   const byTrack = { groupLabel: "Which track", hideSingleGroup: tracks.length <= 1 };
   const perTrack = (choices: FilterOptionItem[]): FilterOptionGroup[] =>
     tracks.map((track) => ({ ...track, options: choices }));
+  const discordServers = options?.discord_servers ?? [];
   // Under is a known flag, not a missing one: "none of 18+" would also let
   // in everyone whose age is unknown.
   const age: FilterOptionItem[] = [
@@ -143,6 +202,25 @@ export function memberFilterFields(
         label: SOURCE_LABELS[method],
       })),
     },
+    {
+      key: "discord",
+      label: "Discord",
+      section: "Membership",
+      ops: ["any_of"],
+      single: true,
+      control: "buttons",
+      options: DISCORD_OPTIONS,
+    },
+    discordServers.length > 0 && {
+      key: "discord_server",
+      label: "Discord server",
+      section: "Membership",
+      ops: ["any_of"],
+      control: "buttons",
+      groups: discordServers.map((track) => ({ ...track, options: DISCORD_SERVER_OPTIONS })),
+      groupLabel: "Which track",
+      hideSingleGroup: discordServers.length <= 1,
+    },
     age.length > 0 && {
       key: "age",
       label: "Age",
@@ -158,7 +236,7 @@ export function memberFilterFields(
       ops: ALL,
       groups: options?.lunch_categories,
       groupLabel: "Which question",
-      opLabels: { empty: "is not answered", not_empty: "is answered" },
+      opLabels: ANSWERED,
     },
     (options?.event_preferences.length ?? 0) > 0 && {
       key: "event_pref",
@@ -168,8 +246,9 @@ export function memberFilterFields(
       groups: options?.event_preferences,
       rank: true,
       ...byTrack,
-      opLabels: { any_of: "ranked any of", none_of: "ranked none of" },
+      opLabels: { any_of: "ranked any of", none_of: "ranked none of", ...ANSWERED },
     },
+    ...(options?.custom_fields ?? []).map(customResponseField),
     {
       key: "affiliation",
       label: "Affiliation",

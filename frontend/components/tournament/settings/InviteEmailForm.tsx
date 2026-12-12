@@ -7,6 +7,8 @@ import { IconCheckCircle, IconXCircle } from "@/components/ui/Icons";
 import { ApiError, type InviteEmailResponse, invitesApi, membersApi } from "@/lib/api";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// The backend's cap on one send.
+const MAX_EMAILS = 100;
 
 interface InviteEmailFormProps {
   tournamentId: number;
@@ -35,7 +37,7 @@ export function InviteEmailForm({
   useEffect(() => {
     // Without manage_members this 403s, and the "already a member" warning is skipped.
     membersApi
-      .list(tournamentId, { fields: ["contact"] })
+      .query(tournamentId, { fields: ["contact"] })
       .then((members) =>
         setMemberEmails(
           new Set(members.flatMap((m) => (m.user.email ? [m.user.email.toLowerCase()] : []))),
@@ -71,6 +73,10 @@ export function InviteEmailForm({
     const toSend = emails.filter((e) => !memberEmails?.has(e.toLowerCase()));
     if (toSend.length === 0) {
       setEmailsError("Everyone entered is already a member of this tournament");
+      return;
+    }
+    if (toSend.length > MAX_EMAILS) {
+      setEmailsError(`Send to at most ${MAX_EMAILS} addresses at a time`);
       return;
     }
 

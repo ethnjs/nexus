@@ -24,10 +24,10 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 | Path | Contents |
 |---|---|
-| `app/api/routes/discord/` | `interactions.py` (the endpoint), `guilds.py` (install flow, per-track settings, build) |
+| `app/api/routes/discord/` | `interactions.py` (the endpoint), `guilds.py` (install flow, per-track settings, build), `admin.py` (site admins' read-only list of lobot's servers and every link) |
 | `app/api/routes/oauth.py` | Account-link start and callback, next to Google's |
 | `app/services/discord/` | Discord protocol only: gateway client, REST, OAuth, signatures, command definitions, permission bits. Never imports `app.models`. |
-| `app/core/discord/` | NEXUS logic: `layout.py` (pure), `build.py`, `reconcile.py`, `drain.py`, `marks.py`, `eligibility.py`, `interactions.py`, `help.py`, `events.py`, `sweep.py`, `leader.py`, `links.py`, `previews.py` |
+| `app/core/discord/` | NEXUS logic: `layout.py` (pure), `build.py`, `reconcile.py`, `drain.py`, `marks.py`, `eligibility.py`, `interactions.py`, `help.py`, `events.py`, `sweep.py`, `leader.py`, `links.py`, `previews.py`, `guild_members.py` |
 | `app/models/discord.py` | The Discord tables, imported from `app/models/__init__.py` so Alembic, `init_db`, and tests always register them. Relationships point only from Discord models to NEXUS models. |
 
 ## Configuration and Discord applications
@@ -166,13 +166,24 @@ A Discord member is eligible in a server linked to track T when their account is
 - **Database work in async code always goes through `asyncio.to_thread`,** never on the event loop.
 - **The sweep** writes a full mark for every syncing server every 15 minutes, which reverts hand edits to members' roles and nicknames and catches anything missed. A server that already has a full mark, such as one backing off, keeps it: rewriting a mark resets its backoff, which only real NEXUS changes should do.
 
+## Who is in each server
+
+`discord_guild_members` records every non-bot member of each linked server, with whether they hold Verified, so the roster can show each linked member as not joined, joined or verified per track server (the `discord_servers` field group, the `discord_server:<track_id>` columns and the `discord_server` filter). Only servers that are built with lobot still in them count: only they sync.
+
+- A full sync replaces the server's rows from the member list it already reads, recording whether each member holds Verified after the sync changed their roles. A member whose sync fails is recorded with the roles they had.
+- A member sync records that member, or deletes their row when Discord says they aren't in the server.
+- A join records the member, not verified, and the member mark that follows verifies them. A leave (`on_raw_member_remove`, which fires without the member cache) deletes the row.
+- Nothing reports role changes (see Nicknames), so a hand edit to Verified shows only after the next sync, which also reverts it.
+- Unlinking deletes the rows with the link. A server lobot was removed from keeps its rows but drops off the roster until lobot is added back, whose full mark replaces them.
+
 ## Gateway events
 
-The client asks only for the `guilds`, `members`, and `guild_messages` intents, with no member cache, no chunking, and no message cache (`max_messages=None`). The Message Content intent isn't needed, since nothing reads message text. Handlers write marks only, except the one that deletes messages in the guide post:
+The client asks only for the `guilds`, `members`, and `guild_messages` intents, with no member cache, no chunking, and no message cache (`max_messages=None`). The Message Content intent isn't needed, since nothing reads message text. Handlers write only marks and `discord_guild_members` rows, except the one that deletes messages in the guide post:
 
 | Event | Mark |
 |---|---|
-| Member joins (not a bot) | member, so a linked, eligible member is verified before clicking anything |
+| Member joins (not a bot) | member, so a linked, eligible member is verified before clicking anything; also records them in `discord_guild_members` |
+| Member leaves (not a bot) | None; deletes their `discord_guild_members` row |
 | Managed role deleted | full |
 | Managed channel or category deleted; channel created; a staff role's overwrite removed entirely | structure |
 | A role's position changes | structure, so the warning about managed roles above lobot shows or clears quickly |

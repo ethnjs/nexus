@@ -98,6 +98,7 @@ def list_users(
             # Loaded so the completeness check reads them rather than querying per user.
             selectinload(User.competition_experience),
             selectinload(User.volunteer_experience),
+            selectinload(User.oauth_identities),
         )
         .order_by(User.last_name, User.first_name)
         .all()

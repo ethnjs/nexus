@@ -20,6 +20,7 @@ relationships and validate_requested never reads its fields.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Query, status
@@ -98,11 +99,13 @@ NOTES = "notes"
 AGE = "age"
 ASSIGNMENTS = "assignments"
 ONBOARDING = "onboarding"
+DISCORD_SERVERS = "discord_servers"
 
 GROUPS: dict[str, FieldGroup] = {
     CONTACT: FieldGroup(
         name=CONTACT,
-        user_keys=frozenset({"email", "phone"}),
+        user_keys=frozenset({"email", "phone", "discord_username"}),
+        user_relationships=("oauth_identities",),
     ),
     # The expensive one: two collections and a join off User. A role picker
     # asking for contact must not pay for this.
@@ -204,6 +207,12 @@ GROUPS: dict[str, FieldGroup] = {
         keys=frozenset({"onboarding"}),
         built=True,
     ),
+    # Whether the member is in each built track server, from discord_guild_members.
+    DISCORD_SERVERS: FieldGroup(
+        name=DISCORD_SERVERS,
+        keys=frozenset({"discord_servers"}),
+        built=True,
+    ),
 }
 
 ALL_GROUPS = frozenset(GROUPS)
@@ -222,7 +231,11 @@ def parse_fields(raw: str | None) -> frozenset[str] | None:
     """
     if raw is None:
         return None
-    names = [part.strip() for part in raw.split(",")]
+    return check_groups(part.strip() for part in raw.split(","))
+
+
+def check_groups(names: Iterable[str]) -> frozenset[str]:
+    """The named groups, blanks dropped; 422 on an unknown name."""
     requested = {name for name in names if name}
     unknown = sorted(requested - ALL_GROUPS)
     if unknown:

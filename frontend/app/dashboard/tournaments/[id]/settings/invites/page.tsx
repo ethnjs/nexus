@@ -355,7 +355,9 @@ export default function InvitesSettingsPage() {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<Tab>("invites");
   const [sentEmails, setSentEmails] = useState<InviteEmailRecipient[] | null>(null);
+  const [emailsError, setEmailsError] = useState<string | null>(null);
   const [grantableRoles, setGrantableRoles] = useState<Role[] | null>(null);
+  const [rolesError, setRolesError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!canManageInvites) return;
@@ -370,15 +372,19 @@ export default function InvitesSettingsPage() {
     rolesApi
       .list(tournamentId)
       .then((roles) => setGrantableRoles(roles.filter((r) => r.permissions.length === 0)))
-      .catch(() => setGrantableRoles(null));
+      .catch(() => {
+        setGrantableRoles(null);
+        setRolesError("Couldn't load roles, so invites can't set roles right now.");
+      });
   }, [tournamentId, canSetRoles]);
 
   function loadSentEmails() {
+    setEmailsError(null);
     invitesApi
       .listEmails(tournamentId)
       .then(setSentEmails)
       .catch((e) =>
-        setLoadError(e instanceof ApiError ? e.message : "Failed to load sent emails."),
+        setEmailsError(e instanceof ApiError ? e.message : "Failed to load sent emails."),
       );
   }
 
@@ -434,6 +440,8 @@ export default function InvitesSettingsPage() {
       (r.join_code ?? "").toLowerCase().includes(query),
   );
 
+  const error = tab === "emails" ? emailsError : (loadError ?? rolesError);
+
   function handleUpdated(updated: Invite) {
     setInvites((prev) => prev?.map((i) => (i.id === updated.id ? updated : i)) ?? null);
   }
@@ -458,7 +466,7 @@ export default function InvitesSettingsPage() {
         }}
       />
 
-      {loadError && (
+      {error && (
         <p
           style={{
             fontFamily: "var(--font-sans)",
@@ -467,12 +475,12 @@ export default function InvitesSettingsPage() {
             marginBottom: "10px",
           }}
         >
-          {loadError}
+          {error}
         </p>
       )}
 
       {tab === "emails" ? (
-        sentEmails === null ? (
+        emailsError ? null : sentEmails === null ? (
           <LoadingState />
         ) : sentEmails.length === 0 ? (
           <EmptyState

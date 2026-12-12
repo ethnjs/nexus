@@ -197,6 +197,7 @@ const FIXED: Record<string, FixedDef> = {
   last_name: memberFixed("Last name", [], (r) => r.member.user.last_name ?? ""),
   email: memberFixed("Email", ["contact"], (r) => r.member.user.email ?? ""),
   phone: memberFixed("Phone", ["contact"], (r) => r.member.user.phone ?? ""),
+  discord: memberFixed("Discord", ["contact"], (r) => r.member.user.discord_username ?? ""),
   affiliation: memberFixed(
     "Affiliation",
     ["profile"],
@@ -479,6 +480,7 @@ export function availableExportColumns(
         "last_name",
         "email",
         "phone",
+        "discord",
         "affiliation",
         "year_level",
         "shirt_size",

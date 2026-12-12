@@ -386,6 +386,17 @@ class User(Base):
         "OAuthIdentity", back_populates="user", passive_deletes=True
     )
 
+    @property
+    def discord_username(self) -> str | None:
+        return next(
+            (
+                identity.username_at_provider
+                for identity in self.oauth_identities
+                if identity.provider == OAuthProvider.discord
+            ),
+            None,
+        )
+
 
 class OAuthProvider(enum.StrEnum):
     google = "google"
@@ -750,6 +761,7 @@ class PersonAsUser(NamedTuple):
     competition_experience: tuple = ()
     volunteer_experience: tuple = ()
     memberships: tuple = ()
+    discord_username: None = None
 
 
 class HeldRole(NamedTuple):
@@ -2396,6 +2408,12 @@ class Form(Base):
         """A filter for forms whose answers count on members' records: published ones, and
         import forms in use, which are never published."""
         return or_(cls.status == "published", and_(cls.kind == "import", cls.status == "draft"))
+
+    @classmethod
+    def answers_on_record(cls):
+        """Like answers_show_on_members, plus archived forms: what a member answered stays on
+        their record after the form closes."""
+        return or_(cls.answers_show_on_members(), cls.status == "archived")
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { QuestionRenderer } from "@/components/forms/QuestionRenderer";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { Badge } from "@/components/ui/Badge";
@@ -10,6 +10,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconExpand, IconForms } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { type AdminForm, ApiError, type Form, type FormStatus, formsApi } from "@/lib/api";
+import { tournamentNameWithYear } from "@/lib/tournamentDisplay";
 
 export const ADMIN_FORM_PANEL_WIDTH = 560;
 
@@ -19,16 +20,26 @@ export const FORM_STATUS_BADGE_VARIANT: Record<FormStatus, "warning" | "confirme
   archived: "removed",
 };
 
-/** Year first, since tournaments reuse names across seasons. */
 export function adminFormTournamentLabel(form: AdminForm): string {
-  return form.tournament_year === null
-    ? form.tournament_name
-    : `${form.tournament_year} ${form.tournament_name}`;
+  return tournamentNameWithYear(form.tournament_name, form.tournament_year);
 }
 
-export function adminFormType(form: AdminForm): string {
-  if (form.kind === "import") return "Import";
-  return form.is_onboarding ? "Onboarding" : "Standard";
+export function AdminFormTypeBadge({ form, style }: { form: AdminForm; style?: CSSProperties }) {
+  if (form.kind === "import")
+    return (
+      <Badge variant="divisionC" style={style}>
+        Import
+      </Badge>
+    );
+  return form.is_onboarding ? (
+    <Badge variant="divisionB" style={style}>
+      Onboarding
+    </Badge>
+  ) : (
+    <Badge variant="default" style={style}>
+      Standard
+    </Badge>
+  );
 }
 
 /** Every live question of a form, read-only and unbranched, so an admin sees the whole form at once. */
@@ -135,7 +146,7 @@ export function AdminFormPanel({
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
             <Badge variant={FORM_STATUS_BADGE_VARIANT[form.status]}>{form.status}</Badge>
-            <Badge variant="default">{adminFormType(form)}</Badge>
+            <AdminFormTypeBadge form={form} />
           </div>
         </div>
 

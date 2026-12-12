@@ -104,7 +104,16 @@ ADMIN_USERS = "admin_users"
 USER_SURFACES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ADMIN_USERS: (
         frozenset(
-            {"role", "status", "verified", "affiliation", "year_level", "tournament", "profile"}
+            {
+                "role",
+                "status",
+                "verified",
+                "affiliation",
+                "year_level",
+                "tournament",
+                "profile",
+                "discord",
+            }
         ),
         frozenset({"name", "joined", "affiliation", "year_level", "role", "status"}),
     ),

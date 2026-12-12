@@ -21,11 +21,17 @@ from sqlalchemy.orm import Session
 
 from app.core.discord import build
 from app.core.discord.eligibility import DesiredMember, desired_members
+from app.core.discord.guild_members import (
+    forget_guild_members,
+    record_guild_members,
+    replace_guild_members,
+)
 from app.core.discord.links import CHANNEL, link_for_guild, mark_removed
 from app.core.discord.reconcile import (
     all_members,
     apply_member,
     fetch_roles,
+    holds_verified,
     plan_structure,
 )
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
@@ -252,14 +258,22 @@ class Syncer:
             await self._in_db(lambda db: _fail(db, link_id, marks, claimed_at, error))
             return
         rest = discord_rest.get_rest()
+        present: dict[int, bool] = {}
+        absent: set[int] = set()
         for i, mark in enumerate(marks):
             assert mark.discord_user_id is not None
             try:
                 member = await rest.member(snapshot.guild_id, mark.discord_user_id)
                 # Not in the server, which is the usual case right after linking.
-                if member is not None:
+                if member is None:
+                    absent.add(mark.discord_user_id)
+                elif not member["user"].get("bot"):
+                    # Recorded first, so a member whose sync fails still counts as in the server.
+                    present[mark.discord_user_id] = holds_verified(snapshot, _role_ids(member))
                     wanted = desired.get(mark.discord_user_id)
-                    await apply_member(rest, snapshot, live, member, wanted, above_bot)
+                    present[mark.discord_user_id] = await apply_member(
+                        rest, snapshot, live, member, wanted, above_bot
+                    )
             except discord_rest.DiscordWaitTooLong as exc:
                 # Every later member would wait too, so they all back off with this one.
                 log.warning("Discord member sync for link %s stopped: %s", link_id, exc)
@@ -272,6 +286,8 @@ class Syncer:
                 errors.append(exc)
 
         def done(db: Session) -> None:
+            record_guild_members(db, link_id, present)
+            forget_guild_members(db, link_id, absent)
             # Settled and failed marks together, so they're locked in one sorted pass.
             _lock(db, [m.id for m in marks])
             _settle(db, [m.id for m in marks if m not in failed], claimed_at)
@@ -327,14 +343,29 @@ class Syncer:
             return
         snapshot, live, desired = await self._member_context(link_id, accounts)
         rest = discord_rest.get_rest()
+        present: dict[int, bool] = {}
+        absent: set[int] = set()
 
         async def sync(account: int | None) -> None:
             assert account is not None
             member = await rest.member(snapshot.guild_id, account)
-            if member is not None:
-                await apply_member(rest, snapshot, live, member, desired.get(account), above_bot)
+            if member is None:
+                absent.add(account)
+            elif not member["user"].get("bot"):
+                # Recorded first, so a member whose sync fails still counts as in the server.
+                present[account] = holds_verified(snapshot, _role_ids(member))
+                present[account] = await apply_member(
+                    rest, snapshot, live, member, desired.get(account), above_bot
+                )
 
-        await _each_member(link_id, accounts, sync)
+        def record(db: Session) -> None:
+            record_guild_members(db, link_id, present)
+            forget_guild_members(db, link_id, absent)
+
+        try:
+            await _each_member(link_id, accounts, sync)
+        finally:
+            await self._in_db(record)
 
     async def _sync_everyone(self, link_id: int, above_bot: set[str]) -> None:
         snapshot = await self._in_db(lambda db: build.load_snapshot(db, link_id))
@@ -342,6 +373,12 @@ class Syncer:
         live = await fetch_roles(rest, snapshot)
         members = await all_members(rest, snapshot.guild_id)
         ids = [int(m["user"]["id"]) for m in members if not m["user"].get("bot")]
+        # Starts from the roles members hold, so a member whose sync fails is still recorded.
+        verified = {
+            int(m["user"]["id"]): holds_verified(snapshot, _role_ids(m))
+            for m in members
+            if not m["user"].get("bot")
+        }
 
         def desired_for(db: Session) -> dict[int, DesiredMember]:
             link = db.get(DiscordGuildLink, link_id)
@@ -351,10 +388,20 @@ class Syncer:
         desired = await self._in_db(desired_for)
 
         async def sync(member: dict) -> None:
-            wanted = desired.get(int(member["user"]["id"]))
-            await apply_member(rest, snapshot, live, member, wanted, above_bot)
+            user_id = int(member["user"]["id"])
+            wanted = desired.get(user_id)
+            is_verified = await apply_member(rest, snapshot, live, member, wanted, above_bot)
+            if user_id in verified:
+                verified[user_id] = is_verified
 
-        await _each_member(link_id, members, sync)
+        try:
+            await _each_member(link_id, members, sync)
+        finally:
+            await self._in_db(lambda db: replace_guild_members(db, link_id, verified))
+
+
+def _role_ids(member: dict) -> set[int]:
+    return {int(r) for r in member["roles"]}
 
 
 async def _each_member[T](

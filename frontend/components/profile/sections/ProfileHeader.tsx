@@ -1,8 +1,8 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import styles from "@/components/profile/Profile.module.css";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
-import { IconEdit } from "@/components/ui/Icons";
+import { IconDiscord, IconEdit } from "@/components/ui/Icons";
 import { formatPhone } from "@/lib/auth";
 
 interface ProfileHeaderUser {
@@ -12,6 +12,7 @@ interface ProfileHeaderUser {
   email: string | null;
   phone: string | null;
   pronouns?: string | null;
+  discord_username?: string | null;
 }
 
 interface ProfileHeaderProps {
@@ -29,6 +30,27 @@ interface ProfileHeaderProps {
 export function ProfileHeader({ user, showEditButton = false, badges }: ProfileHeaderProps) {
   const fullName =
     user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : (user.email ?? "");
+  const contact: { key: string; node: ReactNode }[] = [];
+  if (user.email)
+    contact.push({ key: "email", node: <span className={styles.contactItem}>{user.email}</span> });
+  if (user.phone)
+    contact.push({
+      key: "phone",
+      node: <span className={styles.contactItem}>{formatPhone(user.phone)}</span>,
+    });
+  if (user.discord_username)
+    contact.push({
+      key: "discord",
+      node: (
+        <span
+          className={styles.contactItem}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+          title="Discord"
+        >
+          <IconDiscord size={14} />@{user.discord_username}
+        </span>
+      ),
+    });
 
   return (
     <div className={styles.header}>
@@ -46,9 +68,12 @@ export function ProfileHeader({ user, showEditButton = false, badges }: ProfileH
         </div>
 
         <div className={styles.contact}>
-          {user.email && <span className={styles.contactItem}>{user.email}</span>}
-          {user.email && user.phone && <span className={styles.divider} />}
-          {user.phone && <span className={styles.contactItem}>{formatPhone(user.phone)}</span>}
+          {contact.map((item, i) => (
+            <Fragment key={item.key}>
+              {i > 0 && <span className={styles.divider} />}
+              {item.node}
+            </Fragment>
+          ))}
         </div>
 
         {badges && <div className={styles.badges}>{badges}</div>}

@@ -252,6 +252,16 @@ export function EventPanel({
     setCurrent(event);
     if (!dirtyRef.current) setDraft(draftFromEvent(event, soleTrackId));
   }, [event, soleTrackId]);
+  // Tracks can load after a new event's panel opens, and simple mode has no
+  // Tracks row to pick one, so the draft takes the sole track then.
+  useEffect(() => {
+    if (current || soleTrackId === null) return;
+    setDraft((d) =>
+      d.trackDetails.length > 0
+        ? d
+        : { ...d, trackDetails: draftFromEvent(null, soleTrackId).trackDetails },
+    );
+  }, [current, soleTrackId]);
   const eventId = event?.id ?? null;
   const [refreshKey, setRefreshKey] = useState(0);
   useRefetchOnFocus(() => setRefreshKey((k) => k + 1), eventId !== null);

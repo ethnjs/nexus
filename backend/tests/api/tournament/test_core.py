@@ -1,6 +1,6 @@
 """Tests for /tournaments/ core CRUD endpoints (app/api/routes/tournament/__init__.py)."""
 
-from datetime import date, timedelta
+from datetime import date
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import null
@@ -23,6 +23,7 @@ from tests.conftest import (
     FUTURE_YEAR,
     TOURNAMENT_REQUIRED_FIELDS,
     end_on_local_day,
+    end_tournament,
     future_date,
     grant_role,
     login,
@@ -914,16 +915,6 @@ def test_archived_tournament_admin_can_delete(client, admin_user, td_tournament,
 # ---------------------------------------------------------------------------
 
 
-def _end_tournament(db, tournament):
-    """Push the primary track's dates into the past so the tournament counts
-    as ended - its own dates are derived from them. Assigned directly rather
-    than via PATCH so the past-date rule doesn't get in the way."""
-    for track in tournament.primary_tracks:
-        track.start_date = date.today() - timedelta(days=10)
-        track.end_date = date.today() - timedelta(days=9)
-    db.commit()
-
-
 def test_unarchive_tournament_owner_can_unarchive_before_end_date(client, td_user, td_tournament):
     login(client, "td@test.com", "tdpass")
     client.post(f"/tournaments/{td_tournament.id}/archive/")
@@ -937,7 +928,7 @@ def test_unarchive_tournament_owner_forbidden_once_ended(client, td_user, td_tou
     """A tournament past its end_date is a historical record — admin only."""
     login(client, "td@test.com", "tdpass")
     client.post(f"/tournaments/{td_tournament.id}/archive/")
-    _end_tournament(db, td_tournament)
+    end_tournament(db, td_tournament)
 
     response = client.post(f"/tournaments/{td_tournament.id}/unarchive/")
     assert response.status_code == 403
@@ -945,7 +936,7 @@ def test_unarchive_tournament_owner_forbidden_once_ended(client, td_user, td_tou
 
 
 def test_unarchive_tournament_admin_can_unarchive_ended(client, admin_user, td_tournament, db):
-    _end_tournament(db, td_tournament)
+    end_tournament(db, td_tournament)
     login(client, "admin@test.com", "adminpass")
     td_tournament.is_archived = True
     db.commit()
@@ -958,7 +949,7 @@ def test_unarchive_tournament_admin_can_unarchive_ended(client, admin_user, td_t
 def test_unarchive_ended_tournament_sets_archive_override(client, admin_user, td_tournament, db):
     """archive_override_at stops the auto-archive job from immediately
     re-archiving a tournament an admin just pulled back out."""
-    _end_tournament(db, td_tournament)
+    end_tournament(db, td_tournament)
     td_tournament.is_archived = True
     db.commit()
 

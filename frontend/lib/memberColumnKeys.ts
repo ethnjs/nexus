@@ -5,3 +5,4 @@ export const AVAILABILITY_TRACK_PREFIX = "availability_track:";
 export const LUNCH_PREFIX = "lunch:";
 export const EVENT_PREF_PREFIX = "event_pref:";
 export const FIELD_KEY_PREFIX = "field_key:";
+export const DISCORD_SERVER_PREFIX = "discord_server:";

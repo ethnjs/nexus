@@ -188,8 +188,12 @@ export function TrackFields({
       )}
       {draft.is_primary && (
         <>
-          <SettingsRow label="Dates">{dates}</SettingsRow>
-          <SettingsRow label="Location">{location}</SettingsRow>
+          <SettingsRow label="Dates" required>
+            {dates}
+          </SettingsRow>
+          <SettingsRow label="Location" required>
+            {location}
+          </SettingsRow>
           <SettingsRow label="Division" last={last && !roles}>
             {division}
           </SettingsRow>

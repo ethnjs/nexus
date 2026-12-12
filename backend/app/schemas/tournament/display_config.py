@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DisplayConfigSection(BaseModel):
@@ -106,6 +106,8 @@ class DisplayConfigCatalogItem(BaseModel):
 
     key: str
     label: str
+    # Custom fields only: every type the key is asked as across forms. Absent elsewhere.
+    question_types: list[str] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class DisplayConfigSectionCatalogItem(BaseModel):
@@ -128,6 +130,8 @@ class DisplayConfigCatalog(BaseModel):
     lunch_categories: list[DisplayConfigCatalogItem] = []
     event_preferences: list[DisplayConfigCatalogItem] = []
     custom_fields: list[DisplayConfigCatalogItem] = []
+    # One per track server that's built with lobot in it.
+    discord_servers: list[DisplayConfigCatalogItem] = []
     # Members table: every column that can be turned on, fixed ones first
     # then the per-entity ones, in the order the modal should list them.
     columns: list[DisplayConfigCatalogItem] = []

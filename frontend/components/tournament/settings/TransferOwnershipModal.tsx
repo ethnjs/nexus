@@ -38,7 +38,7 @@ export function TransferOwnershipModal({
 
   useEffect(() => {
     membersApi
-      .list(tournamentId, { fields: ["contact"] })
+      .query(tournamentId, { fields: ["contact"] })
       // Only an accepted member with an account can own the tournament.
       .then((all) =>
         setMembers(

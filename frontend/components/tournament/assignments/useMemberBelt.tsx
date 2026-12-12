@@ -270,7 +270,7 @@ export function useMemberBelt({
     if (!enabled || countActiveConditions(filter) === 0) return;
     let current = true;
     membersApi
-      .list(tournamentId, { fields: [], filter })
+      .query(tournamentId, { fields: [], filter })
       .then((data) => {
         if (current) setFilterMatchIds(new Set(data.map((m) => m.id)));
       })

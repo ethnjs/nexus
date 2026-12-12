@@ -92,6 +92,7 @@ const COLUMNS = [
   "minmax(190px, 1.4fr)", // name — avatar + gap eat ~36px before the name
   "minmax(200px, 1.6fr)", // email — the longest content, so the largest share
   "minmax(124px, 0.8fr)", // phone — widest formatted number is ~108px
+  "minmax(120px, 0.8fr)", // discord
   "minmax(120px, 0.8fr)", // affiliation — a school's short name or an employer
   "112px", // year level — "Not a student", the widest value
   "minmax(92px, 0.6fr)", // role — one badge
@@ -105,7 +106,7 @@ const COLUMNS = [
   "92px", // actions — 3 * 28px buttons + 2 * 4px gaps
 ].join(" ");
 
-const MIN_TABLE_WIDTH = 1230;
+const MIN_TABLE_WIDTH = 1350;
 
 const ADMIN_USERS_SURFACE = "admin_users";
 
@@ -204,6 +205,17 @@ function UserRow({
       <span style={{ ...NUM_CELL, textAlign: "left" }}>
         {user.phone ? formatPhone(user.phone) : "—"}
       </span>
+
+      {user.discord_username ? (
+        <span
+          style={{ ...TEXT_CELL, fontFamily: "var(--font-sans)" }}
+          title={`@${user.discord_username}`}
+        >
+          @{user.discord_username}
+        </span>
+      ) : (
+        <span style={TEXT_CELL}>—</span>
+      )}
 
       <span style={TEXT_CELL} title={userAffiliation(user) ?? undefined}>
         {userAffiliation(user, true) ?? "—"}
@@ -459,7 +471,8 @@ export default function AdminUsersPage() {
       return (
         userName(u).toLowerCase().includes(query) ||
         u.email.toLowerCase().includes(query) ||
-        (u.phone?.includes(query) ?? false)
+        (u.phone?.includes(query) ?? false) ||
+        (u.discord_username?.toLowerCase().includes(query) ?? false)
       );
     });
     return sortRows(matching, sortRules, adminUserSortValue, adminUserSortTiebreak);
@@ -529,7 +542,7 @@ export default function AdminUsersPage() {
       <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search name, email or phone"
+            placeholder="Search name, email, phone or Discord"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}
@@ -600,6 +613,7 @@ export default function AdminUsersPage() {
               <span>Name</span>
               <span>Email</span>
               <span>Phone</span>
+              <span>Discord</span>
               <span>Affiliation</span>
               <span style={{ textAlign: "center" }}>Year Level</span>
               <span style={{ textAlign: "center" }}>Role</span>
