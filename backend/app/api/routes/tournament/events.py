@@ -179,6 +179,16 @@ def _apply_shifts_and_tracks(
             row.over_21_needed = detail.over_21_needed
 
 
+def _keep_on_sole_track(db: Session, event: TournamentEvent, tournament_id: int) -> None:
+    """A single-track tournament's UI has no track controls, so an event left on no track there
+    could never be placed or staffed: it goes on the one track instead."""
+    if event.track_details:
+        return
+    track = sole_live_track(db, tournament_id)
+    if track is not None:
+        event.track_details.append(TournamentEventTrack(track_id=track.id))
+
+
 def _validate_tracks(
     db: Session,
     event: TournamentEvent,
@@ -428,6 +438,7 @@ def create_event(
     try:
         # A duplicate catalog event fails at the first flush, which may come before the commit.
         _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+        _keep_on_sole_track(db, event, tournament_id)
         if event.track_details:
             mark_servers(db, tournament_id, "structure")
         db.commit()
@@ -479,6 +490,7 @@ def update_event(
         # still means "not sent", which model_dump(exclude_unset) can't express
         # once the value has become a list of dicts.
         _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+        _keep_on_sole_track(db, event, tournament_id)
 
         if event.name is None and event.event_id is None:
             raise HTTPException(
