@@ -1,7 +1,14 @@
 "use client";
 
 import { Sidebar, type SidebarItem } from "@/components/layout/Sidebar";
-import { IconEvents, IconHome, IconMembers, IconSchool, IconTrophy } from "@/components/ui/Icons";
+import {
+  IconEvents,
+  IconForms,
+  IconHome,
+  IconMembers,
+  IconSchool,
+  IconTrophy,
+} from "@/components/ui/Icons";
 import { useAuth } from "@/lib/useAuth";
 
 const ADMIN_ITEMS: SidebarItem[] = [
@@ -13,6 +20,7 @@ const ADMIN_ITEMS: SidebarItem[] = [
   },
   { key: "users", href: "/dashboard/admin/users", icon: <IconMembers />, label: "Users" },
   { key: "events", href: "/dashboard/admin/events", icon: <IconEvents />, label: "Events" },
+  { key: "forms", href: "/dashboard/admin/forms", icon: <IconForms />, label: "Forms" },
   {
     key: "universities",
     href: "/dashboard/admin/universities",
