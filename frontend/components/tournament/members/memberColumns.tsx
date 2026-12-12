@@ -178,10 +178,9 @@ function fixedColumn(
         key,
         label: "Discord",
         width: WIDTHS.discord,
-        align: "start",
         render: (m) =>
           m.user.discord_username ? (
-            <span style={LEFT_TEXT_CELL} title={`@${m.user.discord_username}`}>
+            <span style={TEXT_CELL} title={`@${m.user.discord_username}`}>
               @{m.user.discord_username}
             </span>
           ) : (
