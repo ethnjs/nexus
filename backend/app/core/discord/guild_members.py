@@ -91,6 +91,7 @@ def discord_server_states(
             DiscordGuildMember.discord_user_id.in_(accounts.values()),
         )
     }
+    links.sort(key=lambda link: link.track.name)
     states: dict[int, list[MembershipDiscordServerRead]] = {}
     for membership in memberships:
         account = accounts.get(membership.user_id) if membership.accepted_at else None
@@ -102,7 +103,7 @@ def discord_server_states(
                 name=link.track.name,
                 state=_state(verified.get((link.id, account))),
             )
-            for link in sorted(links, key=lambda link: link.track.name)
+            for link in links
         ]
     return states
 
