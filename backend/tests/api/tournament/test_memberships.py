@@ -3318,6 +3318,17 @@ def test_staff_add_edit_and_switch_a_guest(
     assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
 
 
+def test_guest_isnt_mistaken_for_a_missing_owner(client, db, td_user, td_tournament):
+    """A guest has no account, nor does an ownerless tournament's owner: no match."""
+    td_tournament.owner_id = None
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    guest = client.post(members_url, json={"person": {"first_name": "Pat"}}).json()
+
+    assert client.delete(f"{members_url}{guest['id']}/").status_code == 204
+
+
 def test_guest_with_a_members_email_is_flagged(client, db, td_user, td_tournament):
     login(client, "td@test.com", "tdpass")
     members_url = f"/tournaments/{td_tournament.id}/members/"

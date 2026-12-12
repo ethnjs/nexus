@@ -114,7 +114,11 @@ def validate_member_target(
     validate_role_action) touching their roles. Nobody but the owner may act on the owner, not
     even a site admin. Otherwise only a target who strictly outranks the actor is protected.
     """
-    if membership.user_id == tournament.owner_id and actor.id != tournament.owner_id:
+    if (
+        membership.user_id is not None
+        and membership.user_id == tournament.owner_id
+        and actor.id != tournament.owner_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot act on the tournament owner's membership",
