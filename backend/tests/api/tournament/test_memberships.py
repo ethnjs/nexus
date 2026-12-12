@@ -3259,6 +3259,8 @@ def test_staff_add_edit_and_switch_a_guest(
     ucla = University(name="University of California, Los Angeles", abbreviation="UCLA")
     db.add(ucla)
     db.commit()
+    missing = client.patch(url, json={"person": {"first_name": "Pat", "university_id": 0}})
+    assert (missing.status_code, missing.json()["detail"]) == (404, "University not found")
     edited = client.patch(
         url,
         json={
