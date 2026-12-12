@@ -1311,8 +1311,10 @@ def test_dropping_a_track_drops_its_location(client, db, td_user, td_tournament)
         f"/tournaments/{td_tournament.id}/events/{created['id']}/",
         json={"track_details": []},
     ).json()
-    assert body["track_details"] == []
-    assert body["tracks"] == []
+    # A simple tournament's event goes back on its one track, without the old room.
+    by_track = _details(body)
+    assert list(by_track) == [track_id]
+    assert (by_track[track_id]["building_id"], by_track[track_id]["rooms"]) == (None, [])
 
 
 def test_track_details_sort_by_schedule_with_cosmetic_tracks_last(
