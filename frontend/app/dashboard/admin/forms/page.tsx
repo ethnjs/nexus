@@ -96,7 +96,6 @@ export default function AdminFormsPage() {
       .list()
       .then(setForms)
       .catch((err: unknown) => {
-        setForms([]);
         setLoadError(err instanceof ApiError ? err.message : "Couldn't load forms.");
       });
   }, []);
@@ -182,7 +181,7 @@ export default function AdminFormsPage() {
         />
       </div>
 
-      {forms === null ? (
+      {loadError ? null : forms === null ? (
         <LoadingState />
       ) : visible.length === 0 ? (
         <Card radius="lg" style={{ padding: "8px 12px" }}>
