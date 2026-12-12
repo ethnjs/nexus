@@ -663,9 +663,9 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
 CUSTOM_FIELD_OPS = _MANY_OPS | CONTAINS_OPS
 
 
-# Experience rows exist only on an account, so these never match a member pending on their own
-# account (whose profile staff can't see), whichever way the condition is negated. Affiliation and
-# year level go through _on_profile instead.
+# Experience rows exist only on an account, so a member pending on their own account (whose
+# profile staff can't see) reads as having none: negated conditions (empty, none_of) match them.
+# Affiliation and year level go through _on_profile instead.
 _PROFILE_FIELDS = frozenset({"competition_event", "volunteer_event"})
 
 
