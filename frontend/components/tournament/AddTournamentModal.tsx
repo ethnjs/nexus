@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SettingsRow } from "@/components/settings/SettingsRow";
 import { TbdCheckbox, TrackFields, TrackSummary } from "@/components/tournament/TrackFields";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
@@ -988,34 +989,24 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                                 )}
                               </div>
                               {expanded && (
-                                <div
-                                  style={{
-                                    padding: "4px 12px 16px 34px",
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    gap: "14px",
-                                  }}
-                                >
-                                  <Input
-                                    label="Name"
-                                    required
-                                    font="sans"
-                                    fullWidth
-                                    placeholder="Day 1 or Test Writing"
-                                    value={row.draft.name}
-                                    onChange={(e) =>
-                                      updateTrackRow(row.key, { name: e.target.value })
-                                    }
-                                    error={trackErrors[row.key]?.name}
-                                  />
+                                <div style={{ padding: "0 12px 4px 34px" }}>
+                                  <SettingsRow label="Name">
+                                    <Input
+                                      font="sans"
+                                      fullWidth
+                                      placeholder="Day 1 or Test Writing"
+                                      value={row.draft.name}
+                                      onChange={(e) =>
+                                        updateTrackRow(row.key, { name: e.target.value })
+                                      }
+                                      error={trackErrors[row.key]?.name}
+                                    />
+                                  </SettingsRow>
                                   <TrackFields
+                                    last
                                     draft={row.draft}
                                     errors={trackErrors[row.key] ?? {}}
                                     universities={universities}
-                                    // No tournament exists yet to hold a role catalog —
-                                    // the dropdown just offers "None" until one is set
-                                    // up after creation, in tournament settings.
-                                    roles={[]}
                                     locked={false}
                                     timeZone={dateZone}
                                     onChange={(updates) => updateTrackRow(row.key, updates)}
