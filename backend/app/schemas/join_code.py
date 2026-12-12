@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 from app.schemas.person import PersonRefResponse
 from app.schemas.tournament import TournamentPublic
@@ -49,7 +49,7 @@ class JoinCodeUpdate(BaseModel):
 
 
 class InviteEmailCreate(BaseModel):
-    emails: list[EmailStr]
+    emails: list[EmailStr] = Field(max_length=100)
 
 
 class InviteEmailResponse(BaseModel):
