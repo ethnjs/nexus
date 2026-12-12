@@ -332,7 +332,7 @@ def test_invite_email_sends_to_each_and_logs_audit(
     assert response.status_code == 201
     assert response.json() == {"sent": ["a@example.com", "b@example.com"], "failed": []}
     assert mock_send_email.call_count == 2
-    assert "You'll join as Volunteer." in mock_send_email.call_args.args[2]
+    assert "on NEXUS as Volunteer." in mock_send_email.call_args.args[2]
 
     entry = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).one()
     assert entry.target_type == "join_code"

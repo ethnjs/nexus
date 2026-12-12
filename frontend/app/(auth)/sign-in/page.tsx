@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge, onLocalClock } from "@/lib/api";
-import { safeRedirectPath, validateEmail } from "@/lib/auth";
+import { safeRedirectPath, takeLinkedEmail, validateEmail } from "@/lib/auth";
 import { loadOpenChallenge, saveChallenge } from "@/lib/codeChallengeStore";
 import { useIsClient } from "@/lib/useIsClient";
 
@@ -43,6 +43,9 @@ function readGoogleHandoff(): { email: string; challenge: CodeChallenge | null }
 }
 
 function SignInContent() {
+  const searchParams = useSearchParams();
+  // An invitation email links here with the address the member was matched by.
+  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [handoff] = useState(readGoogleHandoff);
   const [email, setEmail] = useState(handoff?.email ?? "");
   const [password, setPassword] = useState("");
@@ -55,8 +58,15 @@ function SignInContent() {
   const [challenge, setChallenge] = useState<CodeChallenge | null>(handoff?.challenge ?? null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    const linked = takeLinkedEmail();
+    if (linked) {
+      setLinkedEmail(linked);
+      setEmail(linked);
+    }
+  }, []);
+
   const router = useRouter();
-  const searchParams = useSearchParams();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const storageKey = challengeKey(email);
 
@@ -146,6 +156,8 @@ function SignInContent() {
       <AuthHeading title="Welcome back" subtitle="Sign in to your account." />
 
       <form
+        // Remounts once the linked email is read, so the password field takes focus.
+        key={linkedEmail ?? ""}
         onSubmit={handleSubmit}
         noValidate
         style={{ display: "flex", flexDirection: "column", gap: "16px" }}
@@ -161,7 +173,7 @@ function SignInContent() {
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus
+          autoFocus={!linkedEmail}
           error={errors.email}
           fullWidth
         />
@@ -180,6 +192,7 @@ function SignInContent() {
               setErrors((er) => ({ ...er, password: undefined }));
             }}
             autoComplete="current-password"
+            autoFocus={!!linkedEmail}
             error={errors.password}
             fullWidth
           />

@@ -1,4 +1,5 @@
-"""Tests for the real _send, which every other test stubs out. Nothing reaches Resend."""
+"""Tests for the real _send and _send_batch, which every other test stubs out. Nothing reaches
+Resend."""
 
 import logging
 from typing import Any
@@ -14,7 +15,7 @@ from app.services import email_service
 
 @pytest.fixture(autouse=True)
 def mock_send_email():
-    """Overrides the conftest stub so these tests exercise the real _send."""
+    """Overrides the conftest stub so these tests exercise the real _send and _send_batch."""
     return None
 
 
@@ -100,6 +101,63 @@ async def test_quota_exceeded_is_not_retried(use_settings, resend_send, no_retry
         await email_service._send("v@example.com", "s", "t", "h")
 
     assert resend_send.call_count == 1
+
+
+@pytest.fixture
+def resend_batch(monkeypatch):
+    mock = AsyncMock(return_value={"data": []})
+    monkeypatch.setattr(resend.Batch, "send_async", mock)
+    return mock
+
+
+def _messages(*recipients: str) -> list[tuple[str, str, str, str]]:
+    return [(to, "s", "t", "h") for to in recipients]
+
+
+async def test_batch_sends_in_chunks_of_100_and_reports_rejected_emails(use_settings, resend_batch):
+    use_settings()
+    recipients = [f"v{i}@example.com" for i in range(150)]
+    resend_batch.side_effect = [
+        {"data": [], "errors": [{"index": 3, "message": "Invalid `to` field"}]},
+        {"data": []},
+    ]
+
+    sent = await email_service._send_batch(_messages(*recipients))
+
+    chunks = [call.args[0] for call in resend_batch.call_args_list]
+    assert [len(chunk) for chunk in chunks] == [100, 50]
+    assert chunks[1][0]["to"] == "v100@example.com"
+    assert resend_batch.call_args.args[1] == {"batch_validation": "permissive"}
+    assert sent == [i != 3 for i in range(150)]
+
+
+async def test_a_failed_chunk_fails_only_its_emails(use_settings, resend_batch, no_retry_delay):
+    use_settings()
+    recipients = [f"v{i}@example.com" for i in range(101)]
+    resend_batch.side_effect = [_rate_limited("daily_quota_exceeded"), {"data": []}]
+
+    sent = await email_service._send_batch(_messages(*recipients))
+
+    assert sent == [False] * 100 + [True]
+
+
+async def test_rate_limited_batch_is_retried(use_settings, resend_batch, no_retry_delay):
+    use_settings()
+    resend_batch.side_effect = [_rate_limited(), {"data": []}]
+
+    assert await email_service._send_batch(_messages("v@example.com")) == [True]
+    assert resend_batch.call_count == 2
+
+
+async def test_batch_logs_nexus_dev_instead_of_sending_it(use_settings, resend_batch, caplog):
+    use_settings()
+
+    with caplog.at_level(logging.WARNING, logger="app.services.email_service"):
+        sent = await email_service._send_batch(_messages("user1@nexus.dev", "v@example.com"))
+
+    assert sent == [True, True]
+    assert [p["to"] for p in resend_batch.call_args.args[0]] == ["v@example.com"]
+    assert "user1@nexus.dev" in caplog.text
 
 
 def test_retry_delay_honors_retry_after():
@@ -229,7 +287,7 @@ async def test_bold_and_footer_render_in_both_versions(captured):
     assert "**" not in text
     assert "If you made this change, no action is needed." in text
     assert 'href="mailto:support@nexus.socalscioly.org"' in html
-    assert "Questions? Email support@nexus.socalscioly.org" in text
+    assert "contact support by emailing support@nexus.socalscioly.org" in text
 
 
 async def test_email_change_notice_says_when_the_undo_link_expires(captured):

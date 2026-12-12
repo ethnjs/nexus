@@ -1,16 +1,6 @@
-"""Diff-sync for the structural tables that a form response's reserved-key
-answers (`availability_{track}`, `lunch_{track}_{category}`,
-`event_preference_{track}`, `track_status_{suffix}`) write through to on
-tournament-owned forms — see backend/docs/form-question-types-reference.md. Each function
-diffs the submitted values against what's already stored and applies only the
-delta (insert new, delete removed) rather than replace-all, so an untouched
-row (e.g. a different track's lunch category) is never disturbed.
-
-Track status is the exception to "diff": it only ever upserts, and a write can
-be refused outright by the transition rule. See sync_track_statuses.
-
-Callers commit — these only add/delete/flush, so the write-through and the
-FormAnswer rows it's derived from land in the same transaction."""
+"""Writes reserved-key answers through to their tables as deltas, so rows outside an answer's
+scope are never touched; track status only upserts. Callers commit, in the answers' transaction.
+See backend/docs/form-edit-lifecycle.md."""
 
 from sqlalchemy.orm import Session
 
@@ -18,8 +8,14 @@ from app.core.form.validation import (
     AVAILABILITY_FIELD_KEY_PATTERN,
     EVENT_PREFERENCE_FIELD_KEY_PATTERN,
     LUNCH_FIELD_KEY_PATTERN,
+    option_shift_ids,
+    option_track_assignments,
+    track_status_enabled,
 )
 from app.models.models import (
+    FormField,
+    FormResponse,
+    TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipEventPreference,
     TournamentMembershipLunch,
@@ -29,33 +25,28 @@ from app.models.models import (
 
 
 def parse_lunch_field_key(field_key: str) -> tuple[int, str]:
-    """Splits a `lunch_{track_id}_{category}` field_key (already known to
-    match LUNCH_FIELD_KEY_PATTERN) into its track and category parts."""
+    """Splits a key already matching LUNCH_FIELD_KEY_PATTERN into its track and category."""
     match = LUNCH_FIELD_KEY_PATTERN.match(field_key)
     assert match is not None
     return int(match.group(1)), match.group(2)
 
 
 def parse_availability_field_key(field_key: str) -> int:
-    """The track an `availability_{track_id}` field covers (already known to
-    match AVAILABILITY_FIELD_KEY_PATTERN)."""
+    """The track of a key already matching AVAILABILITY_FIELD_KEY_PATTERN."""
     match = AVAILABILITY_FIELD_KEY_PATTERN.match(field_key)
     assert match is not None
     return int(match.group(1))
 
 
 def parse_event_preference_field_key(field_key: str) -> int:
-    """The track an `event_preference_{track_id}` field covers (already known
-    to match EVENT_PREFERENCE_FIELD_KEY_PATTERN)."""
+    """The track of a key already matching EVENT_PREFERENCE_FIELD_KEY_PATTERN."""
     match = EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field_key)
     assert match is not None
     return int(match.group(1))
 
 
 def shift_ids_on_tracks(db: Session, tournament_id: int, track_ids: set[int]) -> set[int]:
-    """Every shift the given tracks contain — the set an availability question
-    for those tracks is answering about, whether or not its options currently
-    reference each one."""
+    """Every shift on the tracks, whether or not an availability option names it."""
     if not track_ids:
         return set()
     return {
@@ -70,17 +61,8 @@ def shift_ids_on_tracks(db: Session, tournament_id: int, track_ids: set[int]) ->
 def sync_availability(
     db: Session, membership_id: int, selected_shift_ids: set[int], owned_shift_ids: set[int]
 ) -> None:
-    """Applies one availability answer as a delta over the shifts it governs.
-
-    `owned_shift_ids` is every shift on the track(s) the answered question(s)
-    cover — not just the ones its options happen to group right now. Shifts
-    outside that set belong to a different track's question, possibly on a
-    different form, and are left exactly as they are.
-
-    Scoping by track rather than by the options' current contents matters: if
-    a TD regroups an option so it no longer mentions some shift, that shift is
-    still part of the track being answered about, so a member who drops it
-    must actually lose it instead of keeping it forever as an orphan."""
+    """Changes only `owned_shift_ids`, every shift on the answered tracks. Scoping by track, not by
+    the options, means a shift an option stops naming is still removed when unpicked."""
     existing_ids = {
         shift_id
         for (shift_id,) in db.query(TournamentMembershipAvailability.tournament_shift_id)
@@ -112,10 +94,7 @@ def sync_lunch(
     category: str,
     values: list[dict],
 ) -> None:
-    """Diffs `values` (each `{"value": ..., "label": ...}`) against this
-    membership's existing TournamentMembershipLunch rows for this
-    (track, category) only — rows for any other track or category on the
-    same membership are never touched."""
+    """Diffs `values` (`{"value", "label"}` each) against this track and category's rows only."""
     existing_rows = (
         db.query(TournamentMembershipLunch)
         .filter(
@@ -153,18 +132,8 @@ def sync_event_preferences(
     track_id: int,
     items: list[dict],
 ) -> None:
-    """Diffs `items` (each `{"tournament_event_id": ..., "rank": ...}`)
-    against this membership's existing TournamentMembershipEventPreference
-    rows for this track only — rows for any other track on the same
-    membership are never touched. A submission asks about a track's
-    preferences at most once, so it replaces the track's rows outright (unlike
-    availability's shared per-track pool, which several questions can feed);
-    forms sharing the key leave the latest submission's ranking.
-
-    Unlike sync_lunch, an existing row whose event stays selected but whose
-    rank changed (a ranked-choice re-ranking) is updated in place rather than
-    deleted and re-inserted — lunch's value/label have no equivalent
-    "same selection, different detail" case."""
+    """Replaces this track's rows with `items` (`{"tournament_event_id", "rank"}` each), updating
+    a kept event's rank in place. One question per track, so the latest submission wins."""
     existing_rows = (
         db.query(TournamentMembershipEventPreference)
         .filter(
@@ -198,21 +167,12 @@ def sync_event_preferences(
 
 # ---------------------------------------------------------------------------
 # answer -> rows
-#
-# Turning one stored answer into the rows its sync function wants: the
-# option_id -> value/label snapshot lookup, ranked_choice's rank->option_id
-# payload (every other question type hands over a flat list), and the rank each
-# question type implies.
 # ---------------------------------------------------------------------------
 
 
 def lunch_values_from_answer(field, value) -> list[dict]:
-    """One lunch answer as `{"value", "label"}` rows for sync_lunch.
-
-    A free-text question stores the typed answer itself; anything else stores
-    option ids that resolve back through the field's own option snapshots.
-    Blank free text clears the rows rather than storing an empty one, so an
-    erased answer reads the same as never having answered."""
+    """One lunch answer as `{"value", "label"}` rows for sync_lunch. Blank free text gives no
+    rows, so an erased answer reads as never answered."""
     from app.core.form.validation import LUNCH_FREE_TEXT_QUESTION_TYPES
 
     if field.question_type in LUNCH_FREE_TEXT_QUESTION_TYPES:
@@ -229,14 +189,8 @@ def lunch_values_from_answer(field, value) -> list[dict]:
 
 
 def event_preference_items_from_answer(field, value) -> list[dict]:
-    """One event-preference answer as `{"tournament_event_id", "rank"}` rows
-    for sync_event_preferences.
-
-    Each selected option expands into one row per event it groups. The rank
-    depends on the question type: `ranked_choice` carries its own (and is the
-    one type whose stored value is a rank -> option_id mapping rather than a
-    flat list), `single_select_dropdown` implies rank 1, and
-    `multi_select_checkbox` is unranked."""
+    """One event-preference answer as rows for sync_event_preferences, one per event an option
+    groups: ranked_choice carries its ranks, a dropdown is rank 1, checkboxes are unranked."""
     options_by_id = {opt["option_id"]: opt for opt in (field.config or {}).get("options", [])}
     items: list[dict] = []
 
@@ -249,9 +203,7 @@ def event_preference_items_from_answer(field, value) -> list[dict]:
                 items.append({"tournament_event_id": event_id, "rank": int(rank)})
         return items
 
-    # Options are mutually exclusive by event (see
-    # validate_event_preference_options), so no event can collide across two
-    # selected options here.
+    # validate_event_preference_options keeps an event in one option, so picks never collide.
     rank = 1 if field.question_type == "single_select_dropdown" else None
     selected = value if isinstance(value, list) else ([value] if value else [])
     for option_id in selected:
@@ -278,23 +230,8 @@ def sync_track_statuses(
     intended: dict[int, dict],
     response_id: str | None = None,
 ) -> None:
-    """Upserts one submission's track statuses.
-
-    `intended` maps track_id -> {"status": ..., "field_id": ...}, already
-    resolved to a single status per track by the caller (see
-    _write_through_reserved_fields — later fields in document order win).
-
-    **Never deletes.** Every track_status_* question across every form writes
-    into these rows, so no field owns one and none can withdraw its
-    contribution after the fact — a member who stops selecting an option keeps
-    the status it granted. Same reasoning as availability, minus availability's
-    track boundary: a track_status_* key names no track, so there's no
-    equivalent scope that would make a removal safe.
-
-    A write the transition rule refuses is skipped silently rather than
-    raising. It's a legitimate outcome of the rules — a respondent answering
-    what they were asked — not a client error worth failing the submission
-    over."""
+    """Upserts `intended` (track_id -> {"status", "field_id"}), silently skipping writes
+    can_set_track_status refuses. Never deletes: every form's questions share these rows."""
     if not intended:
         return
 
@@ -328,3 +265,73 @@ def sync_track_statuses(
             row.source_field_id = write.get("field_id")
 
     db.flush()
+
+
+def write_through_reserved_fields(
+    db: Session,
+    membership: TournamentMembership,
+    active_fields: list[FormField],
+    answers_by_field: dict[str, object],
+    response: FormResponse,
+    track_scope_field_ids: set[str] | None = None,
+) -> None:
+    """Syncs every active reserved field, answered or not, so a blank one clears its rows.
+    Availability syncs once across fields, since two questions on one track would undo each other.
+    Only `track_scope_field_ids` (None for all) write track statuses, so a PATCH doesn't redo an
+    untouched field's last-write-wins status."""
+    availability_shift_ids: set[int] = set()
+    availability_track_ids: set[int] = set()
+    # Later fields overwrite earlier ones, so document order decides between two on one track.
+    intended_track_statuses: dict[int, dict] = {}
+
+    for field in active_fields:
+        value = answers_by_field.get(field.id)
+        selected = value if isinstance(value, list) else ([value] if value else [])
+        options_by_id = {opt["option_id"]: opt for opt in (field.config or {}).get("options", [])}
+
+        # Not an elif: an availability field can also set track statuses.
+        in_track_scope = track_scope_field_ids is None or field.id in track_scope_field_ids
+        if in_track_scope and track_status_enabled(field.field_key, field.config or {}):
+            for option_id in selected:
+                for assignment in option_track_assignments(options_by_id.get(option_id) or {}):
+                    intended_track_statuses[assignment["id"]] = {
+                        "status": assignment["status"],
+                        "field_id": field.id,
+                    }
+
+        if AVAILABILITY_FIELD_KEY_PATTERN.match(field.field_key):
+            # option_shift_ids, not `value`: an option with track statuses keeps them under a key.
+            for option_id in selected:
+                availability_shift_ids.update(option_shift_ids(options_by_id.get(option_id) or {}))
+            availability_track_ids.add(parse_availability_field_key(field.field_key))
+            continue
+
+        if LUNCH_FIELD_KEY_PATTERN.match(field.field_key):
+            lunch_track_id, category = parse_lunch_field_key(field.field_key)
+            sync_lunch(
+                db,
+                membership.id,
+                lunch_track_id,
+                category,
+                lunch_values_from_answer(field, value),
+            )
+            continue
+
+        if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field.field_key):
+            sync_event_preferences(
+                db,
+                membership.id,
+                parse_event_preference_field_key(field.field_key),
+                event_preference_items_from_answer(field, value),
+            )
+            continue
+
+    if availability_track_ids:
+        sync_availability(
+            db,
+            membership.id,
+            availability_shift_ids,
+            shift_ids_on_tracks(db, membership.tournament_id, availability_track_ids),
+        )
+
+    sync_track_statuses(db, membership.id, intended_track_statuses, response.id)

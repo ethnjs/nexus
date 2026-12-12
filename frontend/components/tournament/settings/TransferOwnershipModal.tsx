@@ -39,7 +39,12 @@ export function TransferOwnershipModal({
   useEffect(() => {
     membersApi
       .list(tournamentId, { fields: ["contact"] })
-      .then((all) => setMembers(all.filter((m) => m.user.id !== currentUserId)))
+      // Only an accepted member with an account can own the tournament.
+      .then((all) =>
+        setMembers(
+          all.filter((m) => m.user.id !== null && !m.is_pending && m.user.id !== currentUserId),
+        ),
+      )
       .catch(() => {});
   }, [tournamentId, currentUserId]);
 
@@ -47,12 +52,13 @@ export function TransferOwnershipModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!canSubmit || !selected) return;
+    const newOwnerId = selected?.user.id;
+    if (!canSubmit || newOwnerId == null) return;
 
     setError(undefined);
     setLoading(true);
     try {
-      await withStepUp(() => tournamentsApi.transferOwnership(tournamentId, selected.user.id));
+      await withStepUp(() => tournamentsApi.transferOwnership(tournamentId, newOwnerId));
       onTransferred();
     } catch (err: unknown) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");

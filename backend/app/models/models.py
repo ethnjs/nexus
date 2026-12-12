@@ -20,8 +20,10 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     event,
     func,
+    or_,
     text,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -111,8 +113,8 @@ class EmailCode(Base):
 
 
 # ---------------------------------------------------------------------------
-# VerificationToken — backs email change and revert, password reset, and
-# account setup. Only the SHA-256 hash is stored (see
+# VerificationToken — backs email change and revert, and password reset.
+# Only the SHA-256 hash is stored (see
 # app/core/auth.py _hash_token); raw token is emailed. new_email is set for
 # email_change* purposes only (for revert, it's the address to revert TO).
 # ---------------------------------------------------------------------------
@@ -125,7 +127,7 @@ class VerificationToken(Base):
     token_hash: Mapped[str] = mapped_column(String(255), index=True, unique=True)
     purpose: Mapped[str] = mapped_column(
         String(32)
-    )  # "email_change", "password_reset", "account_setup", "email_change_revert"
+    )  # "email_change", "password_reset", "email_change_revert"
     new_email: Mapped[str | None] = mapped_column(
         String(255)
     )  # "email_change": new address. "email_change_revert": address to revert TO (old address).
@@ -278,7 +280,7 @@ class SeasonEvent(Base):
 # ---------------------------------------------------------------------------
 # User — core identity for volunteers, TDs, and admins.
 # role="admin" bypasses all tournament permission checks; "user" is gated by
-# TournamentMembershipRole. Sheet-synced volunteers have hashed_password=None.
+# tournament roles.
 # ---------------------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
@@ -304,6 +306,8 @@ class User(Base):
     # admin. Both are currently admin-only to clear, since there is no
     # logged-out reactivation path; the eventual intent is for deactivated to
     # become self-reversible, which is the only reason the split exists.
+    # "invited" is an account made for someone, with no password; signing up
+    # or resetting the password with its email claims it and makes it active.
     status: Mapped[str] = mapped_column(String(32), default="active")
 
     # if a student
@@ -560,7 +564,7 @@ class Tournament(Base):
     # TD opt-in to collecting each age threshold. Off by default — a member
     # never has to disclose either flag unless the TD turns this on, and even
     # then only after the member explicitly consents (see
-    # TournamentMembership.age_disclosure). Independent of each other: a TD
+    # TournamentMembership.age_consented_at). Independent of each other: a TD
     # can collect just one.
     collect_is_over_18: Mapped[bool] = mapped_column(Boolean, default=False)
     collect_is_over_21: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -572,9 +576,6 @@ class Tournament(Base):
 
     owner: Mapped["User | None"] = relationship(
         "User", back_populates="tournaments", foreign_keys=[owner_id]
-    )
-    sheet_configs: Mapped[list["SheetConfig"]] = relationship(
-        "SheetConfig", back_populates="tournament", cascade="all, delete-orphan"
     )
     events: Mapped[list["TournamentEvent"]] = relationship(
         "TournamentEvent", back_populates="tournament", cascade="all, delete-orphan"
@@ -724,6 +725,33 @@ class Tournament(Base):
 # record). Roles/permissions come from TournamentMembershipRole, not a
 # column here.
 # ---------------------------------------------------------------------------
+class PersonAsUser(NamedTuple):
+    """A MembershipPerson in User's shape, for the staff responses that read a member's user.
+    No account means no id, no experience rows and no other tournaments."""
+
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    phone: str | None
+    pronouns: str | None
+    student_status: str | None
+    university: "University | None"
+    employer: str | None
+    year_level: int | None
+    major: str | None
+    graduation_year: int | None
+    shirt_size: str | None
+    dietary_restriction: str | None
+    competition_experience_text: str | None
+    volunteer_experience_text: str | None
+    created_at: datetime
+    updated_at: datetime
+    id: None = None
+    competition_experience: tuple = ()
+    volunteer_experience: tuple = ()
+    memberships: tuple = ()
+
+
 class HeldRole(NamedTuple):
     """A role as one member holds it: the role row, plus where.
 
@@ -741,11 +769,15 @@ class TournamentMembership(Base):
     __tablename__ = "tournament_memberships"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
+    # Null only for a guest. A pending member's account is linked, but staff see their `person`
+    # until they accept.
+    user_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
     tournament_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
     )
-    source: Mapped[str] = mapped_column(String(32))  # "join_code" | "public" | "manual"
+    source: Mapped[str] = mapped_column(String(32))  # "join_code" | "public" | "manual" | "import"
+    # Added by staff on purpose and never asked to make an account, unlike a pending member.
+    is_guest: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Join code redeemed, if source=="join_code". SET NULL on code delete so
     # history survives.
@@ -758,10 +790,14 @@ class TournamentMembership(Base):
     # only catch up at the next progress call.
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # null = unanswered, "consented" covers both is_over_18 and is_over_21.
-    # Declining deletes the membership, so there's no declined value.
-    age_disclosure: Mapped[str | None] = mapped_column(String(32))
-    age_disclosure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Null while an invited member hasn't accepted (staff see their `person` until then), and
+    # always for a guest. See backend/docs/guests-and-pending-members.md.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    # Consent covers both is_over_18 and is_over_21. Null is unanswered: declining deletes the
+    # membership. Separate from accepted_at because a TD can start collecting age after members
+    # have accepted, and they're asked then.
+    age_consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     notes: Mapped[str | None] = mapped_column(Text)
 
@@ -784,13 +820,37 @@ class TournamentMembership(Base):
     )
 
     # Relationships
-    user: Mapped["User"] = relationship("User", back_populates="memberships")
+    user: Mapped["User | None"] = relationship("User", back_populates="memberships")
+    person: Mapped["MembershipPerson | None"] = relationship(
+        "MembershipPerson", back_populates="membership", cascade="all, delete-orphan"
+    )
     tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="memberships")
     track_assignments: Mapped[list["TournamentTrackAssignment"]] = relationship(
         "TournamentTrackAssignment",
         back_populates="membership",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def is_invited(self) -> bool:
+        """The member's account waits for its owner to sign up and claim it."""
+        return self.user is not None and self.user.status == "invited"
+
+    @property
+    def is_pending(self) -> bool:
+        return self.accepted_at is None and not self.is_guest
+
+    @property
+    def member_user(self) -> "User | PersonAsUser | None":
+        """Who staff see: what was entered for a guest or pending member, else the account."""
+        if self.person is not None:
+            return self.person.as_user()
+        return self.user
+
+    @property
+    def age_disclosure(self) -> str | None:
+        """The API's name for age_consented_at: "consented", or null when unanswered."""
+        return "consented" if self.age_consented_at is not None else None
 
     @property
     def held_roles(self) -> list["TournamentRole"]:
@@ -909,14 +969,14 @@ class TournamentMembership(Base):
 
     @hybrid_property
     def is_over_18(self) -> bool | None:
-        if self.user.date_of_birth is None:
+        if self.user is None or self.user.date_of_birth is None:
             return None
 
         return meets_age_requirement(self.user.date_of_birth, self._age_reference_day, 18)
 
     @hybrid_property
     def is_over_21(self) -> bool | None:
-        if self.user.date_of_birth is None:
+        if self.user is None or self.user.date_of_birth is None:
             return None
 
         return meets_age_requirement(self.user.date_of_birth, self._age_reference_day, 21)
@@ -925,7 +985,91 @@ class TournamentMembership(Base):
     # doubly so: first_day is a Python-side aggregate over tracks, not a
     # column SQL could compare against.
 
-    __table_args__ = (UniqueConstraint("user_id", "tournament_id", name="uq_user_tournament"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "tournament_id", name="uq_user_tournament"),
+        CheckConstraint(
+            "NOT is_guest OR (user_id IS NULL AND accepted_at IS NULL)",
+            name="ck_membership_guest_unlinked",
+        ),
+        CheckConstraint("is_guest OR user_id IS NOT NULL", name="ck_membership_linked"),
+    )
+
+
+# ---------------------------------------------------------------------------
+# MembershipPerson — who a guest or pending member is, as staff or an import entered them.
+# Mirrors User's contact and profile columns. Deleted once the member accepts, when their
+# account takes over.
+# ---------------------------------------------------------------------------
+class MembershipPerson(Base):
+    __tablename__ = "membership_people"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    membership_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournament_memberships.id", ondelete="CASCADE"), unique=True
+    )
+    # Repeats the membership's, so an email can be unique per tournament.
+    tournament_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
+    email: Mapped[str | None] = mapped_column(String(255))
+    phone: Mapped[str | None] = mapped_column(String(32))
+    pronouns: Mapped[str | None] = mapped_column(String(100))
+    student_status: Mapped[str | None] = mapped_column(String(255))
+    university_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("universities.id", ondelete="SET NULL")
+    )
+    employer: Mapped[str | None] = mapped_column(String(255))
+    year_level: Mapped[int | None] = mapped_column(Integer)
+    major: Mapped[str | None] = mapped_column(String(255))
+    graduation_year: Mapped[int | None] = mapped_column(Integer)
+    shirt_size: Mapped[str | None] = mapped_column(String(16))
+    dietary_restriction: Mapped[str | None] = mapped_column(String(255))
+    # Free text, unlike an account's per-event experience rows.
+    competition_experience: Mapped[str | None] = mapped_column(Text)
+    volunteer_experience: Mapped[str | None] = mapped_column(Text)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    membership: Mapped["TournamentMembership"] = relationship(
+        "TournamentMembership", back_populates="person"
+    )
+    university: Mapped["University | None"] = relationship("University")
+
+    def as_user(self) -> PersonAsUser:
+        return PersonAsUser(
+            first_name=self.first_name,
+            last_name=self.last_name,
+            email=self.email,
+            phone=self.phone,
+            pronouns=self.pronouns,
+            student_status=self.student_status,
+            university=self.university,
+            employer=self.employer,
+            year_level=self.year_level,
+            major=self.major,
+            graduation_year=self.graduation_year,
+            shirt_size=self.shirt_size,
+            dietary_restriction=self.dietary_restriction,
+            competition_experience_text=self.competition_experience,
+            volunteer_experience_text=self.volunteer_experience,
+            created_at=self.created_at,
+            updated_at=self.updated_at,
+        )
+
+    __table_args__ = (
+        Index(
+            "uq_membership_person_email",
+            "tournament_id",
+            func.lower(email),
+            unique=True,
+            postgresql_where=email.is_not(None),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2144,34 +2288,7 @@ class TournamentChapter(Base):
 
 
 # ---------------------------------------------------------------------------
-# SheetConfig
-# ---------------------------------------------------------------------------
-class SheetConfig(Base):
-    __tablename__ = "sheet_configs"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    tournament_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
-    )
-    label: Mapped[str] = mapped_column(String(255))
-    sheet_type: Mapped[str] = mapped_column(String(64))
-    sheet_url: Mapped[str] = mapped_column(Text)
-    spreadsheet_id: Mapped[str] = mapped_column(String(255))
-    sheet_name: Mapped[str] = mapped_column(String(255))
-    column_mappings: Mapped[Any] = mapped_column(JSON, nullable=False, default=dict)
-    is_active: Mapped[bool | None] = mapped_column(Boolean, default=True)
-    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=utcnow, onupdate=utcnow
-    )
-
-    tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="sheet_configs")
-
-
-# ---------------------------------------------------------------------------
-# Form — a first-party form (replaces the Google Forms + sheet-sync
-# pipeline). Owned by exactly one tournament OR one chapter (owner_type +
+# Form — a first-party form. Owned by exactly one tournament OR one chapter (owner_type +
 # CHECK constraint) — multi-tournament "group forms" are a later phase.
 # ---------------------------------------------------------------------------
 class Form(Base):
@@ -2200,6 +2317,14 @@ class Form(Base):
     status: Mapped[Literal["draft", "published", "archived"]] = mapped_column(
         String(16), default="draft"
     )
+    # An import form is filled only by imports, never submitted, so it is
+    # never published. Its TournamentForm row lets members read their response.
+    kind: Mapped[Literal["standard", "import"]] = mapped_column(
+        String(16), default="standard", server_default="standard"
+    )
+    # Where an import form's rows come from: the Google Form, spreadsheet and
+    # tab, or the uploaded file's type. Null on a standard form.
+    import_source: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     # Null once the creator's account is deleted.
     created_by: Mapped[int | None] = mapped_column(
@@ -2243,6 +2368,9 @@ class Form(Base):
             "(owner_type = 'chapter' AND chapter_id IS NOT NULL AND tournament_id IS NULL)",
             name="ck_form_owner_exclusive",
         ),
+        CheckConstraint(
+            "kind = 'standard' OR owner_type = 'tournament'", name="ck_form_import_tournament"
+        ),
     )
 
     # Read by the forms list page to preemptively disable Delete (which
@@ -2263,6 +2391,12 @@ class Form(Base):
         tf = self.tournament_form
         return tf.order if tf is not None and tf.is_onboarding else None
 
+    @classmethod
+    def answers_show_on_members(cls):
+        """A filter for forms whose answers count on members' records: published ones, and
+        import forms in use, which are never published."""
+        return or_(cls.status == "published", and_(cls.kind == "import", cls.status == "draft"))
+
 
 # ---------------------------------------------------------------------------
 # TournamentForm — 1:1 companion row every tournament-scoped Form gets at
@@ -2275,7 +2409,8 @@ class Form(Base):
 # rows). Standard, non-onboarding tournament forms leave order null.
 #
 # A form with is_onboarding=True can't be deleted until it's removed from
-# onboarding (see _reject_if_onboarding in api/routes/forms.py).
+# onboarding (see _reject_if_onboarding in api/routes/forms.py). An import
+# form's row is never an onboarding step and has no prerequisites.
 #
 # form_id is this row's own primary key, not a separate surrogate id — the
 # relationship is strictly 1:1, so there's no "which TournamentForm" beyond
@@ -2320,22 +2455,27 @@ class FormField(Base):
     description: Mapped[str | None] = mapped_column(Text)
 
     question_type: Mapped[str] = mapped_column(String(32))
-    # short_text | paragraph | single_select_radio | single_select_dropdown
-    # | multi_select | ranked_choice | grid | shift_select | page_break
+    # See QUESTION_TYPE_CONFIG_SCHEMAS for the types and their config.
 
     # Dashboard lookup key, slugified from the label at create time and stable
     # afterward. Unique among a form's live fields; other forms may reuse it,
     # and a member's latest answer to a key is the one shown.
     field_key: Mapped[str] = mapped_column(String(64))
 
+    # Shapes are in backend/docs/form-question-types-reference.md.
     config: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    # For plain choice questions: {"options": [{"id": "opt_1", "label": "...",
-    #   "archived": false, "next_section_id": null, "allow_other": false}, ...]}
-    # For "grid": {"rows": [{"id","label"}...], "columns": [{"id","label"}...],
-    #   "column_selection": "single"|"multiple"}
-    # For "page_break": unused, null
 
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+    # On an import form: which source columns fill this field and how their
+    # cells parse into answers. Null on a standard form.
+    import_mapping: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    @property
+    def saves_to_account(self) -> bool:
+        """An import question whose cells land in the account or response (email, a profile
+        column, the submitted time). Its answers stay on the response but stay off members'
+        records and exports, which show that data from the account already."""
+        return bool(self.import_mapping and self.import_mapping.get("lands_in"))
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
@@ -2582,8 +2722,8 @@ class TournamentMembershipTrackStatus(Base):
 # TournamentMembershipEventPreference — write-through target for a form's
 # "event_preference_{suffix}" answers. One row per (membership, key, event):
 # an event may only appear in one option per field (see
-# validate_event_preference_options), and a ranked_choice event_preference
-# field is required to have allow_duplicates=false, so an event can never
+# validate_event_preference_options), and a ranked_choice answer never gives
+# an option two ranks, so an event can never
 # legitimately need two rows under the same key — rank is stored per row but
 # isn't part of the uniqueness, unlike a naive (membership, key, event, rank)
 # scheme would need.

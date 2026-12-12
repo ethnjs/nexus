@@ -177,6 +177,17 @@ interface OptionsEditorProps {
   allowArchive?: boolean;
   /** Offers an "add Other" link, for a question whose respondent may type their own answer. */
   allowOther?: boolean;
+  /** What one entry is called in its placeholder, Add button and errors — a grid edits
+      rows and columns with this same list. */
+  noun?: "option" | "row" | "column";
+  /** Overrides the bullet questionType would pick. */
+  bulletType?: BulletType;
+  /** Set when the rows are fixed, as the reason: labels can't change, and no row can be
+      added, removed or moved. */
+  labelsLockedReason?: string;
+  /** Dragging belongs to a DndContext the caller wraps around several lists, so a row can
+      move between them (a grid's rows and columns). */
+  sharedDnd?: boolean;
   /** This field's validation messages (useFormValidation's per-field issues) —
       only consulted to gate the two option-shaped ones ("needs a label"/
       "must be unique") so a row's own Input.error stays blank until a Save
@@ -205,6 +216,10 @@ export function OptionsEditor({
   errors = [],
   allowArchive = false,
   allowOther = false,
+  noun = "option",
+  bulletType: bulletOverride,
+  labelsLockedReason,
+  sharedDnd = false,
 }: OptionsEditorProps) {
   // `options` carries archived entries too, but they're not part of the list
   // a respondent sees — they're listed separately below so they don't join
@@ -220,14 +235,15 @@ export function OptionsEditor({
   const archivedOptions = options.filter((o) => o.is_archived);
   const canAddOther = allowOther && !options.some((o) => o.is_other);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
-  const bulletType = bulletTypeFor(questionType);
+  const bulletType = bulletOverride ?? bulletTypeFor(questionType);
+  const Noun = noun[0].toUpperCase() + noun.slice(1);
 
   // Gates, not the per-row verdict itself — a Save attempt found *some* row
   // missing a label / colliding with another, so it's worth checking each
   // row against its own data; before that attempt, these stay false and no
   // row shows red no matter what's typed.
-  const flagMissingLabels = errors.includes("Every option needs a label.");
-  const flagDuplicateLabels = errors.includes("Option labels must be unique.");
+  const flagMissingLabels = errors.includes(`Every ${noun} needs a label.`);
+  const flagDuplicateLabels = errors.includes(`${Noun} labels must be unique.`);
   const duplicateKeys = new Set<string>();
   if (flagDuplicateLabels) {
     const counts = new Map<string, number>();
@@ -240,7 +256,7 @@ export function OptionsEditor({
   function errorFor(option: EditableOption): string | undefined {
     if (flagMissingLabels && !option.label.trim()) return "Label is required.";
     if (flagDuplicateLabels && duplicateKeys.has(option.label.trim().toLowerCase()))
-      return "This label is used by another option.";
+      return `This label is used by another ${noun}.`;
     return undefined;
   }
   // Set right before inserting a row from Enter, so that row can claim focus
@@ -335,61 +351,78 @@ export function OptionsEditor({
         )
       : undefined);
 
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-        <SortableContext
-          items={liveOptions.map((o) => o.clientKey)}
-          strategy={verticalListSortingStrategy}
-        >
-          {liveOptions.map((option, index) => (
-            <OptionRow
-              key={option.clientKey}
-              option={option}
-              bulletType={bulletType}
-              number={index + 1}
-              displayStyle={displayStyle}
-              trailing={trailing?.(option)}
-              extra={extraFor?.(option)}
-              error={errorFor(option)}
-              canRemove={liveOptions.length > 1}
-              allowArchive={allowArchive}
-              autoFocus={option.clientKey === focusKey}
-              onChange={(label) => updateOption(option.clientKey, label)}
-              onRemove={() =>
-                allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
-              }
-              onEnter={() => addOptionAfter(option.clientKey)}
-            />
-          ))}
-        </SortableContext>
-        {otherOptions.map((option) => (
+  const rows = (
+    <>
+      <SortableContext
+        items={liveOptions.map((o) => o.clientKey)}
+        strategy={verticalListSortingStrategy}
+      >
+        {liveOptions.map((option, index) => (
           <OptionRow
             key={option.clientKey}
             option={option}
             bulletType={bulletType}
-            number={liveOptions.length + 1}
+            number={index + 1}
             displayStyle={displayStyle}
             trailing={trailing?.(option)}
-            canRemove
+            extra={extraFor?.(option)}
+            error={errorFor(option)}
+            canRemove={liveOptions.length > 1 && !labelsLockedReason}
+            placeholder={Noun}
             allowArchive={allowArchive}
-            autoFocus={false}
-            fixed
-            onChange={() => {}}
+            autoFocus={option.clientKey === focusKey}
+            labelLockedReason={labelsLockedReason}
+            onChange={(label) => updateOption(option.clientKey, label)}
             onRemove={() =>
               allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
             }
-            onEnter={() => {}}
+            onEnter={() => {
+              if (!labelsLockedReason) addOptionAfter(option.clientKey);
+            }}
           />
         ))}
-      </DndContext>
-      <AddOptionRow
-        bulletType={bulletType}
-        number={liveOptions.length + otherOptions.length + 1}
-        displayStyle={displayStyle}
-        onClick={addOption}
-        onAddOther={canAddOther ? addOther : undefined}
-      />
+      </SortableContext>
+      {otherOptions.map((option) => (
+        <OptionRow
+          key={option.clientKey}
+          option={option}
+          bulletType={bulletType}
+          number={liveOptions.length + 1}
+          displayStyle={displayStyle}
+          trailing={trailing?.(option)}
+          canRemove={!labelsLockedReason}
+          allowArchive={allowArchive}
+          autoFocus={false}
+          fixed
+          onChange={() => {}}
+          onRemove={() =>
+            allowArchive ? setArchived(option.clientKey, true) : removeOption(option.clientKey)
+          }
+          onEnter={() => {}}
+        />
+      ))}
+    </>
+  );
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+      {sharedDnd ? (
+        rows
+      ) : (
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+          {rows}
+        </DndContext>
+      )}
+      {!labelsLockedReason && (
+        <AddOptionRow
+          noun={noun}
+          bulletType={bulletType}
+          number={liveOptions.length + otherOptions.length + 1}
+          displayStyle={displayStyle}
+          onClick={addOption}
+          onAddOther={canAddOther ? addOther : undefined}
+        />
+      )}
       <ArchivedOptions
         options={archivedOptions}
         onUnarchive={(clientKey) => setArchived(clientKey, false)}
@@ -482,12 +515,14 @@ function ArchivedOptions({
 // number the next option will get); other types have no per-option bullet to
 // echo, so they keep the plain "+ Add option" button.
 function AddOptionRow({
+  noun,
   bulletType,
   number,
   displayStyle,
   onClick,
   onAddOther,
 }: {
+  noun: string;
   bulletType: BulletType;
   number: number;
   displayStyle?: "list" | "buttons";
@@ -503,7 +538,7 @@ function AddOptionRow({
         onClick={onClick}
         style={{ alignSelf: "flex-start", marginTop: "6px" }}
       >
-        <IconPlus size={12} /> Add option
+        <IconPlus size={12} /> Add {noun}
       </Button>
     );
   }
@@ -518,7 +553,7 @@ function AddOptionRow({
         onClick={onClick}
         style={{ color: "var(--color-text-tertiary)" }}
       >
-        Add option
+        Add {noun}
       </Button>
       {onAddOther && (
         <>
@@ -558,11 +593,14 @@ function OptionRow({
   allowArchive,
   autoFocus,
   fixed = false,
+  labelLockedReason,
+  placeholder = "Option",
   onChange,
   onRemove,
   onEnter,
 }: {
   option: EditableOption;
+  placeholder?: string;
   bulletType: BulletType;
   /** 1-based position — only rendered when bulletType is 'number' (dropdown). */
   number: number;
@@ -578,15 +616,18 @@ function OptionRow({
   autoFocus: boolean;
   /** The Other row: its label is fixed and it can't be dragged. */
   fixed?: boolean;
+  /** The row is fixed in place with its label, for this reason. */
+  labelLockedReason?: string;
   onChange: (label: string) => void;
   /** Archives or deletes depending on allowArchive — the row only knows it's
       the "take this out of the list" action. */
   onRemove: () => void;
   onEnter: () => void;
 }) {
+  const pinned = fixed || !!labelLockedReason;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: option.clientKey,
-    disabled: fixed,
+    disabled: pinned,
   });
   const [hovered, setHovered] = useState(false);
   // Translate, not Transform — CSS.Transform also emits the scaleX/scaleY
@@ -644,7 +685,7 @@ function OptionRow({
             display: "flex",
             cursor: "grab",
             color: "var(--color-text-tertiary)",
-            opacity: hovered && !fixed ? 1 : 0,
+            opacity: hovered && !pinned ? 1 : 0,
             transition: "opacity 100ms ease",
             touchAction: "none",
           }}
@@ -661,16 +702,30 @@ function OptionRow({
             displayStyle={displayStyle}
           />
         </div>
+        {fixed && (
+          <span
+            style={{
+              flexShrink: 0,
+              lineHeight: "36px",
+              fontFamily: "var(--font-sans)",
+              // The option inputs' size (Input md).
+              fontSize: "14px",
+              color: "var(--color-text-primary)",
+            }}
+          >
+            {option.label}:
+          </span>
+        )}
         <Input
           font="sans"
           ref={inputRef}
-          value={option.label}
+          value={fixed ? "" : option.label}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Option"
+          placeholder={fixed ? "Their own answer" : placeholder}
           error={error}
-          locked={fixed}
-          title={fixed ? "Respondents type their own answer" : undefined}
+          locked={fixed || !!labelLockedReason}
+          title={fixed ? "Respondents type their own answer" : labelLockedReason}
           size="md"
           fullWidth
         />

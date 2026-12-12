@@ -57,13 +57,25 @@ Availability answers stored bare `option_id`s until revision 17852c91b77c, which
 | `single_select_radio` | `required`, `options`, `display_style` (`"list"` or `"buttons"`), `track_status_enabled`, `show_shift_times` | one snapshot | yes |
 | `single_select_dropdown` | `required`, `options` | one snapshot | yes |
 | `multi_select_checkbox` | `required`, `options`, `display_style`, `track_status_enabled`, `show_shift_times` | list of snapshots | no |
-| `ranked_choice` | `required`, `options`, `ranks`, `allow_duplicates` | `{"1": snapshot, "2": snapshot}` | no |
+| `ranked_choice` | `required`, `require_all_ranks` (default `true`), `options`, `ranks` | `{"1": snapshot, "2": snapshot}` | no |
 | `short_text`, `long_text` | `required`, `max_length` | string | no |
+| `grid_single` | `required`, `rows`, `columns`, `one_per_column` | `{row_id: snapshot}` | no |
+| `grid_multiple` | `required`, `rows`, `columns` | `{row_id: [snapshots]}` | no |
 
 - `ranks` can't exceed the number of options.
-- With `allow_duplicates: false`, an answer that picks one option at two ranks is rejected with a 400.
+- An answer that picks one option at two ranks is rejected with a 400.
 - `track_status_enabled` is valid only on an `availability_*` field.
 - `show_shift_times` (default `true`) is read only on an `availability_*` field: when `false`, respondent views show each option's label without its shift times or the time zone note.
+
+### Grid
+
+A grid asks one question per row, answered by picking one column (`grid_single`, a multiple choice grid) or several (`grid_multiple`, a checkbox grid). Rows and columns are both shaped like options (`option_id`, `value`, `label`, `is_archived`), and an answer snapshots the picked columns the same way, keyed by row `option_id`.
+
+- `required` means every live row is answered.
+- `one_per_column` (`grid_single` only) lets each column be picked in at most one row, which is how a grid ranks things. It's Google Forms' "Limit to one response per column".
+- A submission naming an unknown or archived row or column, sending a list on `grid_single` (or a string on `grid_multiple`), repeating a column in one row, or reusing a column under `one_per_column` is rejected with a 400.
+- `GET /forms/{id}/` returns archived rows and columns with `is_archived: true` instead of dropping them, so a past answer can still label its rows. The renderer skips them when someone fills the form.
+- A grid can't take a reserved key, branch, or have an Other option.
 
 ### Other
 
@@ -90,14 +102,14 @@ The number in a reserved key is a `TournamentTrack` id, not a date. A track carr
 | `availability_{track_id}` or `availability_{track_id}_{suffix}` | `single_select_radio`, `multi_select_checkbox` | `TournamentMembershipAvailability` |
 | `event_preference_{track_id}` | `ranked_choice`, `multi_select_checkbox`, `single_select_dropdown` | `TournamentMembershipEventPreference` |
 | `lunch_{track_id}_{category}` | `single_select_radio`, `multi_select_checkbox`, `short_text`, `long_text` | `TournamentMembershipLunch` |
-| `track_status_{suffix}` | `single_select_radio`, `multi_select_checkbox`; `required` must be `true` | `TournamentMembershipTrackStatus` |
+| `track_status_{suffix}` | `single_select_radio`, `multi_select_checkbox`; `required` must be `true`, except on an import form | `TournamentMembershipTrackStatus` |
 | anything else | any | nothing beyond the `FormAnswer` |
 
 A bare `availability` or `event_preference` with no track id is not reserved.
 
 **Availability.** A track may have several availability questions, distinguished by the optional suffix (`availability_7`, `availability_7_judges`), typically on different forms. They all feed one per-member pool of available shifts. Each option groups shifts from the field's own track. On submit, the selected options expand to shift ids and the pool is diffed only within the tracks the submission asked about (see `form-edit-lifecycle.md`). Deleting a shift removes it from members' availability and from every option that lists it, live or archived; an option left with no shifts stays, as a "Can't make it" choice. Stored answers keep their snapshot.
 
-**Event preference.** There is exactly one question per track, so it owns that track's preference rows outright. Options group events linked to the track, and no event may appear in two options. `ranked_choice` writes each option's rank, `single_select_dropdown` writes rank 1, and `multi_select_checkbox` writes no rank. On `ranked_choice`, `allow_duplicates` must be `false`.
+**Event preference.** There is exactly one question per track, so it owns that track's preference rows outright. Options group events linked to the track, and no event may appear in two options. `ranked_choice` writes each option's rank, `single_select_dropdown` writes rank 1, and `multi_select_checkbox` writes no rank.
 
 **Lunch.** There is one question per track and category. Option values are ordinary text, and free-text answers are stored as typed.
 
@@ -126,7 +138,7 @@ A preset never adds a `question_type`; it changes what `value` holds on each opt
 **3. `event_preference_{track}`.** `value` is the grouped `TournamentEvent` ids.
 
 ```json
-{ "required": true, "ranks": 3, "allow_duplicates": false, "options": [
+{ "required": true, "ranks": 3, "options": [
   { "option_id": "a1b2c3d4e5", "label": "Life science", "value": [5, 9] }
 ] }
 ```
@@ -156,7 +168,7 @@ An assignment is `{"id": <TournamentTrack id>, "status": "interested" | "confirm
 
 ## Form status
 
-`Form.status` is `draft`, `published` or `archived`, set with `PATCH /forms/{id}/`.
+`Form.status` is `draft`, `published` or `archived`, set with `PATCH /forms/{id}/`. An import form (`kind="import"`) is never published; see `imports.md`.
 
 - Only a `published` form accepts responses. Submitting to any other returns 409.
 - Publishing validates the whole form (`validate_form_for_publish`): at least one live field, and every config and branching target valid together. Failures return 422.

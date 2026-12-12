@@ -34,6 +34,14 @@ FORM_RESPONSE_DELETED = "form_response_deleted"
 DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
 DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
+FORM_IMPORTED = "form_imported"
+ACCOUNT_CREATED = "account_created"
+MEMBER_ADDED = "member_added"
+MEMBERSHIP_ACCEPTED = "membership_accepted"
+MEMBERSHIP_DECLINED = "membership_declined"
+MEMBER_DETAILS_UPDATED = "member_details_updated"
+MEMBER_SWITCHED = "member_switched"
+IMPORT_EMAIL_SENT = "import_email_sent"
 DATA_EXPORTED = "data_exported"
 
 ALL_ACTIONS: list[str] = [
@@ -55,6 +63,14 @@ ALL_ACTIONS: list[str] = [
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
+    FORM_IMPORTED,
+    ACCOUNT_CREATED,
+    MEMBER_ADDED,
+    MEMBERSHIP_ACCEPTED,
+    MEMBERSHIP_DECLINED,
+    MEMBER_DETAILS_UPDATED,
+    MEMBER_SWITCHED,
+    IMPORT_EMAIL_SENT,
     DATA_EXPORTED,
 ]
 

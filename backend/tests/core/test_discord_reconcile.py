@@ -146,6 +146,18 @@ class TestMembers:
         await _sync(scope)
         assert guild.member_role_names(6002) == {"Verified", "Volunteer Coordinator"}
 
+    async def test_a_pending_member_counts_only_once_they_accept(
+        self, db, built, guild, scope, td_tournament
+    ):
+        invited = _user(db, "invited@test.com", 6009)
+        guild.join(6009, nick="Own name")
+        membership = grant_role(db, td_tournament, invited, "Volunteer Coordinator")
+        membership.accepted_at = None
+        mark_member(db, built.id, 6009)
+        db.commit()
+        await _sync(scope)
+        assert (guild.member_role_names(6009), guild.nicks[6009]) == (set(), "Own name")
+
     async def test_rows_on_other_tracks_dont_count(self, db, built, guild, scope, td_tournament):
         writer = _user(db, "writer@test.com", 6003)
         guild.join(6003)

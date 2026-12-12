@@ -6,6 +6,7 @@ import type {
   MemberFilterOptions,
 } from "@/lib/api";
 import type { FilterField } from "@/lib/filters/model";
+import { SOURCE_LABELS } from "@/lib/membershipDisplay";
 import { YEAR_LEVEL_FILTER_OPTIONS } from "@/lib/personDisplay";
 
 const TRACK_STATUS_OPTIONS: FilterOptionItem[] = [
@@ -18,6 +19,14 @@ const ONBOARDING_OPTIONS: FilterOptionItem[] = [
   { value: "not_started", label: "Not started" },
   { value: "in_progress", label: "In progress" },
   { value: "complete", label: "Complete" },
+];
+
+// Overlapping on purpose: an invited member is also pending until they accept.
+const STATUS_OPTIONS: FilterOptionItem[] = [
+  { value: "member", label: "Member" },
+  { value: "invited", label: "Invited" },
+  { value: "pending", label: "Pending" },
+  { value: "guest", label: "Guest" },
 ];
 
 const ALL = ["any_of", "none_of", "empty", "not_empty"] as const;
@@ -114,6 +123,25 @@ export function memberFilterFields(
       ops: PICK,
       control: "buttons",
       options: ONBOARDING_OPTIONS,
+    },
+    {
+      key: "status",
+      label: "Status",
+      section: "Membership",
+      ops: PICK,
+      control: "buttons",
+      options: STATUS_OPTIONS,
+    },
+    {
+      key: "join_method",
+      label: "Join method",
+      section: "Membership",
+      ops: PICK,
+      control: "buttons",
+      options: (options?.join_methods ?? []).map((method) => ({
+        value: method,
+        label: SOURCE_LABELS[method],
+      })),
     },
     age.length > 0 && {
       key: "age",

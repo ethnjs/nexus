@@ -110,27 +110,9 @@ def validate_permission_bound(
 def validate_member_target(
     actor: User, tournament: Tournament, membership: TournamentMembership, db: Session
 ) -> None:
-    """
-    Guards actions taken on a member's own row — removing them from the
-    tournament, editing their day-of logistics, or (via validate_role_action)
-    whether their role assignments can be touched at all. This is about who
-    can be a target, not which role is involved.
-
-    The tournament owner's membership can never be a target for anyone else,
-    full stop — not even a platform admin, and even an actor with no rank of
-    their own to compare against. This check runs before the owner/admin
-    bypass below on purpose: platform admins are exempt from rank checks but
-    not from the "don't touch the owner" rule. Rank is opt-in (the owner
-    isn't required to hold a TournamentRole), so without this explicit check
-    an unranked owner would be unprotected by the rank comparison below:
-    get_highest_rank would return None for them, and
-    "target_rank is not None and ..." silently passes on None.
-
-    Otherwise strict `<`: a target whose highest-ranked role ties the
-    actor's own is still a fair target (lets peers at the same rank, e.g.
-    two Tournament Directors, act on each other) — only a target who
-    strictly outranks the actor is protected. Exempt when acting on your
-    own membership (you can't outrank yourself).
+    """Guards acting on a member's row: removing them, editing their logistics, or (via
+    validate_role_action) touching their roles. Nobody but the owner may act on the owner, not
+    even a site admin. Otherwise only a target who strictly outranks the actor is protected.
     """
     if membership.user_id == tournament.owner_id and actor.id != tournament.owner_id:
         raise HTTPException(
@@ -150,7 +132,8 @@ def validate_member_target(
             status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
         )
 
-    target_rank = get_highest_rank(membership.user, tournament.id, db)
+    # Read from held_roles, not get_highest_rank, so a pending member's roles still protect them.
+    target_rank = min((role.rank for role in membership.held_roles), default=None)
     if target_rank is not None and target_rank < actor_rank:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

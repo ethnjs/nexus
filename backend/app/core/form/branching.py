@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.form.validation import BRANCHING_QUESTION_TYPES
 from app.models.models import FormField
+from app.schemas.form import GRID_QUESTION_TYPES
 
 
 def compute_reachable_field_ids(fields: list[FormField], answers: dict[str, Any]) -> set[str]:
@@ -63,16 +64,94 @@ def _is_blank(value: Any) -> bool:
     return False
 
 
+def _live_ids(choices: list[dict]) -> set[str]:
+    return {c["option_id"] for c in choices if not c.get("is_archived")}
+
+
+def _grid_is_incomplete(field: FormField, value: Any) -> bool:
+    """A required grid needs every live row answered."""
+    if not isinstance(value, dict):
+        return True
+    return any(_is_blank(value.get(row_id)) for row_id in _live_ids((field.config or {})["rows"]))
+
+
+def _ranking_is_incomplete(field: FormField, value: Any) -> bool:
+    """A required ranking needs one pick, or every rank under require_all_ranks. Archived
+    options can leave fewer live options than ranks, which then caps how many are needed."""
+    if _is_blank(value):
+        return True
+    config = field.config or {}
+    if not config.get("require_all_ranks", True):
+        return False
+    needed = min(config["ranks"], len(_live_ids(config["options"])))
+    return not isinstance(value, dict) or len(value) < needed
+
+
 def missing_required_field_keys(fields: list[FormField], answers: dict[str, Any]) -> list[str]:
-    """field_keys of reachable, required fields left blank in `answers`."""
+    """field_keys of reachable, required fields left unanswered in `answers`."""
     reachable = compute_reachable_field_ids(fields, answers)
     return [
         field.field_key
         for field in fields
         if field.id in reachable
         and (field.config or {}).get("required")
-        and _is_blank(answers.get(field.id))
+        and _is_incomplete(field, answers.get(field.id))
     ]
+
+
+def _is_incomplete(field: FormField, value: Any) -> bool:
+    if field.question_type in GRID_QUESTION_TYPES:
+        return _grid_is_incomplete(field, value)
+    if field.question_type == "ranked_choice":
+        return _ranking_is_incomplete(field, value)
+    return _is_blank(value)
+
+
+def _grid_kept_ids(choices: list[dict], stored_ids: set) -> set[str]:
+    return {
+        c["option_id"] for c in choices if not c.get("is_archived") or c["option_id"] in stored_ids
+    }
+
+
+def invalid_grid_answer_field_keys(
+    fields: list[FormField], answers: dict[str, Any], stored: dict[str, Any] | None = None
+) -> list[str]:
+    """field_keys of grid answers that aren't {live row id: live column id} (a list of distinct
+    column ids on grid_multiple), or that reuse a column under one_per_column. An archived row or
+    column the field's `stored` answer already uses still counts as live."""
+    offenders = []
+    for field in fields:
+        if field.question_type not in GRID_QUESTION_TYPES or field.id not in answers:
+            continue
+        config = field.config or {}
+        kept = (stored or {}).get(field.id)
+        kept = kept if isinstance(kept, dict) else {}
+        kept_columns = {
+            c for picks in kept.values() for c in (picks if isinstance(picks, list) else [picks])
+        }
+        rows = _grid_kept_ids(config["rows"], set(kept))
+        columns = _grid_kept_ids(config["columns"], kept_columns)
+        value = answers[field.id]
+        if not isinstance(value, dict) or not set(value) <= rows:
+            offenders.append(field.field_key)
+            continue
+        picked: list[Any] = []
+        valid = True
+        for selection in value.values():
+            if field.question_type == "grid_multiple":
+                valid = isinstance(selection, list) and len(selection) == len(set(selection))
+            else:
+                valid = isinstance(selection, str)
+            if not valid:
+                break
+            picked.extend(selection if isinstance(selection, list) else [selection])
+        if (
+            not valid
+            or not set(picked) <= columns
+            or (config.get("one_per_column") and len(picked) != len(set(picked)))
+        ):
+            offenders.append(field.field_key)
+    return offenders
 
 
 OTHER_TEXT_MAX_LENGTH = 500
@@ -110,15 +189,10 @@ def invalid_other_answer_field_keys(fields: list[FormField], answers: dict[str, 
 def duplicate_ranked_choice_field_keys(
     fields: list[FormField], answers: dict[str, Any]
 ) -> list[str]:
-    """field_keys of ranked_choice fields whose answer repeats the same
-    option_id at more than one rank, for a field whose config doesn't allow
-    it. `allow_duplicates` is a required RankedChoiceConfig field, but until
-    now nothing server-side actually read it — only the picker UI
-    (RankedList.tsx) used it client-side to trim its remaining-options pool.
-    This is the enforcement that makes it real."""
+    """field_keys of ranked_choice fields whose answer gives one option more than one rank."""
     offenders = []
     for field in fields:
-        if field.question_type != "ranked_choice" or (field.config or {}).get("allow_duplicates"):
+        if field.question_type != "ranked_choice":
             continue
         value = answers.get(field.id)
         if not isinstance(value, dict):

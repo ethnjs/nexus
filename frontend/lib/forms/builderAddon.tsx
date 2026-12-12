@@ -8,6 +8,7 @@ import type {
   FormFieldConfig,
   FormFieldOption,
   FormQuestionType,
+  ImportMapping,
 } from "@/lib/api";
 import type { BranchTarget } from "@/lib/forms/branching";
 import type { EditableField } from "@/lib/forms/editableField";
@@ -22,6 +23,8 @@ export interface ExtendableField {
   field_key: string;
   question_type: FormQuestionType;
   config: FormFieldConfig | null;
+  /** An import form's question only. */
+  import_mapping?: ImportMapping | null;
 }
 
 /** How an add-on changes one field. Every key is optional; absent means core behavior. */
@@ -33,8 +36,14 @@ export interface FieldExtension {
   allowedQuestionTypes?: FormQuestionType[];
   requiredLocked?: boolean;
   /** Defaults to true. */
+  allowsBranching?: boolean;
+  /** Set when options (and grid rows and columns) are fixed, as the reason: labels can't
+   *  change, and no option can be added, removed or moved. */
+  labelsLockedReason?: string;
+  /** Set when the question's wording and description can't change, as the reason. */
+  wordingLockedReason?: string;
+  /** Defaults to true. */
   allowsCustomValues?: boolean;
-  hideAllowDuplicates?: boolean;
   /** Whether the TD may add an Other choice. Defaults to true. */
   allowsOther?: boolean;
   /** Seeds a new option row, for add-ons whose option `value` isn't text. */
@@ -55,6 +64,8 @@ export interface AddonOptionsEditorProps {
   allowArchive: boolean;
   /** Opens this field's add-on popover with its incomplete state flagged. */
   onOpenAddon?: () => void;
+  /** See FieldExtension.labelsLockedReason. */
+  labelsLockedReason?: string;
 }
 
 export interface AddonToolbarProps {
@@ -70,6 +81,20 @@ export interface AddonToolbarProps {
   demand: boolean;
 }
 
+export interface AddonFieldFooterProps {
+  field: EditableField;
+  onFieldChange: (updates: Partial<EditableField>) => void;
+  /** The card is open for editing; otherwise it's the collapsed preview. */
+  expanded: boolean;
+  allFields: EditableField[];
+}
+
+export interface AddonAsideProps {
+  fields: EditableField[];
+  /** Opens a question's card and scrolls to it. */
+  onOpenField: (clientKey: string) => void;
+}
+
 export interface FormBuilderAddon {
   /** Wraps the builder and loads whatever the add-on's hooks and components read. */
   Provider: ComponentType<{ form: Form; children: ReactNode }>;
@@ -82,6 +107,10 @@ export interface FormBuilderAddon {
   useSharedFieldKeys: () => FieldKeyUsage[];
   /** The add-on's toolbar button and popover. */
   Toolbar: ComponentType<AddonToolbarProps> | null;
+  /** Rendered at the foot of every question card. */
+  FieldFooter?: ComponentType<AddonFieldFooterProps>;
+  /** Rendered beside the question list, with its live questions. */
+  Aside?: ComponentType<AddonAsideProps>;
   /** Validation the core runs alongside its own. */
   issuesFor: (field: ExtendableField, fields: ExtendableField[]) => string[];
   /** Messages shown in the add-on's popover instead of on the field card. */

@@ -273,8 +273,14 @@ function UserRow({
             variant="secondary"
             size="sm"
             iconOnly
-            disabled={isSelf}
-            title={isSelf ? selfTitle : "Restore to active"}
+            disabled={isSelf || user.status === "invited"}
+            title={
+              isSelf
+                ? selfTitle
+                : user.status === "invited"
+                  ? "An invited account becomes active when its owner signs up"
+                  : "Restore to active"
+            }
             onClick={() => onAction("activate")}
           >
             <IconRestore size={13} />

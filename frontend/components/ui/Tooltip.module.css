@@ -25,6 +25,10 @@
   filter: var(--tooltip-shadow);
   font-family: var(--font-sans);
   font-size: 12px;
+  /* The bubble renders inside its trigger, so it would otherwise pick up a label's casing and weight. */
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
   display: flex;
   align-items: center;
   gap: 6px;

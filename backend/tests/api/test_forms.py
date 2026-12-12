@@ -3941,7 +3941,6 @@ class TestWriteThroughOnSubmit:
             config={
                 "required": False,
                 "ranks": 2,
-                "allow_duplicates": False,
                 "options": [
                     {"option_id": "opt_e1", "value": [e1.id], "label": "Anatomy"},
                     {"option_id": "opt_e2", "value": [e2.id], "label": "Astronomy"},
@@ -4434,3 +4433,271 @@ class TestSubmissionReachabilityEnforcement:
             json={"answers": [{"field_id": branch_field.id, "value": "opt_yes"}]},
         )
         assert res.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Import forms
+# ---------------------------------------------------------------------------
+
+
+class TestImportForms:
+    def _import_form(self, db, user, tournament):
+        form = _make_form(db, user, tournament, kind="import", name="Interest form import")
+        db.add(TournamentForm(form_id=form.id, tournament_id=tournament.id))
+        db.commit()
+        return form
+
+    def test_only_imported_members_can_read_it(
+        self, client, db, td_user, td_tournament, other_user
+    ):
+        form = self._import_form(db, td_user, td_tournament)
+        membership = grant_role(db, td_tournament, other_user, "Runner")
+        bystander = make_user(db, "bystander@test.com", password="MemberPass123!")
+        grant_role(db, td_tournament, bystander, "Runner")
+        db.add(FormResponse(form_id=form.id, membership_id=membership.id))
+        db.commit()
+
+        login(client, "other@test.com", "otherpass")
+        assert client.get(f"/forms/{form.id}/").status_code == 200
+        rows = {r["id"]: r for r in client.get(f"/tournaments/{td_tournament.id}/forms/me/").json()}
+        assert (rows[form.id]["kind"], rows[form.id]["completed"], rows[form.id]["eligible"]) == (
+            "import",
+            True,
+            False,
+        )
+
+        login(client, "bystander@test.com", "MemberPass123!")
+        assert client.get(f"/forms/{form.id}/").status_code == 404
+        assert form.id not in {
+            r["id"] for r in client.get(f"/tournaments/{td_tournament.id}/forms/me/").json()
+        }
+
+        # Nobody is asked to fill it out, so the member flow preview leaves it out.
+        login(client, "td@test.com", "tdpass")
+        flow = client.get(
+            f"/tournaments/{td_tournament.id}/forms/flow/?membership_id={membership.id}"
+        ).json()
+        assert form.id not in {step["form_id"] for step in flow["forms"]}
+
+    def test_rejects_submission_publish_onboarding_and_prerequisites(
+        self, client, db, td_user, td_tournament
+    ):
+        form = self._import_form(db, td_user, td_tournament)
+        field = _make_field(db, form)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+
+        submit = client.post(
+            f"/forms/{form.id}/responses/",
+            json={"answers": [{"field_id": field.id, "value": "opt_1"}]},
+        )
+        assert submit.status_code == 409
+        assert client.patch(f"/forms/{form.id}/", json={"status": "published"}).status_code == 409
+        assert (
+            client.post(
+                f"/tournaments/{td_tournament.id}/onboarding-forms/", json={"form_id": form.id}
+            ).status_code
+            == 422
+        )
+        assert (
+            client.patch(
+                f"/tournaments/{td_tournament.id}/forms/{form.id}/prerequisites/",
+                json={"roles": []},
+            ).status_code
+            == 422
+        )
+        assert db.query(FormResponse).filter_by(form_id=form.id).count() == 0
+
+    @pytest.mark.parametrize(
+        "entry",
+        [
+            _simple_entry(config={"required": True, "max_length": 100}),
+            _simple_entry(
+                question_type="single_select_dropdown",
+                config={
+                    "required": False,
+                    "options": [
+                        {"option_id": "opt_1", "value": "opt_1", "label": "Red"},
+                        {
+                            "option_id": "opt_2",
+                            "value": "opt_2",
+                            "label": "Blue",
+                            "action": "submit_form",
+                        },
+                    ],
+                },
+            ),
+        ],
+        ids=["required", "branching"],
+    )
+    def test_fields_cant_be_required_or_branch(self, client, db, td_user, td_tournament, entry):
+        form = self._import_form(db, td_user, td_tournament)
+        login(client, "td@test.com", "tdpass")
+
+        res = client.put(f"/forms/{form.id}/fields/", json={"fields": [entry]})
+        assert res.status_code == 422
+        assert (
+            client.put(f"/forms/{form.id}/fields/", json={"fields": [_simple_entry()]}).status_code
+            == 200
+        )
+
+
+# ---------------------------------------------------------------------------
+# Grid questions
+# ---------------------------------------------------------------------------
+
+
+def _grid_config(**overrides):
+    config = {
+        "required": True,
+        "rows": [
+            {"option_id": "row_sat", "value": "sat", "label": "Saturday"},
+            {"option_id": "row_sun", "value": "sun", "label": "Sunday"},
+            {"option_id": "row_old", "value": "old", "label": "Friday", "is_archived": True},
+        ],
+        "columns": [
+            {"option_id": "col_am", "value": "am", "label": "Morning"},
+            {"option_id": "col_pm", "value": "pm", "label": "Afternoon"},
+        ],
+    }
+    config.update(overrides)
+    return config
+
+
+class TestGridQuestion:
+    def _submit(self, client, db, td_user, td_tournament, question_type, value, **config):
+        form = _make_form(db, td_user, td_tournament, status="published")
+        field = _make_field(
+            db, form, field_key="days", question_type=question_type, config=_grid_config(**config)
+        )
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        return client.post(
+            f"/forms/{form.id}/responses/",
+            json={"answers": [{"field_id": field.id, "value": value}]},
+        )
+
+    def test_save_assigns_ids_and_validates_shape(self, client, db, td_user, td_tournament):
+        form = _make_form(db, td_user, td_tournament)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        config = {
+            "required": False,
+            "rows": [{"value": "r", "label": "Row"}],
+            "columns": [{"value": "c", "label": "Column"}],
+        }
+        grid = _simple_entry(question_type="grid_single", config=config)
+
+        res = client.put(f"/forms/{form.id}/fields/", json={"fields": [grid]})
+        assert res.status_code == 200
+        saved = res.json()[0]["config"]
+        assert saved["rows"][0]["option_id"] and saved["columns"][0]["option_id"]
+
+        for bad in (
+            _simple_entry(question_type="grid_multiple", config={**config, "one_per_column": True}),
+            {**grid, "config": {**config, "rows": [{"value": "r", "label": "A"}] * 2}},
+        ):
+            assert (
+                client.put(f"/forms/{form.id}/fields/", json={"fields": [bad]}).status_code == 422
+            )
+
+    def test_single_answer_stores_column_snapshots(self, client, db, td_user, td_tournament):
+        res = self._submit(
+            client,
+            db,
+            td_user,
+            td_tournament,
+            "grid_single",
+            {"row_sat": "col_am", "row_sun": "col_am"},
+        )
+        assert res.status_code == 200
+        assert res.json()["answers"][0]["value"] == {
+            "row_sat": {"option_id": "col_am", "value": "am", "label": "Morning"},
+            "row_sun": {"option_id": "col_am", "value": "am", "label": "Morning"},
+        }
+
+    def test_multiple_answer_stores_lists(self, client, db, td_user, td_tournament):
+        res = self._submit(
+            client,
+            db,
+            td_user,
+            td_tournament,
+            "grid_multiple",
+            {"row_sat": ["col_am", "col_pm"], "row_sun": ["col_pm"]},
+        )
+        assert res.status_code == 200
+        assert [c["option_id"] for c in res.json()["answers"][0]["value"]["row_sat"]] == [
+            "col_am",
+            "col_pm",
+        ]
+
+    @pytest.mark.parametrize(
+        ("question_type", "value", "config"),
+        [
+            ("grid_single", {"row_sat": "col_am"}, {}),
+            ("grid_single", {"row_sat": "col_am", "row_sun": "col_xx"}, {}),
+            ("grid_single", {"row_sat": "col_am", "row_sun": "col_am", "row_old": "col_pm"}, {}),
+            ("grid_single", {"row_sat": "col_am", "row_sun": "col_am"}, {"one_per_column": True}),
+            ("grid_multiple", {"row_sat": ["col_am", "col_am"], "row_sun": ["col_pm"]}, {}),
+            ("grid_multiple", {"row_sat": "col_am", "row_sun": "col_pm"}, {}),
+        ],
+        ids=[
+            "required-row-missing",
+            "unknown-column",
+            "archived-row",
+            "column-reused",
+            "duplicate-in-row",
+            "string-on-multiple",
+        ],
+    )
+    def test_rejects_invalid_answers(
+        self, client, db, td_user, td_tournament, question_type, value, config
+    ):
+        res = self._submit(client, db, td_user, td_tournament, question_type, value, **config)
+        assert res.status_code == 400
+
+    def test_edit_keeps_archived_picks_already_in_the_answer(
+        self, client, db, td_user, td_tournament
+    ):
+        config = _grid_config(
+            rows=[*_grid_config()["rows"][:2], {"option_id": "row_fri", "label": "Friday"}],
+            columns=[*_grid_config()["columns"], {"option_id": "col_eve", "label": "Evening"}],
+        )
+        form = _make_form(db, td_user, td_tournament, status="published")
+        form.allow_response_edits = True
+        field = _make_field(db, form, field_key="days", question_type="grid_single", config=config)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        answer = {"row_sat": "col_eve", "row_sun": "col_am", "row_fri": "col_pm"}
+        res = client.post(
+            f"/forms/{form.id}/responses/",
+            json={"answers": [{"field_id": field.id, "value": answer}]},
+        )
+        assert res.status_code == 200
+
+        archived = {"row_fri", "col_eve", "col_pm"}
+        field.config = {
+            **config,
+            **{
+                key: [{**c, "is_archived": c["option_id"] in archived} for c in config[key]]
+                for key in ("rows", "columns")
+            },
+        }
+        db.commit()
+        edit_url = f"/forms/{form.id}/responses/me/"
+
+        def patch(value):
+            return client.patch(
+                edit_url, json={"answers": [{"field_id": field.id, "value": value}]}
+            )
+
+        # The answer's own archived row and columns can stay, or move to another row.
+        assert patch({**answer, "row_sun": "col_pm"}).status_code == 200
+        # col_eve is still on row_sat in the stored answer, so it can move too.
+        assert patch({"row_sat": "col_am", "row_sun": "col_eve"}).status_code == 200
+        # The stored answer no longer holds col_pm or row_fri, so neither can come back.
+        assert patch({"row_sat": "col_pm", "row_sun": "col_am"}).status_code == 400
+        assert (
+            patch({"row_sat": "col_am", "row_sun": "col_am", "row_fri": "col_am"}).status_code
+            == 400
+        )

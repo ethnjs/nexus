@@ -186,7 +186,7 @@ def get_user_permissions(
       role's permission list is explicit (no implied expansion), and a
       role held on any one track counts tournament-wide.
 
-    Returns an empty set if the user has no membership in this tournament.
+    Returns an empty set if the user has no accepted membership in this tournament.
     """
     from app.models.models import Tournament, TournamentMembership, TournamentRole
 
@@ -205,6 +205,8 @@ def get_user_permissions(
         .filter(
             TournamentMembership.user_id == user.id,
             TournamentMembership.tournament_id == tournament_id,
+            # A pending member's roles count only once they accept.
+            TournamentMembership.accepted_at.isnot(None),
         )
         .first()
     )
@@ -244,7 +246,7 @@ def get_highest_rank(
     Lowest TournamentRole.rank number (= highest authority) among `user`'s own
     role assignments in `tournament_id`. Lower number = higher authority.
 
-    Returns None if the user has no membership or holds no roles — callers
+    Returns None if the user has no accepted membership or holds no roles — callers
     should treat None as "no rank," i.e. the most restrictive case, not as
     unbounded authority.
     """
@@ -257,6 +259,7 @@ def get_highest_rank(
         .filter(
             TournamentMembership.user_id == user.id,
             TournamentMembership.tournament_id == tournament_id,
+            TournamentMembership.accepted_at.isnot(None),
         )
         .first()
     )
@@ -405,6 +408,31 @@ def require_any_permission(*permissions: str):
                 detail="Tournament not found",
             )
         if not any(has_permission(current_user, tournament_id, p, db) for p in permissions):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions",
+            )
+        return current_user
+
+    return _dependency
+
+
+def require_all_permissions(*permissions: str):
+    """Same as require_permission, but every one of `permissions` is needed. An import writes
+    both a form's answers (manage_forms) and who belongs to the tournament (manage_members)."""
+
+    def _dependency(
+        tournament_id: int,
+        current_user: User = Depends(get_current_user),
+        db: Session = Depends(get_db),
+    ) -> User:
+        if not has_any_membership(current_user, tournament_id, db):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Tournament not found",
+            )
+        held = get_user_permissions(current_user, tournament_id, db)
+        if not all(p in held for p in permissions):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Insufficient permissions",

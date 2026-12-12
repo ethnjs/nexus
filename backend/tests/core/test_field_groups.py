@@ -253,6 +253,7 @@ def test_unrequested_relationships_raise_instead_of_loading(db: Session, td_tour
     )
     with pytest.raises(InvalidRequestError):
         _ = membership.lunch_selections
+    assert membership.user is not None
     with pytest.raises(InvalidRequestError):
         _ = membership.user.memberships
     assert [role.label for role in membership.held_roles] == ["Tournament Director"]

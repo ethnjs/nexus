@@ -3,11 +3,26 @@
 import { startTransition, useEffect, useState } from "react";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
+import {
+  MemberDetailsForm,
+  type PersonDraft,
+  type PersonErrors,
+  personDraft,
+  personDraftErrors,
+  personErrorsFrom,
+  personWrite,
+} from "@/components/tournament/members/MemberDetailsForm";
 import { MemberPanelConfigModal } from "@/components/tournament/members/MemberPanelConfigModal";
+import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
 import { Button } from "@/components/ui/Button";
-import { IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
+import { Card } from "@/components/ui/Card";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
+import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
+import { IconEdit, IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
+import { Switch } from "@/components/ui/Switch";
 import {
   ApiError,
   type DisplayConfigSection,
@@ -124,6 +139,13 @@ export function MemberPanel({
   const [focusVersion, setFocusVersion] = useState(0);
   useRefetchOnFocus(() => setFocusVersion((v) => v + 1));
   const [error, setError] = useState<string | null>(null);
+  // Editing what's entered for a guest or pending member, and switching between the two.
+  const [draft, setDraft] = useState<PersonDraft | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [sendEmail, setSendEmail] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<PersonErrors>({});
 
   // These usually resolve inside the ~220ms the panel spends sliding open,
   // and the commit they trigger swaps a spinner for the full section stack
@@ -182,6 +204,46 @@ export function MemberPanel({
       .filter((id) => Number.isInteger(id)),
   );
 
+  const manageable = !!full && !isArchived && canEditMember(full);
+  // Only a guest's details are staff's to edit; an invited member's came with their invitation.
+  const editable = manageable && !!full?.is_guest;
+  const [confirmingGuest, setConfirmingGuest] = useState(false);
+
+  function startEditing() {
+    if (!full) return;
+    setDraft(personDraft(full.user));
+    setSwitching(false);
+    setSendEmail(true);
+    setSaveError(undefined);
+    setFieldErrors({});
+  }
+
+  async function saveDetails() {
+    if (!full || !draft) return;
+    setSaveError(undefined);
+    const problems = personDraftErrors(draft);
+    if (switching && !draft.email?.trim())
+      problems.email = "Add an email to ask them to make an account.";
+    setFieldErrors(problems);
+    if (Object.keys(problems).length > 0) return;
+    setSaving(true);
+    try {
+      const updated = await membersApi.update(tournamentId, membershipId, {
+        person: personWrite(draft),
+        ...(switching && { is_guest: false, send_email: sendEmail }),
+      });
+      onUpdated?.(updated);
+      setDraft(null);
+      setMemberVersion((v) => v + 1);
+    } catch (err) {
+      const { errors, message } = personErrorsFrom(err);
+      setFieldErrors(errors);
+      setSaveError(message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function handleRolesUpdated(updated: MembershipFull) {
     setFull((f) => (f ? { ...f, roles: updated.roles } : f));
     onUpdated?.(updated);
@@ -195,8 +257,41 @@ export function MemberPanel({
       onNext={onNext}
       prevDisabled={!hasPrev}
       nextDisabled={!hasNext}
+      footer={
+        draft && (
+          <FloatingSaveBar
+            visible
+            saving={saving}
+            error={saveError}
+            onSave={saveDetails}
+            onCancel={() => setDraft(null)}
+          />
+        )
+      }
       headerActions={
         <>
+          {manageable && full?.is_pending && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setConfirmingGuest(true)}
+            >
+              Make guest
+            </Button>
+          )}
+          {editable && !draft && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              iconOnly
+              title="Edit details"
+              onClick={startEditing}
+            >
+              <IconEdit size={14} />
+            </Button>
+          )}
           {/* The table's Actions column collapses while this panel is open, so
               Remove lives here instead. Same gate the row used: archived or
               outranked/owner locks it, and your own row redirects to the leave
@@ -254,7 +349,14 @@ export function MemberPanel({
         </>
       }
     >
-      <div style={{ padding: "20px 28px", display: "flex", flexDirection: "column", gap: "20px" }}>
+      <div
+        style={{
+          padding: `20px 28px ${draft ? "100px" : "20px"}`,
+          display: "flex",
+          flexDirection: "column",
+          gap: "20px",
+        }}
+      >
         {error ? (
           <p
             style={{
@@ -267,9 +369,42 @@ export function MemberPanel({
           </p>
         ) : !full ? (
           <LoadingState />
+        ) : draft ? (
+          <>
+            <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
+            <MemberDetailsForm
+              draft={draft}
+              onChange={setDraft}
+              guest={!switching}
+              errors={fieldErrors}
+              onErrorsChange={setFieldErrors}
+            />
+            <Card radius="lg" style={{ padding: "16px 20px" }}>
+              <SwitchRow
+                label="Ask them to make an account"
+                helper="They become invited: they sign in with their email and accept, and their own profile replaces these details."
+                checked={switching}
+                onChange={setSwitching}
+              />
+              {switching && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}
+                >
+                  <Checkbox
+                    checked={sendEmail}
+                    onChange={setSendEmail}
+                    ariaLabel="Email them now"
+                  />
+                  <span style={{ fontFamily: "var(--font-sans)", fontSize: "13px" }}>
+                    Email them now to sign up or sign in and accept
+                  </span>
+                </div>
+              )}
+            </Card>
+          </>
         ) : (
           <>
-            <ProfileHeader user={full.user} />
+            <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
 
             <MemberSections
               tournamentId={tournamentId}
@@ -295,6 +430,22 @@ export function MemberPanel({
           </>
         )}
       </div>
+      {confirmingGuest && full && (
+        <ConfirmModal
+          title="Make them a guest?"
+          description="They won't be asked to accept, and their NEXUS account is unlinked from this tournament. You can edit their details as a guest."
+          confirmLabel="Make guest"
+          variant="primary"
+          onConfirm={async () => {
+            const updated = await membersApi.update(tournamentId, membershipId, {
+              is_guest: true,
+            });
+            onUpdated?.(updated);
+            setMemberVersion((v) => v + 1);
+          }}
+          onClose={() => setConfirmingGuest(false)}
+        />
+      )}
       {showSectionsModal && (
         <MemberPanelConfigModal
           tournamentId={tournamentId}
@@ -303,5 +454,37 @@ export function MemberPanel({
         />
       )}
     </DockedPanel>
+  );
+}
+
+function SwitchRow({
+  label,
+  helper,
+  checked,
+  onChange,
+}: {
+  label: string;
+  helper: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
+        <span style={{ fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 500 }}>
+          {label}
+        </span>
+        <span
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "12px",
+            color: "var(--color-text-secondary)",
+          }}
+        >
+          {helper}
+        </span>
+      </div>
+      <Switch checked={checked} onChange={onChange} />
+    </div>
   );
 }

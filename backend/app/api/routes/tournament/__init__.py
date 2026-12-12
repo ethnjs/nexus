@@ -78,11 +78,14 @@ def list_my_tournaments(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return all tournaments the current user is a member of."""
+    """Return all tournaments the current user is a member of, including any waiting for them
+    to accept."""
+    linked = db.query(TournamentMembership.tournament_id).filter(
+        TournamentMembership.user_id == current_user.id
+    )
     tournaments = (
         db.query(Tournament)
-        .join(TournamentMembership, TournamentMembership.tournament_id == Tournament.id)
-        .filter(TournamentMembership.user_id == current_user.id)
+        .filter(Tournament.id.in_(linked))
         .order_by(Tournament.created_at.desc())
         .all()
     )
@@ -343,6 +346,11 @@ def transfer_ownership(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="new_owner_id must already hold a membership in this tournament",
+        )
+    if new_owner_membership.is_pending:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="new_owner_id must have accepted their invitation to this tournament",
         )
 
     old_owner = tournament.owner

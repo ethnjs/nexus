@@ -4,21 +4,26 @@ import json
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import null
 
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.models.models import (
+    AuditLogEntry,
     Form,
     FormAnswer,
     FormField,
     FormResponse,
+    MembershipPerson,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipLunch,
     TournamentRole,
     TournamentTrackAssignment,
+    University,
+    User,
 )
 from tests.conftest import form_response, grant_role, login, primary_track_id, set_display_config
 
@@ -647,7 +652,7 @@ def test_list_memberships_age_column_still_respects_consent(client, td_user, td_
     m = _make_membership(db, td_tournament.id, u["id"])
     # is_over_18 is derived from date_of_birth, not stored — so give them one.
     db.query(User).filter(User.id == u["id"]).one().date_of_birth = date(1990, 1, 1)
-    m.age_disclosure = None
+    m.age_consented_at = None
     td_tournament.collect_is_over_18 = True
     db.commit()
     set_display_config(db, td_tournament, td_user, {"members_table": {"columns": ["age"]}})
@@ -897,8 +902,8 @@ class TestRosterFilters:
             )
         yes = _make_membership(db, td_tournament.id, consented.id)
         no = _make_membership(db, td_tournament.id, withheld.id)
-        yes.age_disclosure = "consented"
-        no.age_disclosure = None
+        yes.age_consented_at = datetime.now(UTC)
+        no.age_consented_at = None
         td_tournament.collect_is_over_21 = True
         db.commit()
 
@@ -915,7 +920,7 @@ class TestRosterFilters:
         user = _db_user_for_filter(db, "adult@example.com")
         db.query(UserModel).filter(UserModel.id == user.id).one().date_of_birth = date(1980, 1, 1)
         m = _make_membership(db, td_tournament.id, user.id)
-        m.age_disclosure = "consented"
+        m.age_consented_at = datetime.now(UTC)
         td_tournament.collect_is_over_18 = False
         db.commit()
 
@@ -1374,6 +1379,35 @@ class TestRosterFilters:
             "alum@example.com",
         }
 
+    def test_profile_filters_match_a_pending_members_entered_details(
+        self, client, db, td_user, td_tournament
+    ):
+        """Staff see what was entered for someone who hasn't accepted, so filters match that and
+        not their account."""
+        self._profiled_members(db, td_tournament.id)
+        frosh = db.query(User).filter_by(email="frosh@example.com").one()
+        membership = db.query(TournamentMembership).filter_by(user_id=frosh.id).one()
+        membership.accepted_at = None
+        db.add(
+            MembershipPerson(
+                membership=membership,
+                tournament_id=td_tournament.id,
+                email="frosh@example.com",
+                student_status="Non-Student",
+                employer="Acme",
+            )
+        )
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        assert "frosh@example.com" not in self._roster(
+            client, td_tournament.id, _cond("affiliation", "ucla")
+        )
+        assert "frosh@example.com" in self._roster(
+            client, td_tournament.id, _cond("affiliation", "acme")
+        )
+        assert self._roster(client, td_tournament.id, _cond("year_level", 1)) == set()
+
     def test_affiliation_filter_combines_with_name_search(self, client, db, td_user, td_tournament):
         """The search joins User into the outer query; the filter's EXISTS must
         still check each member's own profile."""
@@ -1397,6 +1431,31 @@ class TestRosterFilters:
             {"value": "Acme", "label": "Acme"},
             {"value": "UCLA", "label": "UCLA"},
         ]
+
+    def test_status_and_join_method_filters(self, client, db, td_user, td_tournament):
+        invited = _db_user_for_filter(db, "invited@example.com")
+        invited.status = "invited"
+        _make_membership(db, td_tournament.id, invited.id, source="import").accepted_at = None
+        signed_up = _db_user_for_filter(db, "signed-up@example.com")
+        _make_membership(db, td_tournament.id, signed_up.id, source="import").accepted_at = None
+        db.commit()
+
+        login(client, "td@test.com", "tdpass")
+        assert self._roster(client, td_tournament.id, _cond("status", "invited")) == {
+            "invited@example.com"
+        }
+        # An invited member is pending too; one with an account just hasn't accepted.
+        assert self._roster(client, td_tournament.id, _cond("status", "pending")) == {
+            "invited@example.com",
+            "signed-up@example.com",
+        }
+        assert self._roster(client, td_tournament.id, _cond("status", "member")) == {"td@test.com"}
+        assert self._roster(client, td_tournament.id, _cond("join_method", "import")) == {
+            "invited@example.com",
+            "signed-up@example.com",
+        }
+        body = client.get(f"/tournaments/{td_tournament.id}/members/filter-options/").json()
+        assert body["join_methods"] == ["manual", "import"]
 
     def test_onboarding_filter(self, client, db, td_user, td_tournament):
 
@@ -1590,7 +1649,7 @@ class TestRosterFilterConditions:
 
         adult = _db_user_for_filter(db, "alice@example.com")
         db.query(UserModel).filter(UserModel.id == adult.id).one().date_of_birth = date(1980, 1, 1)
-        _make_membership(db, td_tournament.id, adult.id).age_disclosure = "consented"
+        _make_membership(db, td_tournament.id, adult.id).age_consented_at = datetime.now(UTC)
         volunteer = grant_role(
             db, td_tournament, _db_user_for_filter(db, "bob@example.com"), "Volunteer"
         )
@@ -1621,8 +1680,9 @@ class TestRosterFilterConditions:
         assert self._roster(client, td_tournament.id, neither) == {"carol@example.com"}
 
     def test_all_of_needs_every_value(self, client, db, td_user, td_tournament):
-        both = grant_role(db, td_tournament, _db_user_for_filter(db, "alice@example.com"), "Runner")
-        grant_role(db, td_tournament, both.user, "Volunteer")
+        alice = _db_user_for_filter(db, "alice@example.com")
+        grant_role(db, td_tournament, alice, "Runner")
+        grant_role(db, td_tournament, alice, "Volunteer")
         grant_role(db, td_tournament, _db_user_for_filter(db, "bob@example.com"), "Runner")
         db.commit()
         runner = get_role_id_by_label(db, td_tournament.id, "Runner")
@@ -1641,7 +1701,7 @@ class TestRosterFilterConditions:
 
         teen = _db_user_for_filter(db, "teen@example.com")
         db.query(UserModel).filter(UserModel.id == teen.id).one().date_of_birth = date.today()
-        _make_membership(db, td_tournament.id, teen.id).age_disclosure = "consented"
+        _make_membership(db, td_tournament.id, teen.id).age_consented_at = datetime.now(UTC)
         _make_membership(db, td_tournament.id, _db_user_for_filter(db, "anon@example.com").id)
         td_tournament.collect_is_over_18 = True
         db.commit()
@@ -2096,7 +2156,36 @@ def test_get_membership_custom_responses_populated(client, td_user, td_tournamen
             "field_key": "favorite_color",
             "question_type": "single_select_dropdown",
             "value": "opt_1",
+            "rows": None,
         }
+    ]
+
+
+def test_custom_grid_response_names_its_rows(client, td_user, td_tournament, db):
+    u = _make_user(db)
+    m = _make_membership(db, td_tournament.id, u["id"])
+    form = _make_form(db, td_user, td_tournament.id)
+    rows = [
+        {"option_id": "row_sat", "value": "sat", "label": "Saturday"},
+        {"option_id": "row_fri", "value": "fri", "label": "Friday", "is_archived": True},
+    ]
+    columns = [{"option_id": "col_am", "value": "am", "label": "Morning"}]
+    field = _make_field(
+        db,
+        form,
+        field_key="days",
+        question_type="grid_single",
+        config={"required": False, "rows": rows, "columns": columns},
+    )
+    _make_answer(db, u["id"], form, field, {"row_fri": {"option_id": "col_am"}})
+
+    login(client, "td@test.com", "tdpass")
+    custom = client.get(f"/tournaments/{td_tournament.id}/members/{m.id}/").json()[
+        "custom_responses"
+    ]
+    assert custom[0]["rows"] == [
+        {"option_id": "row_sat", "label": "Saturday"},
+        {"option_id": "row_fri", "label": "Friday"},
     ]
 
 
@@ -2351,7 +2440,7 @@ def test_get_membership_surface_hiding_never_affects_age_flags(client, td_user, 
     db.commit()
 
     u = _make_user(db)
-    m = _make_membership(db, td_tournament.id, u["id"], age_disclosure=None)
+    m = _make_membership(db, td_tournament.id, u["id"], age_consented_at=None)
     track_id = primary_track_id(db, td_tournament.id)
     _set_display_config(
         db,
@@ -2593,7 +2682,7 @@ def test_get_my_membership_needs_age_consent_false_once_answered(
     td_tournament.collect_is_over_18 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "other@test.com", "otherpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
@@ -2676,8 +2765,7 @@ def test_age_disclosure_consent_sets_status_and_timestamp(client, td_tournament,
     assert response.json()["needs_age_consent"] is False
 
     db.refresh(membership)
-    assert membership.age_disclosure == "consented"
-    assert membership.age_disclosure_at is not None
+    assert membership.age_consented_at is not None
 
 
 def test_age_disclosure_decline_removes_membership(client, td_user, td_tournament, other_user, db):
@@ -2733,6 +2821,213 @@ def test_age_disclosure_not_found_without_membership(client, td_tournament, td_u
         json={"consent": True},
     )
     assert response.status_code == 404
+
+
+def _pending_member(db, tournament, user):
+    """`user`, whose account existed before an import invited them, with what the import
+    entered."""
+    tournament.collect_is_over_18 = True
+    user.pronouns = "they/them"
+    user.date_of_birth = date(1990, 1, 1)
+    membership = _make_membership(db, tournament.id, user.id, source="import", accepted_at=null())
+    db.add(
+        MembershipPerson(
+            membership=membership,
+            tournament_id=tournament.id,
+            first_name="Entered",
+            email=user.email.upper(),
+            phone="5551234567",
+        )
+    )
+    db.commit()
+    return membership
+
+
+def test_invited_member_accepts(client, db, td_user, td_tournament, other_user, other_tournament):
+    membership = _pending_member(db, td_tournament, other_user)
+    detail_url = f"/tournaments/{td_tournament.id}/members/{membership.id}/"
+
+    login(client, "td@test.com", "tdpass")
+    detail = client.get(detail_url).json()
+    # Staff see what was entered, never the account it'll link to.
+    assert detail["is_pending"] is True
+    assert (detail["user"]["id"], detail["user"]["first_name"], detail["user"]["phone"]) == (
+        None,
+        "Entered",
+        "5551234567",
+    )
+    assert "is_over_18" not in detail
+    # Only a guest's details are staff's to edit.
+    assert client.patch(detail_url, json={"person": {"first_name": "X"}}).status_code == 409
+    # Nor can staff find them by their account's name.
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    found = client.get(members_url, params={"q": "User"}).json()
+    assert membership.id not in {m["id"] for m in found}
+    assert [m["id"] for m in client.get(members_url, params={"q": "Entered"}).json()] == [
+        membership.id
+    ]
+
+    login(client, "other@test.com", "otherpass")
+    me = client.get(f"/tournaments/{td_tournament.id}/members/me/").json()
+    assert (me["id"], me["needs_acceptance"], me["needs_age_consent"]) == (
+        membership.id,
+        True,
+        False,
+    )
+    assert td_tournament.id in {t["id"] for t in client.get("/tournaments/me/").json()}
+
+    accept_url = f"/tournaments/{td_tournament.id}/members/me/accept/"
+    # The tournament collects age, so accepting needs consent to share it.
+    assert client.post(accept_url, json={}).status_code == 403
+    accepted = client.post(accept_url, json={"age_disclosure_consent": True})
+    assert (accepted.json()["needs_acceptance"], accepted.json()["needs_age_consent"]) == (
+        False,
+        False,
+    )
+    # Accepting again changes nothing and logs nothing.
+    client.post(accept_url, json={})
+    entries = db.query(AuditLogEntry).filter_by(action="membership_accepted").all()
+    assert [(e.actor_id, e.target_id) for e in entries] == [(other_user.id, membership.id)]
+    db.expire_all()
+    assert db.get(TournamentMembership, membership.id).person is None
+
+    # Their own profile replaces the entered details.
+    login(client, "td@test.com", "tdpass")
+    detail = client.get(detail_url).json()
+    assert (detail["user"]["first_name"], detail["user"]["pronouns"], detail["is_over_18"]) == (
+        "Other",
+        "they/them",
+        True,
+    )
+
+
+def test_invited_member_declines_by_leaving(client, db, td_tournament, other_user):
+    membership = _pending_member(db, td_tournament, other_user)
+    membership_id = membership.id
+
+    login(client, "other@test.com", "otherpass")
+    assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
+    entry = db.query(AuditLogEntry).filter_by(action="membership_declined").one()
+    # Named as entered: staff never saw the account.
+    assert (entry.actor_id, entry.actor_name, entry.actor_email, entry.target_id) == (
+        None,
+        "Entered",
+        "OTHER@TEST.COM",
+        membership_id,
+    )
+    assert (
+        client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={}).status_code
+        == 404
+    )
+
+
+def test_a_pending_members_roles_grant_nothing_until_they_accept(
+    client, db, td_tournament, other_user
+):
+    grant_role(db, td_tournament, other_user, "Tournament Director").accepted_at = None
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    assert client.get(members_url).status_code == 403
+    accept = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    assert accept.status_code == 200
+    assert client.get(members_url).status_code == 200
+
+
+def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, other_user):
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    login(client, "other@test.com", "otherpass")
+    assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
+    assert db.query(AuditLogEntry).filter_by(action="membership_declined").count() == 0
+
+
+def test_staff_add_edit_and_switch_a_guest(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    login(client, "other@test.com", "otherpass")
+    assert client.post(members_url, json={"person": {"first_name": "Pat"}}).status_code == 403
+
+    login(client, "td@test.com", "tdpass")
+    assert client.post(members_url, json={"person": {"first_name": " "}}).status_code == 422
+    added = client.post(
+        members_url, json={"person": {"first_name": "Pat", "phone": "(555) 123-4567"}}
+    )
+    assert added.status_code == 201
+    guest = added.json()
+    assert (guest["is_guest"], guest["is_pending"], guest["user"]["id"]) == (True, False, None)
+    assert guest["user"]["phone"] == "5551234567"
+    url = f"{members_url}{guest['id']}/"
+
+    ucla = University(name="University of California, Los Angeles", abbreviation="UCLA")
+    db.add(ucla)
+    db.commit()
+    edited = client.patch(
+        url,
+        json={
+            "person": {
+                "first_name": "Pat",
+                "last_name": "Parent",
+                "student_status": "Undergraduate",
+                "university_id": ucla.id,
+            }
+        },
+    )
+    assert edited.json()["user"]["last_name"] == "Parent"
+    changes = db.query(AuditLogEntry).filter_by(action="member_details_updated").one()
+    assert changes.extra_data["name"] == "Pat Parent"
+    assert sorted((c["field"], c["old"], c["new"]) for c in changes.extra_data["changes"]) == [
+        ("last_name", None, "Parent"),
+        ("phone", "5551234567", None),
+        ("student_status", None, "Undergraduate"),
+        ("university", None, "University of California, Los Angeles"),
+    ]
+
+    # Inviting them needs an email, which gets an invited account made and linked.
+    assert client.patch(url, json={"is_guest": False}).status_code == 422
+    client.patch(url, json={"person": {"first_name": "Pat", "email": "Pat@Example.com"}})
+    switched = client.patch(url, json={"is_guest": False, "send_email": True}).json()
+    assert (switched["is_guest"], switched["is_pending"], switched["is_invited"]) == (
+        False,
+        True,
+        True,
+    )
+    invited = db.query(User).filter_by(email="pat@example.com").one()
+    assert (invited.status, invited.first_name) == ("invited", "Pat")
+    assert mock_send_email.call_args.args[0] == "pat@example.com"
+    assert "/sign-up?" in mock_send_email.call_args.args[2]
+
+    # Back to a guest unlinks the invited account, and inviting them again links it again.
+    back = client.patch(url, json={"is_guest": True}).json()
+    assert (back["is_guest"], back["user"]["id"]) == (True, None)
+    again = client.patch(url, json={"is_guest": False}).json()
+    assert (again["is_pending"], again["is_invited"]) == (True, True)
+    assert db.get(TournamentMembership, guest["id"]).user_id == invited.id
+    switches = db.query(AuditLogEntry).filter_by(action="member_switched").all()
+    assert [
+        (e.extra_data["name"], e.extra_data["email"], e.extra_data["to"], e.extra_data["emailed"])
+        for e in switches
+    ] == [
+        ("Pat", "pat@example.com", "pending", True),
+        ("Pat", "pat@example.com", "guest", False),
+        ("Pat", "pat@example.com", "pending", False),
+    ]
+    # An accepted member can't become a guest.
+    td_row = next(m for m in client.get(members_url).json() if m["user"]["id"] == td_user.id)
+    assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
+
+
+def test_guest_with_a_members_email_is_flagged(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    client.post(members_url, json={"person": {"first_name": "T", "email": "TD@test.com"}})
+    client.post(members_url, json={"person": {"first_name": "Someone", "email": "x@test.com"}})
+    flagged = {m["user"]["email"] for m in client.get(members_url).json() if m["also_member"]}
+    assert flagged == {"td@test.com"}
+    # One email per tournament among entered details.
+    taken = client.post(members_url, json={"person": {"email": "x@test.com"}})
+    assert taken.status_code == 409
 
 
 def test_age_disclosure_unauthenticated_forbidden(client, td_tournament):
@@ -2912,11 +3207,17 @@ def test_delete_membership_owner_target_forbidden_even_when_owner_has_no_role(
     )
 
 
-def test_delete_membership_target_outranks_actor_forbidden(client, td_user, other_tournament, db):
-    """A non-owner target who's strictly senior to the actor is protected too."""
+@pytest.mark.parametrize("pending", [False, True])
+def test_delete_membership_target_outranks_actor_forbidden(
+    client, td_user, other_tournament, db, pending
+):
+    """A non-owner target who's strictly senior to the actor is protected, even before they
+    accept."""
     senior_role = _make_low_rank_role(db, other_tournament, "Senior Staff", rank=5)
     u = _make_user(db)
-    target_membership = _make_membership(db, other_tournament.id, u["id"])
+    target_membership = _make_membership(
+        db, other_tournament.id, u["id"], **({"accepted_at": null()} if pending else {})
+    )
     db.add(
         TournamentTrackAssignment(
             membership_id=target_membership.id, role_id=senior_role.id, is_tournament_wide=True
@@ -2994,7 +3295,7 @@ def _age_flags(client, db, tournament, user, dob):
     tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, tournament, user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     response = client.get(f"/tournaments/{tournament.id}/members/{membership.id}/")
@@ -3076,7 +3377,7 @@ def test_age_flags_omitted_when_tournament_does_not_collect(
     other_user.date_of_birth = date(2000, 1, 1)
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
@@ -3090,7 +3391,7 @@ def test_age_flags_omitted_when_not_consented(client, td_user, td_tournament, ot
     td_tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    # age_disclosure left null — never answered.
+    # age_consented_at left null — never answered.
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
     assert "is_over_18" not in data
@@ -3105,7 +3406,7 @@ def test_age_flags_gated_independently_per_flag(client, td_user, td_tournament, 
     td_tournament.collect_is_over_21 = False
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
@@ -3121,7 +3422,7 @@ def test_age_flags_shown_when_collected_and_consented(
     td_tournament.collect_is_over_21 = True
     db.commit()
     membership = grant_role(db, td_tournament, other_user, "Volunteer")
-    membership.age_disclosure = "consented"
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     login(client, "td@test.com", "tdpass")
     data = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()
