@@ -13,18 +13,17 @@ import {
 } from "@/lib/auth";
 
 interface CredentialsFormProps {
-  // Omit both to render a password-only form (e.g. account-setup, where the
-  // invited email isn't known client-side until after the token is submitted).
+  // Omit both to render a password-only form.
   email?: string;
   onEmailChange?: (value: string) => void;
   onSubmit: (password: string) => void | Promise<void>;
   submitLabel: string;
   loading?: boolean;
   formError?: string;
+  /** The email came filled in, so the cursor starts on the password. */
+  focusPassword?: boolean;
 }
 
-// Shared email+password credentials form — sign-up's phase-1 fields,
-// reused as-is by account-setup (password only, no email prop passed).
 export function CredentialsForm({
   email,
   onEmailChange,
@@ -32,6 +31,7 @@ export function CredentialsForm({
   submitLabel,
   loading = false,
   formError,
+  focusPassword = false,
 }: CredentialsFormProps) {
   const showEmail = email !== undefined && !!onEmailChange;
 
@@ -80,7 +80,7 @@ export function CredentialsForm({
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus
+          autoFocus={!focusPassword}
           error={errors.email}
           fullWidth
         />
@@ -97,7 +97,7 @@ export function CredentialsForm({
           setErrors((er) => ({ ...er, password: undefined }));
         }}
         autoComplete="new-password"
-        autoFocus={!showEmail}
+        autoFocus={!showEmail || focusPassword}
         error={errors.password}
         fullWidth
       />

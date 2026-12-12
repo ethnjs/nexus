@@ -2,15 +2,30 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from sqlalchemy import null
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
+from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
 from app.core.field_selection import validate_requested
-from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
+from app.core.tournament import (
+    get_scoped_or_404,
+    get_tournament,
+    require_not_archived,
+    tournament_display_name,
+)
+from app.core.tournament.audit import (
+    MEMBER_ADDED,
+    MEMBER_DETAILS_UPDATED,
+    MEMBER_SWITCHED,
+    MEMBERSHIP_ACCEPTED,
+    MEMBERSHIP_DECLINED,
+    log_action,
+)
 from app.core.tournament.display_config import (
     apply_display_config,
     viewer_display_config,
@@ -18,21 +33,30 @@ from app.core.tournament.display_config import (
 from app.core.tournament.field_groups import (
     AVAILABILITY,
     CUSTOM,
+    DISCORD_SERVERS,
     EVENT_PREFS,
     LUNCH,
     MEMBERSHIP,
     ONBOARDING,
     ROLES,
     TRACKS,
+    check_groups,
     dump_exclude,
     field_selection,
     loader_options,
     resolve_fields,
     wants,
 )
+from app.core.tournament.guests import (
+    audit_person,
+    guests_also_members,
+    make_guest,
+    make_pending,
+    set_person,
+)
 from app.core.tournament.member_filters import (
     apply_member_filter,
-    apply_member_search,
+    apply_role_bounds,
     build_filter_options,
 )
 from app.core.tournament.member_summary import build_member_summary
@@ -60,16 +84,23 @@ from app.models.models import (
     TournamentMembership,
     User,
 )
-from app.schemas.tournament.display_config import FilterGroup
 from app.schemas.tournament.member_summary import MemberSummaryResponse
 from app.schemas.tournament.membership import (
+    AcceptInvitationRequest,
     AgeDisclosureRequest,
+    GuestCreate,
     MembershipAvailabilityRead,
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
     MembershipMeResponse,
+    MembersQuery,
 )
 from app.schemas.user import UserFullResponse
+from app.services.email_service import (
+    send_in_background,
+    send_invitation_sign_in_email,
+    send_invitation_sign_up_email,
+)
 
 
 def _no_membership_response(
@@ -103,19 +134,22 @@ def _build_me_response(
     is_owner = current_user.id == tournament.owner_id
     needs_age_consent = (
         (tournament.collect_is_over_18 or tournament.collect_is_over_21)
-        and membership.age_disclosure is None
+        and membership.age_consented_at is None
         and not is_owner
+        and not membership.is_pending
     )
     exclude = dump_exclude(requested)
     resp = MembershipMeResponse(
         id=membership.id,
         created_at=membership.created_at,
         updated_at=membership.updated_at,
-        user=validate_requested(UserFullResponse, membership.user, (exclude or {}).get("user")),
+        user=validate_requested(UserFullResponse, current_user, (exclude or {}).get("user")),
         is_owner=is_owner,
         permissions=permissions,
         needs_age_consent=needs_age_consent,
-        needs_onboarding=needs_tournament_onboarding(db, membership, held_permissions),
+        needs_acceptance=membership.is_pending,
+        needs_onboarding=not membership.is_pending
+        and needs_tournament_onboarding(db, membership, held_permissions),
         roles=membership.held_roles if wants(requested, ROLES) else [],
         is_over_18=membership.is_over_18,
         is_over_21=membership.is_over_21,
@@ -162,39 +196,27 @@ router = APIRouter(prefix="/tournaments/{tournament_id}/members", tags=["tournam
 
 
 # ---------------------------------------------------------------------------
-# GET /tournaments/{tournament_id}/members/ — manage_members
+# POST /tournaments/{tournament_id}/members/query/ — manage_members
 #
-# The one read of many memberships: the roster, the roles editor's member list,
-# and its add-members picker are this route with different params. Not
-# paginated; tournaments rarely pass 150 members.
-#
-# `surface` names the display_config surface to render for: it drops hidden
-# items and, when `fields` is absent, decides which groups to load. Omitted
-# means no filtering, the same as on the detail route.
+# The one read of many memberships: the roster, the belt, exports and the roles
+# editor's lists are this route with different bodies. A POST so a long filter
+# fits. Not paginated.
 # ---------------------------------------------------------------------------
-@router.get("/", response_model=list[MembershipFullResponse])
-def list_memberships(
+@router.post("/query/", response_model=list[MembershipFullResponse])
+def query_memberships(
     tournament_id: int,
-    surface: str | None = Query(default=None),
-    # Omitted means everything, or what `surface` implies (see resolve_fields).
-    requested: frozenset[str] | None = Depends(field_selection),
-    # The roster filter: a FilterGroup as JSON (see apply_member_filter).
-    filter_json: str | None = Query(default=None, alias="filter"),
-    # Identity/authority narrowing — what the role-assignment pickers ask for.
-    # A picker is this roster with a name search and a role bound on it, not a
-    # different kind of read, so it is the same route.
-    q: str | None = Query(default=None),
-    role_id: int | None = Query(default=None),
-    exclude_role_id: int | None = Query(default=None),
-    max_rank: int | None = Query(default=None),
+    body: MembersQuery,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
     tournament = get_tournament(tournament_id, db)
+    surface = body.surface
     # The viewer's own config decides both what a surface implies about
     # `fields` and what to drop from each row — see viewer_display_config.
     config = viewer_display_config(db, tournament_id, current_user.id)
-    requested = resolve_fields(requested, config, surface)
+    requested = resolve_fields(
+        None if body.fields is None else check_groups(body.fields), config, surface
+    )
 
     query = (
         db.query(TournamentMembership)
@@ -206,27 +228,23 @@ def list_memberships(
         .filter(TournamentMembership.tournament_id == tournament_id)
     )
     paths = None
-    if filter_json is not None:
-        try:
-            member_filter = FilterGroup.model_validate_json(filter_json)
-        except ValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Malformed filter"
-            ) from exc
-        query, paths = apply_member_filter(query, tournament, member_filter)
-    query = apply_member_search(
+    if body.filter is not None:
+        query, paths = apply_member_filter(query, tournament, body.filter)
+    query = apply_role_bounds(
         query,
         db,
-        q=q,
-        role_id=role_id,
-        exclude_role_id=exclude_role_id,
-        max_rank=max_rank,
+        role_id=body.role_id,
+        exclude_role_id=body.exclude_role_id,
+        max_rank=body.max_rank,
     )
     memberships = query.order_by(TournamentMembership.id).all()
     exclude = dump_exclude(requested)
     responses = [validate_requested(MembershipFullResponse, m, exclude) for m in memberships]
     if wants(requested, MEMBERSHIP):
         _resolve_join_code_creators(db, tournament_id, memberships, responses)
+    doubled = guests_also_members(db, tournament_id, memberships)
+    for m, resp in zip(memberships, responses, strict=True):
+        resp.also_member = m.id in doubled
     enrich_built_groups(db, tournament, requested, memberships, responses, onboarding_paths=paths)
     # gate_age_flags per row, exactly as the detail route does: asking for the
     # age group must never override a member's withheld consent.
@@ -260,7 +278,7 @@ def get_member_filter_options(
 # ---------------------------------------------------------------------------
 # GET /tournaments/{tournament_id}/members/summary/ — manage_members
 # The overview's members widget. Its own route rather than a roster param:
-# it returns counts, not memberships, so it shares no shape with GET /members/.
+# it returns counts, not memberships, so it shares no shape with POST /members/query/.
 # Registered before "/{membership_id}/" so the literal path wins.
 # ---------------------------------------------------------------------------
 @router.get("/summary/", response_model=MemberSummaryResponse)
@@ -338,10 +356,66 @@ def set_my_age_disclosure(
         db.commit()
         return _no_membership_response(db, tournament, current_user)
 
-    membership.age_disclosure = "consented"
-    membership.age_disclosure_at = datetime.now(UTC)
+    membership.age_consented_at = datetime.now(UTC)
     db.commit()
     db.refresh(membership)
+
+    return _build_me_response(db, tournament, membership, current_user)
+
+
+# ---------------------------------------------------------------------------
+# POST /tournaments/{tournament_id}/members/me/accept/ — self-service
+# Declining is leaving: DELETE .../members/me/.
+# ---------------------------------------------------------------------------
+@router.post("/me/accept/", response_model=MembershipMeResponse)
+def accept_my_membership(
+    tournament_id: int,
+    payload: AcceptInvitationRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Accept an invitation to the tournament. The details entered for you are replaced by your
+    own profile, which the tournament's staff then see, with your age group when the tournament
+    collects it, which needs `age_disclosure_consent`. Accepting a membership that isn't pending
+    changes nothing."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+
+    membership = get_membership_by_user(
+        db,
+        tournament_id,
+        current_user.id,
+        selectinload(TournamentMembership.track_assignments),
+    )
+    if not membership:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
+
+    if membership.is_pending:
+        collects_age = tournament.collect_is_over_18 or tournament.collect_is_over_21
+        if collects_age and not payload.age_disclosure_consent:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "age_disclosure_required",
+                    "message": "This tournament requires age disclosure consent to join.",
+                },
+            )
+        now = datetime.now(UTC)
+        membership.accepted_at = now
+        if collects_age:
+            membership.age_consented_at = now
+        membership.person = None
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            MEMBERSHIP_ACCEPTED,
+            target_type="membership",
+            target_id=membership.id,
+        )
+        mark_users(db, tournament_id, [current_user.id], [None])
+        db.commit()
+        db.refresh(membership)
 
     return _build_me_response(db, tournament, membership, current_user)
 
@@ -365,9 +439,22 @@ def get_membership(
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
     get_tournament(tournament_id, db)
-    config = viewer_display_config(db, tournament_id, current_user.id)
+    return JSONResponse(
+        membership_detail(db, tournament_id, membership_id, current_user.id, surface, requested)
+    )
+
+
+def membership_detail(
+    db: Session,
+    tournament_id: int,
+    membership_id: int,
+    viewer_id: int,
+    surface: str | None,
+    requested: frozenset[str] | None,
+) -> dict:
+    """One member's record as `viewer_id` sees it on `surface`, as JSON-ready data."""
+    config = viewer_display_config(db, tournament_id, viewer_id)
     requested = resolve_fields(requested, config, surface)
-    exclude = dump_exclude(requested)
     m = get_scoped_or_404(
         db,
         TournamentMembership,
@@ -377,7 +464,7 @@ def get_membership(
         joinedload(TournamentMembership.user),
         *loader_options(requested),
     )
-
+    exclude = dump_exclude(requested)
     resp = validate_requested(MembershipFullResponse, m, exclude)
     # The built groups, which the ORM rows can't supply.
     if wants(requested, CUSTOM):
@@ -392,43 +479,149 @@ def get_membership(
         _resolve_join_code_creators(db, tournament_id, [m], [resp])
     if wants(requested, ONBOARDING):
         resp.onboarding = onboarding_reads(db, tournament_id, [m])[0]
+    if wants(requested, DISCORD_SERVERS):
+        resp.discord_servers = discord_server_states(db, tournament_id, [m]).get(m.id, [])
+    resp.also_member = bool(guests_also_members(db, tournament_id, [m]))
     data = gate_age_flags(m, resp.model_dump(mode="json", exclude=exclude))
-    data = apply_display_config(config, surface, data)
-    return JSONResponse(data)
+    return apply_display_config(config, surface, data)
 
 
 # ---------------------------------------------------------------------------
 # PATCH /tournaments/{tournament_id}/members/{membership_id} — manage_members (rank-bound)
-# Staff override — day-of logistics only (notes). Onboarding data has no
-# write path here at all: it comes through the form write-through flow.
+# Notes, and a guest's details or guest/pending switch. Form answers have no
+# write path here: they come through the form write-through flow.
 # ---------------------------------------------------------------------------
 @router.patch("/{membership_id}/", response_model=MembershipFullResponse)
 def update_membership(
     tournament_id: int,
     membership_id: int,
     payload: MembershipCoordinatorUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
+    """Edit a member's notes, and for a guest the details entered for them (`person`).
+
+    `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
+    the account with that email is linked, or an invited account is made from the details. With
+    `send_email`, they're emailed to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
-    update_data = payload.model_dump(exclude_none=True)
-
-    for field, value in update_data.items():
-        setattr(m, field, value)
-
+    if payload.notes is not None:
+        m.notes = payload.notes
+    if payload.person is not None:
+        if not m.is_guest:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only a guest's details can be edited. An invited member's come from "
+                "their invitation, and members edit their own profile.",
+            )
+        changes = set_person(db, m, payload.person.model_dump())
+        _flush_person(db)
+        if changes:
+            log_action(
+                db,
+                tournament_id,
+                current_user.id,
+                MEMBER_DETAILS_UPDATED,
+                target_type="membership",
+                target_id=m.id,
+                extra_data={**audit_person(m), "changes": changes},
+            )
+    invite = None
+    if payload.is_guest is not None and payload.is_guest != m.is_guest:
+        if not (m.is_guest or m.is_pending):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="A member who has accepted can't become a guest.",
+            )
+        if payload.is_guest:
+            make_guest(m)
+        else:
+            invite = make_pending(db, m)
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            MEMBER_SWITCHED,
+            target_type="membership",
+            target_id=m.id,
+            extra_data={
+                **audit_person(m),
+                "to": "guest" if payload.is_guest else "pending",
+                "emailed": invite is not None and payload.send_email,
+            },
+        )
+    email = m.person.email if m.person is not None else None
     db.commit()
-    db.refresh(m)
-    resp = MembershipFullResponse.model_validate(m)
-    resp.custom_responses = get_custom_form_answers(db, tournament_id, m.id)
-    resp.event_preferences = build_event_preferences(db, m)
-    resp.lunch = build_lunch(db, m)
-    resp.track_statuses = build_track_statuses(db, m)
-    return JSONResponse(gate_age_flags(m, resp.model_dump(mode="json")))
+
+    if invite is not None and payload.send_email:
+        assert email is not None
+        send_in_background(
+            background_tasks,
+            send_invitation_sign_up_email if invite == "sign_up" else send_invitation_sign_in_email,
+            email,
+            tournament_display_name(tournament),
+            f"/dashboard/tournaments/{tournament_id}",
+        )
+    return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
+
+
+# ---------------------------------------------------------------------------
+# POST /tournaments/{tournament_id}/members/ — manage_members
+# ---------------------------------------------------------------------------
+@router.post("/", response_model=MembershipFullResponse, status_code=status.HTTP_201_CREATED)
+def add_guest(
+    tournament_id: int,
+    payload: GuestCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
+):
+    """Add a guest: someone staff track without a NEXUS account, such as a parent volunteer.
+    Their email, if any, is only for reaching them and never links them to an account."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+
+    # null(), not None, which accepted_at's default would replace.
+    m = TournamentMembership(
+        tournament_id=tournament_id, source="manual", is_guest=True, accepted_at=null()
+    )
+    db.add(m)
+    set_person(db, m, payload.person.model_dump())
+    _flush_person(db)
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        MEMBER_ADDED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={
+            **audit_person(m),
+            "source": "manual",
+            "guest": True,
+        },
+    )
+    db.commit()
+    return JSONResponse(
+        membership_detail(db, tournament_id, m.id, current_user.id, None, None),
+        status_code=status.HTTP_201_CREATED,
+    )
+
+
+def _flush_person(db: Session) -> None:
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Someone in this tournament already has this email.",
+        ) from None
 
 
 # ---------------------------------------------------------------------------
@@ -456,7 +649,15 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
-    mark_users(db, tournament_id, [m.user_id], [None])
+    mark_users(db, tournament_id, [current_user.id], [None])
+    if m.is_pending:
+        # Staff never saw this account, so the entry names the person as entered.
+        entry = log_action(
+            db, tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
+        )
+        person = audit_person(m)
+        entry.actor_name = person["name"] or person["email"]
+        entry.actor_email = person["email"]
     db.delete(m)
     db.commit()
 
@@ -481,7 +682,9 @@ def delete_membership(
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
 
-    # Sent back to the gate in every server of the tournament, never kicked.
-    mark_users(db, tournament_id, [m.user_id], [None])
+    # Sent back to the gate in every server of the tournament, never kicked. A guest has no
+    # account to send back.
+    if m.user_id is not None:
+        mark_users(db, tournament_id, [m.user_id], [None])
     db.delete(m)
     db.commit()

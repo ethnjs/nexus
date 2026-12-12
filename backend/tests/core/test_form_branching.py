@@ -217,9 +217,36 @@ class TestMissingRequiredFieldKeys:
         fields = [_field("1", 1, config={"required": True})]
         assert missing_required_field_keys(fields, {"1": "hello"}) == []
 
+    def test_ranked_choice_required_modes(self):
+        options = [
+            {"option_id": "a", "value": "A", "label": "A"},
+            {"option_id": "b", "value": "B", "label": "B"},
+            {"option_id": "c", "value": "C", "label": "C", "is_archived": True},
+        ]
+
+        def ranked(**config):
+            return [
+                _field(
+                    "1",
+                    1,
+                    question_type="ranked_choice",
+                    config={"required": True, "ranks": 3, "options": options, **config},
+                )
+            ]
+
+        partial = {"1": {"1": "a"}}
+        full = {"1": {"1": "a", "2": "b"}}
+        # No key means all ranks, capped at the two live options.
+        assert missing_required_field_keys(ranked(), partial) == ["field_1"]
+        assert missing_required_field_keys(ranked(), full) == []
+        at_least_one = ranked(require_all_ranks=False)
+        assert missing_required_field_keys(at_least_one, partial) == []
+        assert missing_required_field_keys(at_least_one, {}) == ["field_1"]
+        assert missing_required_field_keys(ranked(required=False), partial) == []
+
 
 class TestDuplicateRankedChoiceFieldKeys:
-    def _ranked_field(self, id, allow_duplicates=False, field_key=None):
+    def _ranked_field(self, id, field_key=None):
         return _field(
             id,
             1,
@@ -227,21 +254,16 @@ class TestDuplicateRankedChoiceFieldKeys:
             config={
                 "required": False,
                 "ranks": 3,
-                "allow_duplicates": allow_duplicates,
                 "options": [],
             },
             field_key=field_key,
         )
 
-    def test_repeated_option_across_ranks_rejected_by_default(self):
+    def test_repeated_option_across_ranks_rejected(self):
         fields = [self._ranked_field("1")]
         assert duplicate_ranked_choice_field_keys(
             fields, {"1": {"1": "opt_a", "2": "opt_b", "3": "opt_a"}}
         ) == ["field_1"]
-
-    def test_repeated_option_allowed_when_config_permits(self):
-        fields = [self._ranked_field("1", allow_duplicates=True)]
-        assert duplicate_ranked_choice_field_keys(fields, {"1": {"1": "opt_a", "2": "opt_a"}}) == []
 
     def test_no_repeats_passes(self):
         fields = [self._ranked_field("1")]

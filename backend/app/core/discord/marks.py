@@ -203,6 +203,8 @@ def mark_memberships(
     )
     tracks_by_user: dict[int, set[int | None]] = {}
     for membership_id, user_id in users:
+        if user_id is None:  # a guest, with no account to sync
+            continue
         tracks_by_user.setdefault(user_id, set()).update(by_membership[membership_id])
     _mark_users_on_tracks(db, tournament_id, tracks_by_user)
 

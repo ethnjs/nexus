@@ -48,6 +48,7 @@ def _with_relations(query):
         # needs them loaded or every assignment costs a query for them.
         joinedload(TournamentTrackAssignment.tournament_event).selectinload(TournamentEvent.shifts),
         joinedload(TournamentTrackAssignment.membership).joinedload(TournamentMembership.user),
+        joinedload(TournamentTrackAssignment.membership).selectinload(TournamentMembership.person),
         # No hop for the role: it rides on the row's own lazy="joined".
         joinedload(TournamentTrackAssignment.tournament_shift),
         joinedload(TournamentTrackAssignment.track),

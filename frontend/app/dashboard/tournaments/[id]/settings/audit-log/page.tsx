@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconChevronRight, IconLock } from "@/components/ui/Icons";
+import { IconChevronRight, IconGavel, IconLock } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, type AuditLogActor, type AuditLogEntry, auditLogApi } from "@/lib/api";
 import {
@@ -282,6 +282,7 @@ export default function AuditLogSettingsPage() {
       ) : entries.length === 0 ? (
         <EmptyState
           card
+          icon={<IconGavel size={28} />}
           title="No activity yet"
           description={
             actionFilter || userFilter

@@ -23,6 +23,11 @@ const VERIFIED_OPTIONS: FilterOptionItem[] = [
   { value: "unverified", label: "Not verified" },
 ];
 
+const DISCORD_OPTIONS: FilterOptionItem[] = [
+  { value: "linked", label: "Linked" },
+  { value: "not_linked", label: "Not linked" },
+];
+
 const PROFILE_OPTIONS: FilterOptionItem[] = [
   { value: "complete", label: "Complete" },
   { value: "incomplete", label: "Incomplete" },
@@ -95,6 +100,16 @@ export function adminUserFilterFields(
       control: "buttons",
       options: PROFILE_OPTIONS,
       rowValues: (user) => [user.is_profile_complete ? "complete" : "incomplete"],
+    },
+    {
+      key: "discord",
+      label: "Discord",
+      section: "Account",
+      ops: ["any_of"],
+      single: true,
+      control: "buttons",
+      options: DISCORD_OPTIONS,
+      rowValues: (user) => [user.discord_username ? "linked" : "not_linked"],
     },
     {
       key: "tournament",

@@ -36,11 +36,10 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     method,
     credentials: "include",
     keepalive,
-    headers: {
-      "Content-Type": "application/json",
-      ...headers,
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    // FormData sets its own multipart Content-Type, boundary included.
+    headers:
+      body instanceof FormData ? headers : { "Content-Type": "application/json", ...headers },
+    body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
   });
 
   if (!res.ok) {
@@ -239,6 +238,7 @@ export interface AdminUserSlim extends UserSlim {
 export interface AdminUserListItem
   extends AdminUserSlim,
     Pick<UserFull, "student_status" | "university" | "year_level" | "employer"> {
+  discord_username: string | null;
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
@@ -272,6 +272,17 @@ export interface UserFull extends UserSlim {
   dietary_restriction: string | null;
 }
 
+/** A member's user as staff see them (MemberUserRead). For a guest or pending member it's what
+ *  staff or an import entered: no account id, maybe no email, and experience as free text. */
+export interface MemberUser extends Omit<UserFull, "id" | "email"> {
+  id: number | null;
+  email: string | null;
+  /** Null for a guest or pending member, as staff don't see their account. */
+  discord_username: string | null;
+  competition_experience_text?: string | null;
+  volunteer_experience_text?: string | null;
+}
+
 // GET /admin/users/{id}/ + /admin/users/by-email/{email}/ — matches AdminUserFullResponse
 // A tournament the user owns — listed in the admin delete confirmation,
 // since deleting the user leaves these without an owner.
@@ -284,6 +295,7 @@ export interface OwnedTournamentRef {
 
 export interface AdminUserFull extends UserFull, AdminUserSlim {
   owned_tournaments: OwnedTournamentRef[];
+  discord_username: string | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
@@ -389,9 +401,6 @@ export const authApi = {
     api.post<void>("/auth/password/reset/request/", { email }),
   confirmPasswordReset: (token: string, newPassword: string) =>
     api.post<void>("/auth/password/reset/confirm/", { token, new_password: newPassword }),
-
-  confirmAccountSetup: (token: string, password: string) =>
-    api.post<AdminUserSlim>("/auth/account-setup/confirm/", { token, password }),
 
   revertEmailChange: (token: string, newPassword: string) =>
     api.post<void>("/auth/email/revert/", { token, new_password: newPassword }),
@@ -1115,7 +1124,7 @@ export interface MembershipTrackStatus {
 // How a membership was created. "manual" covers staff-add, owner-on-create,
 // and sync import — collapsed into one value until manual add-by-staff is
 // actually removed.
-export type MembershipSource = "join_code" | "public" | "manual";
+export type MembershipSource = "join_code" | "public" | "manual" | "import";
 
 export interface AvailabilitySlot {
   date: string;
@@ -1199,6 +1208,8 @@ export interface MembershipCustomAnswer {
   field_key: string;
   question_type: string;
   value: unknown;
+  /** Grids only: the rows `value` is keyed by. */
+  rows?: { option_id: string; label: string }[] | null;
 }
 
 // Matches RoleRead
@@ -1297,7 +1308,14 @@ export type MembershipField =
   | "notes"
   | "age"
   | "assignments"
-  | "onboarding";
+  | "onboarding"
+  | "discord_servers";
+
+export interface MembershipDiscordServer {
+  track_id: number;
+  name: string;
+  state: "not_joined" | "joined" | "verified";
+}
 
 export interface MembershipOnboardingStep {
   form_id: string;
@@ -1329,7 +1347,7 @@ export interface MembershipBase {
   // (their NEXUS account age).
   created_at: string | null;
   updated_at: string | null;
-  user: UserFull | null;
+  user: MemberUser | null;
 
   roles?: MemberRole[];
   track_statuses?: MembershipTrackStatus[];
@@ -1343,7 +1361,7 @@ export interface MembershipBase {
   custom_responses?: MembershipCustomAnswer[];
 }
 
-// Matches MembershipFullResponse — GET /members/ and /members/{id}/, both
+// Matches MembershipFullResponse — POST /members/query/ and GET /members/{id}/, both
 // manage_members. The roster row and the detail panel are the same type;
 // what differs between them is the `fields` each asks for.
 export interface MembershipFull extends MembershipBase {
@@ -1352,10 +1370,18 @@ export interface MembershipFull extends MembershipBase {
   id: number;
   created_at: string;
   updated_at: string;
-  user: UserFull;
+  user: MemberUser;
 
   tournament_id: number;
   source?: MembershipSource;
+  /** An import created the account and its owner hasn't claimed it. */
+  is_invited: boolean;
+  /** Invited and hasn't accepted: `user` is the details entered for them, not their account. */
+  is_pending: boolean;
+  /** Added by staff with no account, and never asked to make one. */
+  is_guest: boolean;
+  /** A guest whose entered email is a member's account email here: likely one person twice. */
+  also_member: boolean;
   join_code?: MembershipJoinCodeInfo | null;
   // null = unanswered. Declining deletes the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
@@ -1366,6 +1392,8 @@ export interface MembershipFull extends MembershipBase {
   assignments?: Assignment[];
   // null when the tournament has no live onboarding steps — nothing to report.
   onboarding?: MembershipOnboarding | null;
+  /** One per built track server with lobot in it; empty unless the account is linked to Discord. */
+  discord_servers?: MembershipDiscordServer[];
   // Sections this surface's display config emptied out. A section renders
   // even with no data ("No info yet"), so an empty list no longer means
   // "hidden" — this is what says so. Reports display_config removals only:
@@ -1386,9 +1414,21 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
   id: number;
   created_at: string;
   updated_at: string;
-  user: UserFull;
+  user: MemberUser;
 } & Partial<
-    Pick<MembershipFull, "source" | "join_code" | "hidden_sections" | "assignments" | "onboarding">
+    Pick<
+      MembershipFull,
+      | "source"
+      | "is_invited"
+      | "is_pending"
+      | "is_guest"
+      | "also_member"
+      | "join_code"
+      | "hidden_sections"
+      | "assignments"
+      | "onboarding"
+      | "discord_servers"
+    >
   >;
 
 /** A MembershipMe as the member sections can render it, or null when the
@@ -1401,8 +1441,32 @@ export function asMembershipView(me: MembershipMe): MembershipView | null {
 }
 
 // PATCH .../members/{id}/ — manage_members override, day-of logistics only
+/** What staff enter for a guest or pending member (MembershipPersonWrite); replaces it whole. */
+export interface MembershipPersonWrite {
+  first_name: string | null;
+  last_name: string | null;
+  /** For a guest, only how staff reach them: it never links them to an account. */
+  email: string | null;
+  phone: string | null;
+  pronouns: string | null;
+  student_status: STUDENT_STATUS | null;
+  university_id: number | null;
+  employer: string | null;
+  year_level: number | null;
+  major: string | null;
+  graduation_year: number | null;
+  shirt_size: string | null;
+  dietary_restriction: string | null;
+  competition_experience: string | null;
+  volunteer_experience: string | null;
+}
+
 export interface MembershipCoordinatorUpdate {
   notes?: string | null;
+  person?: MembershipPersonWrite;
+  is_guest?: boolean;
+  /** With is_guest false on a guest: email them to sign up or sign in and accept. */
+  send_email?: boolean;
 }
 
 // Matches MembershipMeResponse — GET /members/me/, the caller's own row plus
@@ -1416,6 +1480,9 @@ export interface MembershipMe extends MembershipBase {
   needs_age_consent: boolean;
   // True while they owe an onboarding step and hold no tournament permission.
   needs_onboarding: boolean;
+  // Invited and hasn't accepted; drives the blocking accept-or-leave modal, which comes before
+  // the age prompt.
+  needs_acceptance: boolean;
 }
 
 // Matches MemberSummaryResponse — GET /members/summary/, manage_members.
@@ -1450,11 +1517,14 @@ export interface MemberSummary {
 // `value` is exactly what the matching query param takes.
 export interface MemberFilterOptions {
   tracks: FilterOptionItem[];
+  // Tracks whose Discord server is built with lobot in it.
+  discord_servers: FilterOptionItem[];
   // Shifts grouped by their track — the param value is "{trackId}:{shiftId}"
   // (or ":__any__"). Named for the group, not the day, since two sites can
   // run the same Saturday.
   shift_days: FilterOptionGroup[];
   lunch_categories: FilterOptionGroup[];
+  custom_fields: CustomFieldFilterOption[];
   event_preferences: FilterOptionGroup[];
   // Per track, the events a member can be assigned to there.
   assignments: FilterOptionGroup[];
@@ -1462,6 +1532,8 @@ export interface MemberFilterOptions {
   volunteer_events: FilterOptionItem[];
   // Schools' short names and employers, merged where they read the same.
   affiliations: FilterOptionItem[];
+  // The ways anyone here joined.
+  join_methods: MembershipSource[];
   collect_is_over_18: boolean;
   collect_is_over_21: boolean;
   // Whether there are onboarding steps to filter by.
@@ -1471,6 +1543,16 @@ export interface MemberFilterOptions {
 export interface FilterOptionItem {
   value: string;
   label: string;
+}
+
+// A custom response key: the question types forms asked it as, and the
+// options of its choice questions, merged by stored value.
+export interface CustomFieldFilterOption {
+  value: string;
+  label: string;
+  question_types: string[];
+  options: FilterOptionItem[];
+  has_other: boolean;
 }
 
 // A paired filter's left half (a day, a lunch category, an event-preference
@@ -1483,40 +1565,23 @@ export interface FilterOptionGroup {
   options: FilterOptionItem[];
 }
 
+export interface MembersQuery {
+  // Drops the surface's hidden items and, without `fields`, decides which groups the rows carry.
+  surface?: string;
+  // Omit for everything (or what `surface` implies); [] for identity only.
+  fields?: MembershipField[];
+  filter?: FilterGroup;
+  role_id?: number;
+  exclude_role_id?: number;
+  max_rank?: number;
+}
+
 export const membersApi = {
-  // `surface` filters hidden items and, when `fields` is not given, decides
-  // which field groups the rows carry (see fields_for_surface).
-  list: (
-    tournamentId: number,
-    opts: {
-      surface?: string;
-      // Which field groups to return. Omit for everything; pass [] for
-      // identity only. `surface` fills in when this is omitted, so the members
-      // table doesn't have to restate what its saved columns need.
-      fields?: MembershipField[];
-      // The roster filter, already pruned of half-built rows.
-      filter?: FilterGroup;
-      // Identity/authority narrowing — what the role pickers ask for. A picker
-      // is this roster with a name search and a role bound on it, which is why
-      // there is no separate search endpoint any more.
-      q?: string;
-      roleId?: number;
-      excludeRoleId?: number;
-      maxRank?: number;
-    } = {},
-  ) => {
-    const params = new URLSearchParams();
-    if (opts.surface) params.set("surface", opts.surface);
-    if (opts.fields) params.set("fields", opts.fields.join(","));
-    if (opts.q) params.set("q", opts.q);
-    if (opts.roleId !== undefined) params.set("role_id", String(opts.roleId));
-    if (opts.excludeRoleId !== undefined) params.set("exclude_role_id", String(opts.excludeRoleId));
-    if (opts.maxRank !== undefined) params.set("max_rank", String(opts.maxRank));
-    if (opts.filter && opts.filter.conditions.length > 0) {
-      params.set("filter", JSON.stringify(opts.filter));
-    }
-    return api.get<MembershipFull[]>(`/tournaments/${tournamentId}/members/?${params}`);
-  },
+  query: (tournamentId: number, { filter, ...body }: MembersQuery = {}) =>
+    api.post<MembershipFull[]>(`/tournaments/${tournamentId}/members/query/`, {
+      ...body,
+      ...(filter && filter.conditions.length > 0 ? { filter } : {}),
+    }),
 
   // What the roster's filter modal can offer, derived from what the
   // tournament actually holds.
@@ -1540,7 +1605,13 @@ export const membersApi = {
   // consent=false removes the caller from the tournament; the response has id=null.
   setAgeDisclosure: (tournamentId: number, consent: boolean) =>
     api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/age-disclosure/`, { consent }),
+  acceptMe: (tournamentId: number, ageDisclosureConsent = false) =>
+    api.post<MembershipMe>(`/tournaments/${tournamentId}/members/me/accept/`, {
+      age_disclosure_consent: ageDisclosureConsent,
+    }),
   leaveMe: (tournamentId: number) => api.delete<void>(`/tournaments/${tournamentId}/members/me/`),
+  addGuest: (tournamentId: number, person: MembershipPersonWrite) =>
+    api.post<MembershipFull>(`/tournaments/${tournamentId}/members/`, { person }),
   update: (tournamentId: number, id: number, body: Partial<MembershipCoordinatorUpdate>) =>
     api.patch<MembershipFull>(`/tournaments/${tournamentId}/members/${id}/`, body),
   delete: (tournamentId: number, id: number) =>
@@ -1650,6 +1721,13 @@ export const rolesApi = {
 // Invites — nested under /tournaments/{id}/join-codes/ (backend route name
 // unchanged; "invite" is the frontend-facing term)
 // -------------------------------------------------------------------------
+export interface InviteRole {
+  id: number;
+  label: string;
+  // The role gained permissions after it was attached, so joining skips it.
+  has_permissions: boolean;
+}
+
 export interface Invite {
   id: number;
   code: string;
@@ -1658,16 +1736,37 @@ export interface Invite {
   created_at: string;
   use_count: number;
   creator: PersonRef;
+  roles: InviteRole[];
 }
 
 export interface InviteCreate {
   label?: string | null;
   expires_in_hours?: number | null;
+  role_ids?: number[];
 }
 
 export interface InviteUpdate {
   label?: string | null;
   add_hours?: number | null;
+  role_ids?: number[];
+}
+
+export interface InviteEmailResponse {
+  // "sent" means the email provider accepted it, not that it was delivered.
+  sent: string[];
+  failed: string[];
+}
+
+export interface InviteEmailRecipient {
+  email: string;
+  status: "sent" | "failed";
+  join_code_id: number | null;
+  join_code: string | null;
+  label: string | null;
+  invite_creator: PersonRef | null;
+  sender: PersonRef;
+  sender_name: string | null;
+  sent_at: string;
 }
 
 // -------------------------------------------------------------------------
@@ -1750,28 +1849,12 @@ export const invitesApi = {
   // Deactivates the invite (one-way) — does not delete the row, history stays visible via GET.
   deactivate: (tournamentId: number, id: number) =>
     api.delete<void>(`/tournaments/${tournamentId}/join-codes/${id}/`),
-};
-
-// -------------------------------------------------------------------------
-// Staff invites — /tournaments/{id}/staff-invites/. Sends one email per
-// address pointing at an existing invite's join link. join_code_id must
-// already exist — if the caller wants a brand-new invite, create it via
-// invitesApi.create first and pass the resulting id here.
-// -------------------------------------------------------------------------
-export interface StaffInviteCreate {
-  join_code_id: number;
-  emails: string[];
-}
-
-export interface StaffInviteResponse {
-  join_code: Invite;
-  sent: string[];
-  failed: string[];
-}
-
-export const staffInvitesApi = {
-  send: (tournamentId: number, body: StaffInviteCreate) =>
-    api.post<StaffInviteResponse>(`/tournaments/${tournamentId}/staff-invites/`, body),
+  sendEmails: (tournamentId: number, id: number, emails: string[]) =>
+    api.post<InviteEmailResponse>(`/tournaments/${tournamentId}/join-codes/${id}/emails/`, {
+      emails,
+    }),
+  listEmails: (tournamentId: number) =>
+    api.get<InviteEmailRecipient[]>(`/tournaments/${tournamentId}/join-codes/emails/`),
 };
 
 // -------------------------------------------------------------------------
@@ -1887,6 +1970,8 @@ export interface JoinRedeemResponse {
 export interface JoinPreviewTournament extends TournamentPublic {
   type: "tournament";
   target_id: number;
+  // Labels of the roles joining grants.
+  roles: string[];
 }
 
 export interface JoinPreviewChapter {
@@ -1906,183 +1991,6 @@ export const joinApi = {
 };
 
 // -------------------------------------------------------------------------
-// Sheet Configs
-// -------------------------------------------------------------------------
-export type SheetType = "volunteers" | "events";
-
-// -------------------------------------------------------------------------
-// Form question option — a single answer choice from a Google Form.
-// Returned inside MappedHeader when the backend matched a form question.
-// Also persisted in ColumnMapping so edit page + exports retain alias editor.
-// -------------------------------------------------------------------------
-export interface FormQuestionOption {
-  raw: string; // exact string as it appears in the form
-  alias: string; // auto-suggested short version for DB storage
-}
-
-export type ParseRuleCondition =
-  | "always"
-  | "contains"
-  | "equals"
-  | "starts_with"
-  | "ends_with"
-  | "regex";
-export type ParseRuleAction =
-  | "set"
-  | "replace"
-  | "prepend"
-  | "append"
-  | "discard"
-  | "parse_time_range" // canonical action (backend refactor)
-  | "parse_availability"; // legacy alias — kept for backwards compat
-
-export interface ParseRule {
-  condition: ParseRuleCondition;
-  match?: string;
-  case_sensitive: boolean;
-  action: ParseRuleAction;
-  value?: string;
-  is_alias?: boolean;
-}
-
-export interface ColumnMapping {
-  field: string;
-  type: "string" | "ignore" | "boolean" | "integer" | "multi_select" | "matrix_row";
-  row_key?: string;
-  extra_key?: string;
-  rules?: ParseRule[];
-  delimiter?: string;
-  // Persisted form enrichment — powers alias editor on edit page + JSON exports
-  // options is a flat list of raw option strings; aliases are encoded in rules (is_alias=true)
-  options?: string[];
-  grid_rows?: string[];
-  grid_columns?: string[];
-}
-
-export interface ColumnMappingEntry extends ColumnMapping {
-  column_index: number;
-  header: string;
-}
-
-// -------------------------------------------------------------------------
-// MappedHeader — one entry per sheet column in the flat /headers/ response.
-// Replaces the old headers[] + suggestions{} + form_questions[] triple.
-// Enrichment from the Google Form is already cross-referenced server-side.
-//
-// google_type has been removed — the backend resolves the type fully.
-// The frontend Type dropdown is always editable by the TD.
-// -------------------------------------------------------------------------
-export interface MappedHeader {
-  column_index: number;
-  header: string; // raw column header from the sheet
-  field: string; // suggested target field
-  type: string; // suggested mapping type
-  row_key?: string;
-  extra_key?: string;
-  rules?: ParseRule[];
-  delimiter?: string;
-  // Form enrichment — null/absent when no form URL or no question matched
-  options?: FormQuestionOption[];
-  grid_rows?: string[];
-  grid_columns?: string[];
-}
-
-export interface SheetConfig {
-  id: number;
-  tournament_id: number;
-  label: string;
-  sheet_type: SheetType;
-  sheet_url: string;
-  spreadsheet_id: string;
-  sheet_name: string;
-  column_mappings: ColumnMappingEntry[];
-  is_active: boolean;
-  last_synced_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface SheetConfigWithWarnings extends SheetConfig {
-  warnings: ValidationIssue[];
-}
-
-export interface SyncResult {
-  created: number;
-  updated: number;
-  skipped: number;
-  errors: Array<{ row: number; email: string | null; detail: string }>;
-  last_synced_at: string;
-}
-
-export interface ValidationIssue {
-  header?: string[] | string | null;
-  column_index?: number[] | number | null;
-  message: string;
-  rule_index?: number;
-}
-
-export interface ValidateMappingsResult {
-  ok: boolean;
-  errors: ValidationIssue[];
-  warnings: ValidationIssue[];
-}
-
-// Flat response — one MappedHeader per sheet column, enrichment already merged.
-export interface SheetHeadersResponse {
-  sheet_name: string;
-  sheet_type: string;
-  mappings: MappedHeader[];
-  known_fields: string[];
-  valid_types: string[];
-  valid_rule_conditions: string[];
-  valid_rule_actions: string[];
-}
-
-export const sheetsApi = {
-  validate: (tournamentId: number, sheet_url: string) =>
-    api.post<{ spreadsheet_id: string; spreadsheet_title: string; sheet_names: string[] }>(
-      `/tournaments/${tournamentId}/sheets/validate/`,
-      { sheet_url },
-    ),
-  headers: (
-    tournamentId: number,
-    sheet_url: string,
-    sheet_name: string,
-    sheet_type: SheetType,
-    form_url?: string,
-  ) =>
-    api.post<SheetHeadersResponse>(`/tournaments/${tournamentId}/sheets/headers/`, {
-      sheet_url,
-      sheet_name,
-      sheet_type,
-      ...(form_url ? { form_url } : {}),
-    }),
-  listConfigs: (tournamentId: number) =>
-    api.get<SheetConfig[]>(`/tournaments/${tournamentId}/sheets/configs/`),
-  getConfig: (tournamentId: number, id: number) =>
-    api.get<SheetConfig>(`/tournaments/${tournamentId}/sheets/configs/${id}/`),
-  validateMappings: (tournamentId: number, column_mappings: ColumnMappingEntry[]) =>
-    api.post<ValidateMappingsResult>(
-      `/tournaments/${tournamentId}/sheets/configs/validate-mappings/`,
-      { column_mappings },
-    ),
-  createConfig: (tournamentId: number, body: Partial<SheetConfig>) =>
-    api.post<SheetConfigWithWarnings>(`/tournaments/${tournamentId}/sheets/configs/`, body),
-  updateConfig: (tournamentId: number, id: number, body: Partial<SheetConfig>) =>
-    api.patch<SheetConfigWithWarnings>(`/tournaments/${tournamentId}/sheets/configs/${id}/`, body),
-  deleteConfig: (tournamentId: number, id: number) =>
-    api.delete<void>(`/tournaments/${tournamentId}/sheets/configs/${id}/`),
-  sync: (tournamentId: number, configId: number) =>
-    api.post<SyncResult>(`/tournaments/${tournamentId}/sheets/configs/${configId}/sync/`, {}),
-  getEmailsForNuclearDelete: async (tournamentId: number): Promise<string[]> => {
-    const memberships = await api.get<MembershipFull[]>(
-      `/tournaments/${tournamentId}/members/?fields=contact`,
-    );
-    return memberships.map((m) => m.user.email);
-  },
-};
-
-// -------------------------------------------------------------------------
 // Forms — see backend/docs/form-question-types-reference.md for the full
 // question_type/config/reserved-field_key shape reference this mirrors.
 // -------------------------------------------------------------------------
@@ -2093,10 +2001,14 @@ export type FormQuestionType =
   | "multi_select_checkbox"
   | "ranked_choice"
   | "short_text"
-  | "long_text";
+  | "long_text"
+  | "grid_single"
+  | "grid_multiple";
 
 export type FormStatus = "draft" | "published" | "archived";
 export type FormOwnerType = "tournament" | "chapter";
+/** An import form is filled only by imports: never published, and its responses are read-only. */
+export type FormKind = "standard" | "import";
 
 // value is normally TD-facing display text; for an entity-backed reserved
 // field_key (availability → TournamentShift ids, event_preference →
@@ -2159,7 +2071,8 @@ export interface FormFieldConfig {
   confirm_label?: string;
   options?: FormFieldOption[];
   ranks?: number;
-  allow_duplicates?: boolean;
+  /** ranked_choice, when required: every rank must be filled, else at least one. Omitted means true. */
+  require_all_ranks?: boolean;
   max_length?: number;
   // single_select_radio and multi_select_checkbox only — long option labels
   // don't fit ButtonGroup's pill layout well, so the TD can fall back to a
@@ -2169,6 +2082,11 @@ export interface FormFieldConfig {
   track_status_enabled?: boolean;
   /** Availability only: append each option's shift times. Omitted means shown. */
   show_shift_times?: boolean;
+  /** Grids only. Archived ones stay so past answers keep their labels. */
+  rows?: FormFieldOption[];
+  columns?: FormFieldOption[];
+  /** grid_single only: each column may be picked in at most one row. */
+  one_per_column?: boolean;
 }
 
 export interface FormField {
@@ -2183,6 +2101,9 @@ export interface FormField {
   config: FormFieldConfig | null;
   created_at: string;
   updated_at: string;
+  /** Builder state for an import form's questions, merged in from importsApi.getSettings: no
+   *  form read carries it. Undefined on every other form. */
+  import_mapping?: ImportMapping | null;
 }
 
 // One entry in a PUT .../fields/ bulk-update payload — the full target state
@@ -2197,6 +2118,8 @@ export interface FormFieldInput {
   description?: string | null;
   question_type: FormQuestionType;
   config?: FormFieldConfig | null;
+  /** Import forms only. Omitted or null, the question takes no data. */
+  import_mapping?: ImportMapping | null;
 }
 
 /** A key live on one or more forms. Forms may share a key; a member's latest answer to it wins. */
@@ -2290,6 +2213,7 @@ export interface MemberForm {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   is_onboarding: boolean;
   completed: boolean;
   eligible: boolean;
@@ -2303,6 +2227,7 @@ export interface Form {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   owner_type: FormOwnerType;
   tournament_id: number | null;
   chapter_id: number | null;
@@ -2340,6 +2265,7 @@ export interface FormListItem {
   title: string | null;
   description: string | null;
   status: FormStatus;
+  kind: FormKind;
   owner_type: FormOwnerType;
   tournament_id: number | null;
   chapter_id: number | null;
@@ -2412,6 +2338,60 @@ export interface TournamentOnboardingProgress {
   next_form_id: string | null;
   onboarded_at: string | null;
 }
+
+export interface AdminForm {
+  id: string;
+  name: string;
+  status: FormStatus;
+  kind: FormKind;
+  is_onboarding: boolean;
+  tournament_id: number;
+  tournament_name: string;
+  /** null while the tournament has no dates. */
+  tournament_year: number | null;
+  tournament_dates: string[];
+  /** null once the owner deletes their account. */
+  tournament_owner: UserSlim | null;
+}
+
+// Matches AdminDiscordLink.
+export interface AdminDiscordLink extends DiscordLink {
+  tournament_id: number;
+  tournament_name: string;
+  /** null while the tournament has no dates. */
+  tournament_year: number | null;
+  track_id: number;
+  track_name: string;
+  build_running: boolean;
+  sync_running: boolean;
+}
+
+// Matches AdminDiscordServer.
+export interface AdminDiscordServer {
+  guild_id: string;
+  name: string | null;
+  icon_url: string | null;
+  /** Whether lobot is in the server; null when Discord is off or couldn't be reached. */
+  in_server: boolean | null;
+  link: AdminDiscordLink | null;
+}
+
+export interface AdminDiscordServers {
+  discord_enabled: boolean;
+  /** Discord didn't answer, so only linked servers are listed. */
+  discord_unreachable: boolean;
+  servers: AdminDiscordServer[];
+}
+
+export const adminDiscordApi = {
+  // GET /admin/discord/servers/ — lobot's servers and every linked one, linked first
+  servers: () => api.get<AdminDiscordServers>("/admin/discord/servers/"),
+};
+
+export const adminFormsApi = {
+  // GET /admin/forms/ — every tournament's forms, most recently edited first
+  list: () => api.get<AdminForm[]>("/admin/forms/"),
+};
 
 export const formsApi = {
   listForTournament: (tournamentId: number) =>
@@ -2506,6 +2486,162 @@ export const formsApi = {
   deleteResponse: (formId: string, responseId: string) =>
     api.delete<void>(`/forms/${formId}/responses/${responseId}/`),
   getMyResponse: (formId: string) => api.get<FormResponse>(`/forms/${formId}/responses/me/`),
+};
+
+export type ImportMappingShape = "column" | "grid" | "ranked_rows" | "ranked_cells";
+
+/** Where a column question's cells land besides its answers: the account they match or invite,
+ *  the submitted time, or a profile column of an account the import creates. */
+export type ImportDestination =
+  | "email"
+  | "timestamp"
+  | "first_name"
+  | "last_name"
+  | "full_name"
+  | "phone"
+  | "pronouns"
+  | "affiliation"
+  | "university"
+  | "employer"
+  | "student_status"
+  | "year_level"
+  | "major"
+  | "graduation_year"
+  | "shirt_size"
+  | "dietary_restriction";
+
+export interface ImportColumn {
+  header: string;
+  /** The option (or grid row) this column fills; unset where the column is the whole question or a rank. */
+  option_id?: string | null;
+}
+
+/** How one question on an import form reads the source. See ImportMapping in the backend. */
+export interface ImportMapping {
+  shape: ImportMappingShape;
+  columns: ImportColumn[];
+  /** ranked_rows only: cell text for rank 1, 2, 3... */
+  rank_labels?: string[] | null;
+  /** Each destination is one question's. */
+  lands_in?: ImportDestination | null;
+  /** The question came from the Google Form, so its wording and options stay as the form's. */
+  from_google_form?: boolean | null;
+}
+
+export interface ImportSource {
+  kind: "upload" | "google_sheet";
+  file_type?: "csv" | "xlsx" | null;
+  spreadsheet_id?: string | null;
+  sheet_tab?: string | null;
+  /** Set when a Google Form supplied the questions; their option labels are then locked. */
+  google_form_id?: string | null;
+  /** The source's column headers as last read; every dry run or import refreshes them. */
+  headers: string[];
+  /** Rows become guests, who never make an account, instead of pending members. */
+  as_guests: boolean;
+}
+
+export interface ImportSettingsUpdate {
+  sheet_tab?: string;
+  as_guests?: boolean;
+}
+
+export interface ImportSettings {
+  source: ImportSource;
+  /** By field id. */
+  mappings: Record<string, ImportMapping>;
+}
+
+export interface ImportProblem {
+  /** The spreadsheet row (the header is row 1), or null for a problem with the source. */
+  row: number | null;
+  email: string | null;
+  message: string;
+  /** The whole row was left out, not just part of its answers. */
+  skipped: boolean;
+}
+
+export interface ImportReport {
+  dry_run: boolean;
+  rows: number;
+  imported: number;
+  invited_users: number;
+  existing_users: number;
+  new_memberships: number;
+  overwritten_responses: number;
+  /** Who `sendEmails` emails (or would): only people the import adds to the tournament. */
+  sign_up_emails: number;
+  sign_in_emails: number;
+  problems: ImportProblem[];
+  people: ImportPerson[];
+  /** A dry run's members-panel reads by row number, for a sample of people or the one asked for. */
+  member_previews: Record<number, MembershipFull>;
+}
+
+export interface ImportPerson {
+  row: number;
+  /** Null for a guest row without one. */
+  email: string | null;
+  /** As the row gives it. */
+  name: string;
+  new_account: boolean;
+  new_member: boolean;
+  guest: boolean;
+  replaces_response: boolean;
+}
+
+/** A file upload or a Google Sheets link: where an import reads its rows. */
+export type ImportSourceInput = { file: File } | { sheetUrl: string };
+
+function sourceFormData(source: ImportSourceInput): FormData {
+  const data = new FormData();
+  if ("file" in source) data.append("file", source.file);
+  else data.append("sheet_url", source.sheetUrl);
+  return data;
+}
+
+export const importsApi = {
+  /** 422 when Google imports aren't set up on this server. */
+  serviceAccount: (tournamentId: number) =>
+    api.get<{ email: string }>(`/tournaments/${tournamentId}/imports/service-account/`),
+  /** A CSV has no tabs. */
+  tabs: (tournamentId: number, source: ImportSourceInput) =>
+    api.post<{ tabs: string[]; selected: string | null }>(
+      `/tournaments/${tournamentId}/imports/tabs/`,
+      sourceFormData(source),
+    ),
+  create: (
+    tournamentId: number,
+    body: {
+      name: string;
+      source: ImportSourceInput;
+      tab?: string | null;
+      formUrl?: string | null;
+      emailColumn?: string | null;
+    },
+  ) => {
+    const data = sourceFormData(body.source);
+    data.append("name", body.name);
+    if (body.tab) data.append("tab", body.tab);
+    if (body.formUrl) data.append("form_url", body.formUrl);
+    if (body.emailColumn) data.append("email_column", body.emailColumn);
+    return api.post<Form>(`/tournaments/${tournamentId}/forms/imports/`, data);
+  },
+  getSettings: (formId: string) => api.get<ImportSettings>(`/forms/${formId}/import/`),
+  updateSettings: (formId: string, body: ImportSettingsUpdate) =>
+    api.patch<ImportSettings>(`/forms/${formId}/import/`, body),
+  /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
+  run: (
+    formId: string,
+    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewRow?: number },
+  ) => {
+    const data = new FormData();
+    data.append("dry_run", String(body.dryRun));
+    data.append("send_emails", String(!!body.sendEmails));
+    if (body.file) data.append("file", body.file);
+    if (body.previewRow !== undefined) data.append("preview_row", String(body.previewRow));
+    return api.post<ImportReport>(`/forms/${formId}/import/`, data);
+  },
 };
 
 export const tournamentOnboardingApi = {
@@ -2808,6 +2944,8 @@ export function tabSurface(base: string, trackId?: number | null): string {
 export interface DisplayConfigCatalogItem {
   key: string;
   label: string;
+  /** Custom fields only: every type the key is asked as across forms. */
+  question_types?: string[];
 }
 
 export interface DisplayConfigCatalog {
@@ -2816,6 +2954,7 @@ export interface DisplayConfigCatalog {
   availability: DisplayConfigCatalogItem[];
   event_preferences: DisplayConfigCatalogItem[];
   custom_fields: DisplayConfigCatalogItem[];
+  discord_servers: DisplayConfigCatalogItem[];
   // Members table: every column that can be turned on, fixed ones first.
   columns: DisplayConfigCatalogItem[];
   // Events table: its own column universe, sharing no keys with `columns`.
@@ -2837,6 +2976,9 @@ export type FilterOp =
   | "any_of"
   | "all_of"
   | "none_of"
+  | "contains_any_of"
+  | "contains_all_of"
+  | "contains_none_of"
   | "empty"
   | "not_empty"
   | "before"

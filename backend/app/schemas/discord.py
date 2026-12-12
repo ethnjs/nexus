@@ -61,3 +61,30 @@ class DiscordBuildPreview(BaseModel):
     blockers: list[str]
     # Confirms this preview for 10 minutes. Null when there's nothing to do or it's blocked.
     preview_token: str | None
+
+
+class AdminDiscordLink(DiscordLinkResponse):
+    tournament_id: int
+    tournament_name: str
+    tournament_year: int | None
+    track_id: int
+    track_name: str
+    build_running: bool
+    sync_running: bool
+
+
+class AdminDiscordServer(BaseModel):
+    guild_id: Snowflake
+    # Discord's current name, or the last one stored on the link when Discord wasn't asked.
+    name: str | None
+    icon_url: str | None
+    # Whether lobot is in the server; null when Discord is off or couldn't be reached.
+    in_server: bool | None
+    link: AdminDiscordLink | None
+
+
+class AdminDiscordServers(BaseModel):
+    discord_enabled: bool
+    # Discord was asked for lobot's servers and didn't answer, so only linked ones are listed.
+    discord_unreachable: bool
+    servers: list[AdminDiscordServer]

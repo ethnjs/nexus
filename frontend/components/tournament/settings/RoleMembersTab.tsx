@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type MembershipFull, membersApi, type Permission, type Role } from "@/lib/api";
+import { matchesMemberSearch } from "@/lib/membershipDisplay";
 import { changeRoleScope, NO_SCOPE, type RoleScope, scopeOf } from "@/lib/roles/roleScope";
 import { PERMISSION_LOCK_REASON } from "@/lib/roles/useMemberRoleLock";
 import { useRoleLock } from "@/lib/roles/useRoleLock";
@@ -50,20 +51,13 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
     return Math.min(...(m.roles ?? []).map((r) => r.rank)) < ownRank;
   }
 
-  // Debounced so search doesn't hit the server on every keystroke.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      membersApi
-        .list(tournamentId, {
-          fields: ["contact", "roles"],
-          roleId: role.id,
-          q: search.trim() || undefined,
-        })
-        .then(setMembers)
-        .catch(() => setError("Failed to load members."));
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [tournamentId, role.id, search, loadKey]);
+    membersApi
+      .query(tournamentId, { fields: ["contact", "roles"], role_id: role.id })
+      .then(setMembers)
+      .catch(() => setError("Failed to load members."));
+  }, [tournamentId, role.id, loadKey]);
+  const shown = members?.filter((m) => matchesMemberSearch(m, search)) ?? null;
 
   function refetch() {
     setLoadKey((k) => k + 1);
@@ -144,9 +138,9 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
           overflow: "hidden",
         }}
       >
-        {members === null ? (
+        {shown === null ? (
           <LoadingState context="section" />
-        ) : members.length === 0 ? (
+        ) : shown.length === 0 ? (
           <p
             style={{
               fontFamily: "var(--font-sans)",
@@ -158,7 +152,7 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
             {search ? "No members match your search." : "No members hold this role yet."}
           </p>
         ) : (
-          members.map((m, i) => {
+          shown.map((m, i) => {
             const name =
               `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || m.user.email;
             const memberLocked = outranksActor(m);
@@ -170,7 +164,7 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
                   alignItems: "center",
                   gap: "10px",
                   padding: "10px 12px",
-                  borderBottom: i === members.length - 1 ? "none" : "1px solid var(--color-border)",
+                  borderBottom: i === shown.length - 1 ? "none" : "1px solid var(--color-border)",
                 }}
               >
                 <AvatarCircle user={m.user} size={30} />

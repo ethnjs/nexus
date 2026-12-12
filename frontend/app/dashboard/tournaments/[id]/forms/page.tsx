@@ -3,8 +3,10 @@
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { copyFormLink, FormActionsMenu } from "@/components/forms/FormActionsMenu";
+import { RunImportModal } from "@/components/forms/import/RunImportModal";
 import { CreatorHoverCard } from "@/components/tournament/CreatorHoverCard";
 import { FormFlowModal } from "@/components/tournament/forms/flow/FormFlowModal";
+import { ImportFormModal } from "@/components/tournament/forms/ImportFormModal";
 import { NewFormModal } from "@/components/tournament/forms/NewFormModal";
 import { PrerequisitesModal } from "@/components/tournament/forms/PrerequisitesModal";
 import { Badge } from "@/components/ui/Badge";
@@ -12,7 +14,14 @@ import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconForms, IconLink, IconLock, IconMembers, IconPlus } from "@/components/ui/Icons";
+import {
+  IconForms,
+  IconLink,
+  IconLock,
+  IconMembers,
+  IconPlus,
+  IconUpload,
+} from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import table from "@/components/ui/Table.module.css";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -22,6 +31,8 @@ import {
   type FormListItem,
   type FormStatus,
   formsApi,
+  type ImportSource,
+  importsApi,
   rolesApi,
 } from "@/lib/api";
 import { type FormActionOption, formStatusActions } from "@/lib/forms/formStatusActions";
@@ -37,7 +48,7 @@ import { useToast } from "@/lib/useToast";
 // Name / Status / Prerequisites / Creator / Responses / Updated / Actions.
 // Actions is fixed, not auto: each row is its own grid, so a width that
 // followed the row's content would misalign rows.
-const FORM_ROW_COLUMNS = "minmax(0, 2fr) 100px minmax(0, 1.2fr) 140px 90px 100px 100px";
+const FORM_ROW_COLUMNS = "minmax(0, 2fr) 100px minmax(0, 1.2fr) 140px 90px 100px 130px";
 
 const STATUS_BADGE_VARIANT: Record<FormStatus, "warning" | "confirmed" | "removed"> = {
   draft: "warning",
@@ -52,6 +63,7 @@ function FormRow({
   onAllowEditsChange,
   onOnboardingChange,
   onEditPrerequisites,
+  onRunImport,
   lockedReason,
 }: {
   form: FormListItem;
@@ -60,9 +72,12 @@ function FormRow({
   onAllowEditsChange: (formId: string, allow: boolean) => void;
   onOnboardingChange: () => void;
   onEditPrerequisites: (form: FormListItem) => void;
+  /** Absent without permission to import. */
+  onRunImport?: (form: FormListItem) => void;
   lockedReason?: string;
 }) {
   const summary = prerequisiteSummary(form.prerequisites, roleLabel);
+  const isImport = form.kind === "import";
   const { show } = useToast();
 
   async function copyLink() {
@@ -100,7 +115,7 @@ function FormRow({
             Onboarding #{form.onboarding_order}
           </Badge>
         )}
-        {!form.allow_response_edits && (
+        {!form.allow_response_edits && !isImport && (
           <span style={{ flexShrink: 0, display: "flex" }}>
             <Tooltip
               variant="info"
@@ -114,9 +129,15 @@ function FormRow({
           </span>
         )}
       </span>
-      <Badge variant={STATUS_BADGE_VARIANT[form.status]} style={{ justifySelf: "center" }}>
-        {form.status}
-      </Badge>
+      {isImport && form.status === "draft" ? (
+        <Badge variant="default" style={{ justifySelf: "center" }}>
+          Import
+        </Badge>
+      ) : (
+        <Badge variant={STATUS_BADGE_VARIANT[form.status]} style={{ justifySelf: "center" }}>
+          {form.status}
+        </Badge>
+      )}
       <span
         title={summary ?? undefined}
         style={{
@@ -176,20 +197,37 @@ function FormRow({
         >
           <IconMembers size={14} />
         </Button>
+        {isImport && onRunImport && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            iconOnly
+            title={
+              lockedReason ??
+              (form.status === "draft" ? "Run import" : "Restore the form to draft to import.")
+            }
+            disabled={!!lockedReason || form.status !== "draft"}
+            onClick={() => onRunImport(form)}
+          >
+            <IconUpload size={14} />
+          </Button>
+        )}
         <Button
           type="button"
           variant="secondary"
           size="sm"
           iconOnly
-          title={form.status === "published" ? "Copy link" : "Publish the form to share its link."}
-          disabled={form.status !== "published"}
+          title="Copy link"
           onClick={copyLink}
         >
           <IconLink size={14} />
         </Button>
         <FormActionsMenu
           form={form}
-          items={["edit", "preview", "prerequisites", "allow-edits", "onboarding"]}
+          items={
+            isImport ? ["edit"] : ["edit", "preview", "prerequisites", "allow-edits", "onboarding"]
+          }
           // Which moves exist depends on the status and on whether anyone has
           // responded — the same rules the builder's status menu uses.
           statusActions={formStatusActions(form, lockedReason)}
@@ -212,6 +250,7 @@ function FormTable({
   onAllowEditsChange,
   onOnboardingChange,
   onEditPrerequisites,
+  onRunImport,
   lockedReason,
 }: {
   forms: FormListItem[];
@@ -220,6 +259,7 @@ function FormTable({
   onAllowEditsChange: (formId: string, allow: boolean) => void;
   onOnboardingChange: () => void;
   onEditPrerequisites: (form: FormListItem) => void;
+  onRunImport?: (form: FormListItem) => void;
   lockedReason?: string;
 }) {
   return (
@@ -248,6 +288,7 @@ function FormTable({
             onAllowEditsChange={onAllowEditsChange}
             onOnboardingChange={onOnboardingChange}
             onEditPrerequisites={onEditPrerequisites}
+            onRunImport={onRunImport}
             lockedReason={lockedReason}
           />
         ))}
@@ -264,11 +305,20 @@ export default function FormsPage() {
   const { membership, hasPermission, loading: membershipLoading } = useMyMembership();
   const canManageForms =
     currentUser?.role === "admin" || !!membership?.is_owner || hasPermission("manage_forms");
+  // Imports also create members, so they need both permissions.
+  const canImport =
+    currentUser?.role === "admin" ||
+    !!membership?.is_owner ||
+    (hasPermission("manage_forms") && hasPermission("manage_members"));
   const { isArchived, archivedReason } = useArchiveLock();
 
   const [forms, setForms] = useState<FormListItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [runTarget, setRunTarget] = useState<{ form: FormListItem; source: ImportSource } | null>(
+    null,
+  );
   // The overview's setup checklist links here with ?flow=onboarding.
   const [showFlow, setShowFlow] = useState(useSearchParams().get("flow") === "onboarding");
   const [deleteTarget, setDeleteTarget] = useState<FormListItem | null>(null);
@@ -340,6 +390,15 @@ export default function FormsPage() {
     }
   }
 
+  async function handleRunImport(form: FormListItem) {
+    try {
+      const settings = await importsApi.getSettings(form.id);
+      setRunTarget({ form, source: settings.source });
+    } catch (err) {
+      show(err instanceof ApiError ? err.message : "Failed to load the import.", "error");
+    }
+  }
+
   function handleAllowEditsChange(formId: string, allow: boolean) {
     setForms(
       (prev) =>
@@ -352,6 +411,7 @@ export default function FormsPage() {
   function handleCreated(form: Form) {
     window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
     setCreating(false);
+    setImporting(false);
     // The builder opened in the other tab, so this list would otherwise sit
     // here without the row that was just created.
     loadForms();
@@ -365,6 +425,18 @@ export default function FormsPage() {
         <Button type="button" variant="secondary" size="md" onClick={() => setShowFlow(true)}>
           Form flow
         </Button>
+        {canImport && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => setImporting(true)}
+            disabled={isArchived}
+            title={archivedReason}
+          >
+            <IconUpload size={14} /> Import
+          </Button>
+        )}
         <Button
           type="button"
           variant="primary"
@@ -397,16 +469,30 @@ export default function FormsPage() {
           title="No forms yet"
           description="Create a form to start collecting responses from members."
           action={
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              onClick={() => setCreating(true)}
-              disabled={isArchived}
-              title={archivedReason}
-            >
-              <IconPlus size={14} /> New Form
-            </Button>
+            <div style={{ display: "flex", gap: "8px" }}>
+              {canImport && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setImporting(true)}
+                  disabled={isArchived}
+                  title={archivedReason}
+                >
+                  <IconUpload size={14} /> Import
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setCreating(true)}
+                disabled={isArchived}
+                title={archivedReason}
+              >
+                <IconPlus size={14} /> New Form
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -416,6 +502,7 @@ export default function FormsPage() {
           onAllowEditsChange={handleAllowEditsChange}
           onOnboardingChange={loadForms}
           onEditPrerequisites={setPrerequisiteTarget}
+          onRunImport={canImport ? handleRunImport : undefined}
           roleLabel={(id) => roleLabels.get(id) ?? "a deleted role"}
           lockedReason={archivedReason}
         />
@@ -456,7 +543,7 @@ export default function FormsPage() {
       {showFlow && (
         <FormFlowModal
           tournamentId={tournamentId}
-          forms={forms}
+          forms={forms.filter((f) => f.kind !== "import")}
           lockedReason={archivedReason}
           onClose={() => setShowFlow(false)}
           onChanged={loadForms}
@@ -467,6 +554,32 @@ export default function FormsPage() {
         <NewFormModal
           tournamentId={tournamentId}
           onClose={() => setCreating(false)}
+          onCreated={handleCreated}
+        />
+      )}
+
+      {runTarget && (
+        <RunImportModal
+          tournamentId={tournamentId}
+          formId={runTarget.form.id}
+          source={runTarget.source}
+          onClose={() => setRunTarget(null)}
+          onSourceRead={(report) => {
+            if (report && !report.dry_run) loadForms();
+          }}
+          onSettingsChange={(settings) =>
+            setRunTarget((target) => target && { ...target, source: settings.source })
+          }
+          onViewResponses={() =>
+            window.open(`/forms/${runTarget.form.id}/responses`, "_blank", "noopener,noreferrer")
+          }
+        />
+      )}
+
+      {importing && (
+        <ImportFormModal
+          tournamentId={tournamentId}
+          onClose={() => setImporting(false)}
           onCreated={handleCreated}
         />
       )}

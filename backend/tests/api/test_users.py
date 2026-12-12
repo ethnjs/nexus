@@ -2,6 +2,8 @@
 
 from datetime import timedelta
 
+import pytest
+
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.models.models import (
     EmailCode,
@@ -12,7 +14,7 @@ from app.models.models import (
     UserCompetitionExperience,
     UserVolunteerExperience,
 )
-from tests.conftest import end_on_local_day, form_response, grant_role, login
+from tests.conftest import end_tournament, form_response, grant_role, login
 
 VALID_PHONE = "9495551234"
 
@@ -175,6 +177,19 @@ class TestAdminUpdateUser:
         res = client.patch(f"/admin/users/{alice.id}/", json={"status": "deactivated"})
         assert res.status_code == 200
         assert res.json()["status"] == "deactivated"
+
+    def test_accounts_cannot_be_moved_into_or_out_of_invited(self, client, admin_user, db):
+        alice = _db_user(db)
+        alice.status = "invited"
+        bob = _db_user(db, email="bob@example.com")
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        res = client.patch(f"/admin/users/{alice.id}/", json={"status": "active"})
+        assert res.status_code == 400
+        res = client.patch(f"/admin/users/{bob.id}/", json={"status": "invited"})
+        assert res.status_code == 400
+        db.expire_all()
+        assert (db.get(User, alice.id).status, db.get(User, bob.id).status) == ("invited", "active")
 
     def test_disabled_user_cannot_login(self, client, admin_user, db):
         # Confirms disabling actually revokes access, not just flips a flag
@@ -441,19 +456,27 @@ class TestUserTournamentMemberships:
     def test_profile_lists_memberships_with_roles(
         self, client, admin_user, other_user, td_tournament, db
     ):
+        """Upcoming tournaments too, which only admins see."""
         grant_role(db, td_tournament, other_user, "Runner")
-        end_on_local_day(db, td_tournament, "America/Los_Angeles", 1)
         login(client, "admin@test.com", "adminpass")
         memberships = client.get(f"/admin/users/{other_user.id}/").json()["tournament_memberships"]
         here = next(m for m in memberships if m["tournament_id"] == td_tournament.id)
         assert here["tournament_name"] == td_tournament.name
-        assert here["has_ended"] is True
+        assert here["has_ended"] is False
         assert here["assignments"] == [{"role": "Runner", "event": None}]
 
-    def test_own_full_profile_lists_memberships(self, client, td_user, td_tournament):
+    def test_own_full_profile_lists_only_ended_tournaments(
+        self, client, db, td_user, td_tournament
+    ):
         login(client, "td@test.com", "tdpass")
-        memberships = client.get("/users/me/?full=true").json()["tournament_memberships"]
-        assert td_tournament.id in [m["tournament_id"] for m in memberships]
+
+        def listed() -> list[int]:
+            memberships = client.get("/users/me/?full=true").json()["tournament_memberships"]
+            return [m["tournament_id"] for m in memberships]
+
+        assert td_tournament.id not in listed()
+        end_tournament(db, td_tournament)
+        assert td_tournament.id in listed()
 
 
 class TestMyDisplayConfig:
@@ -626,22 +649,15 @@ class TestAdminTransferOwnerless:
 
 
 class TestAdminSendPasswordReset:
-    def test_admin_can_send_reset(self, client, admin_user, db, mock_send_email):
-        alice = _db_user(db)
+    @pytest.mark.parametrize("password", [hash_password("Password@1"), None])
+    def test_admin_can_send_reset(self, client, admin_user, db, mock_send_email, password):
+        alice = _db_user(db, hashed_password=password)
         login(client, "admin@test.com", "adminpass")
         res = client.post(f"/admin/users/{alice.id}/password-reset/")
         assert res.status_code == 200
         to, subject = mock_send_email.call_args.args[:2]
         assert to == alice.email
         assert subject == "Reset your password on NEXUS"
-
-    def test_user_without_password_rejected(self, client, admin_user, db, mock_send_email):
-        """No password means the account was never set up — that needs the
-        account-setup invite, not a reset."""
-        alice = _db_user(db, hashed_password=None)
-        login(client, "admin@test.com", "adminpass")
-        assert client.post(f"/admin/users/{alice.id}/password-reset/").status_code == 400
-        assert not mock_send_email.called
 
     def test_deactivated_user_allowed(self, client, admin_user, db, mock_send_email):
         """Status isn't a gate — reset-then-reactivate is a real sequence."""

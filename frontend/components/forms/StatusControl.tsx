@@ -11,19 +11,24 @@ export function StatusControl({
   onUpdated,
   onDeleted,
   lockedReason,
+  action,
 }: {
   form: Form;
   onUpdated: (form: Form) => void;
   onDeleted: () => void;
   /** Set when no status move may run at all (archived tournament). */
   lockedReason?: string;
+  /** Takes the primary segment, moving every status move into the menu. */
+  action?: { label: string; onClick: () => void; disabledReason?: string };
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
 
   // The rules for which moves exist live in formStatusActions, shared with
   // the forms table; this only runs them.
-  const [primary, ...rest] = formStatusActions(form, lockedReason);
+  const moves = formStatusActions(form, lockedReason);
+  const primary = action ? null : moves[0];
+  const rest = action ? moves : moves.slice(1);
 
   async function run(option: FormActionOption) {
     setError(undefined);
@@ -59,15 +64,15 @@ export function StatusControl({
   return (
     <div
       style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px" }}
-      title={lockedReason}
+      title={lockedReason ?? (primary ? undefined : action?.disabledReason)}
     >
       <SplitButton
-        label={primary.label}
+        label={primary ? primary.label : (action?.label ?? "")}
         variant="primary"
         size="md"
         loading={busy}
-        primaryDisabled={!!primary.disabledReason}
-        onClick={() => run(primary)}
+        primaryDisabled={!!(primary ? primary.disabledReason : action?.disabledReason)}
+        onClick={() => (primary ? run(primary) : action?.onClick())}
         options={options}
       />
       {error && (

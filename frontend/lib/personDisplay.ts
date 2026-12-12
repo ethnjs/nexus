@@ -22,8 +22,10 @@ export function personRoles(ref: PersonRef) {
 
 // For a real user object rather than a reference — the callers that hold a
 // full membership or user keep the email fallback, since they have one.
-export function userName(user: UserSlim): string {
-  return `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() || user.email;
+export function userName(
+  user: Pick<UserSlim, "first_name" | "last_name"> & { email: string | null },
+): string {
+  return `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() || (user.email ?? "");
 }
 
 type EducationFields = Pick<UserFull, "student_status" | "university" | "year_level" | "employer">;

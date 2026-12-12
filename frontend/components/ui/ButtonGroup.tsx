@@ -26,6 +26,8 @@ interface ButtonGroupProps {
       in a plain form where nothing wants the click — it exists for read-only
       question previews, whose container turns a click into "edit this". */
   clickThrough?: boolean;
+  /** Shown above the group, styled like Input's label. */
+  label?: string;
 }
 
 // Selected/unselected options rendered as primary/secondary Buttons — the
@@ -40,11 +42,12 @@ export function ButtonGroup({
   locked = false,
   fullWidth = false,
   clickThrough = false,
+  label,
 }: ButtonGroupProps) {
   const selected = Array.isArray(value) ? value : [value];
   const passThrough = locked && clickThrough;
 
-  return (
+  const group = (
     // wrap so a row that outgrows its container drops to a second line
     // instead of overflowing it — six shirt sizes don't fit a phone width.
     <div
@@ -125,6 +128,24 @@ export function ButtonGroup({
           </span>
         );
       })}
+    </div>
+  );
+  if (!label) return group;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <span
+        style={{
+          fontFamily: "var(--font-sans)",
+          fontSize: "11px",
+          fontWeight: 600,
+          textTransform: "uppercase",
+          letterSpacing: "0.07em",
+          color: "var(--color-text-tertiary)",
+        }}
+      >
+        {label}
+      </span>
+      {group}
     </div>
   );
 }

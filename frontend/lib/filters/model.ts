@@ -43,9 +43,11 @@ export interface FilterField<Row = never> {
   /** Chips only: each picked value can be narrowed to some of these, stored
    *  as "{value}:{scope}" (a role held on Day 1). */
   scopes?: FilterOptionItem[];
-  /** Event preferences: a rank condition rides along with the events, as
-   *  one more value, "rank:{op}:{n}". */
+  /** Ranked answers: the operator picker also bounds the rank ("ranked any
+   *  of in the top 3"), stored as one more value, "rank:{op}:{n}". */
   rank?: boolean;
+  /** "Is any of" takes typed values, for answers with no options to pick. */
+  freeText?: boolean;
   /** Wording for an operator where the stock one reads oddly ("is empty"
    *  on lunch is "not answered"). */
   opLabels?: Partial<Record<FilterOp, string>>;
@@ -58,6 +60,9 @@ export const OP_LABELS: Record<FilterOp, string> = {
   any_of: "is any of",
   all_of: "is all of",
   none_of: "is none of",
+  contains_any_of: "contains any of",
+  contains_all_of: "contains all of",
+  contains_none_of: "contains none of",
   empty: "is empty",
   not_empty: "is not empty",
   before: "is before",
@@ -71,6 +76,11 @@ const SINGLE_OP_LABELS: Partial<Record<FilterOp, string>> = { any_of: "is", none
 
 export const VALUELESS_OPS: ReadonlySet<FilterOp> = new Set(["empty", "not_empty"]);
 export const DAY_COUNT_OPS: ReadonlySet<FilterOp> = new Set(["within_last", "within_next"]);
+export const CONTAINS_OPS: ReadonlySet<FilterOp> = new Set([
+  "contains_any_of",
+  "contains_all_of",
+  "contains_none_of",
+]);
 
 export function opLabel(field: FilterField<never> | undefined, op: FilterOp, count = 2): string {
   const custom = field?.opLabels?.[op];
@@ -106,6 +116,8 @@ export function isConditionComplete(
   if (DAY_COUNT_OPS.has(condition.op)) return /^\d+$/.test(condition.values[0] ?? "");
   if (condition.op === "between")
     return condition.values.length === 2 && condition.values.some(Boolean);
+  const rank = rankOf(condition);
+  if (rank && !/^\d+$/.test(rank.n)) return false;
   return condition.values.length > 0;
 }
 
@@ -124,13 +136,58 @@ export function filterUses(filter: FilterGroup | null | undefined, key: string):
 }
 
 export const RANK_PREFIX = "rank:";
-export const RANK_OPS = [
-  { value: "lt", label: "<" },
-  { value: "le", label: "≤" },
-  { value: "eq", label: "=" },
-  { value: "ge", label: "≥" },
-  { value: "gt", label: ">" },
-];
+const RANK_SYMBOLS: Record<string, string> = { lt: "<", le: "≤", eq: "=", ge: "≥", gt: ">" };
+
+/** A row's rank bound, from its "rank:{op}:{n}" value. */
+export function rankOf(condition: FilterCondition): { op: string; n: string } | null {
+  const value = condition.values.find((v) => v.startsWith(RANK_PREFIX));
+  if (!value) return null;
+  const [op = "", n = ""] = value.slice(RANK_PREFIX.length).split(":");
+  return { op, n };
+}
+
+// The bounds the operator picker offers beside each operator. A saved row
+// holding another one (lt, ge, gt) still filters and is listed as it is.
+const RANK_BOUNDS: Partial<Record<FilterOp, { op: string; label: string }[]>> = {
+  any_of: [
+    { op: "le", label: "in the top" },
+    { op: "eq", label: "at exactly" },
+  ],
+  none_of: [{ op: "le", label: "in the top" }],
+};
+
+/** A rank field's operator picker entry: the operator, plus ":{rank op}" when bounded. */
+export function rankEntryKey(condition: FilterCondition): string {
+  const rank = rankOf(condition);
+  return rank ? `${condition.op}:${rank.op}` : condition.op;
+}
+
+function rankEntryLabel(field: FilterField<never>, op: FilterOp, rankOp: string | null): string {
+  const base = opLabel(field, op);
+  if (!rankOp) return base;
+  const bound = RANK_BOUNDS[op]?.find((b) => b.op === rankOp)?.label;
+  return `${base} ${bound ?? `at rank ${RANK_SYMBOLS[rankOp] ?? rankOp}`}`;
+}
+
+/** A rank field's operator picker: each operator, then its rank bounds. */
+export function rankEntries(
+  field: FilterField<never>,
+  condition: FilterCondition,
+): { value: string; label: string }[] {
+  const entries = field.ops.flatMap((op) => [
+    { value: op, label: opLabel(field, op) },
+    ...(RANK_BOUNDS[op] ?? []).map((bound) => ({
+      value: `${op}:${bound.op}`,
+      label: rankEntryLabel(field, op, bound.op),
+    })),
+  ]);
+  const current = rankEntryKey(condition);
+  const rank = rankOf(condition);
+  if (rank && !entries.some((entry) => entry.value === current)) {
+    entries.push({ value: current, label: rankEntryLabel(field, condition.op, rank.op) });
+  }
+  return entries;
+}
 
 /** What a row still needs before it can filter, or null if nothing. A row
  *  with no field yet is simply dropped, so it needs nothing. */
@@ -145,6 +202,9 @@ export function conditionProblem(
   if (condition.op === "before" || condition.op === "after") return "Pick a date.";
   if (DAY_COUNT_OPS.has(condition.op)) return "Enter a number of days.";
   if (condition.op === "between") return "Pick a start or end time.";
+  const rank = rankOf(condition);
+  if (rank && !/^\d+$/.test(rank.n)) return "Enter a rank.";
+  if (CONTAINS_OPS.has(condition.op) || field.freeText) return "Type at least one value.";
   return "Pick at least one value.";
 }
 
@@ -230,21 +290,23 @@ export function describeCondition(
   const options = group?.options ?? field.options ?? [];
   const labelOf = (value: string) =>
     options.find((option) => option.value === value)?.label ?? value;
-  const named = condition.values.map((value) => {
-    if (value.startsWith(RANK_PREFIX)) {
-      const [op, n] = value.slice(RANK_PREFIX.length).split(":");
-      return `rank ${RANK_OPS.find((o) => o.value === op)?.label ?? op} ${n}`;
-    }
-    const [base, scope] = value.split(":");
-    const scopeLabel = scope && field.scopes?.find((s) => s.value === scope)?.label;
-    return scopeLabel ? `${labelOf(base)} (${scopeLabel})` : labelOf(value);
-  });
-  const verb = opLabel(field, condition.op, named.length);
+  const named = condition.values
+    .filter((value) => !value.startsWith(RANK_PREFIX))
+    .map((value) => {
+      const [base, scope] = value.split(":");
+      const scopeLabel = scope && field.scopes?.find((s) => s.value === scope)?.label;
+      return scopeLabel ? `${labelOf(base)} (${scopeLabel})` : labelOf(value);
+    });
+  const rank = rankOf(condition);
+  const verb = rank
+    ? `${rankEntryLabel(field, condition.op, rank.op)} ${rank.n}`
+    : opLabel(field, condition.op, named.length);
   if (VALUELESS_OPS.has(condition.op)) return `${subject} ${verb}`;
   if (DAY_COUNT_OPS.has(condition.op)) return `${subject} ${verb} ${named[0] ?? "…"} days`;
   if (condition.op === "between") {
     const [from, to] = condition.values;
     return `${subject} ${verb} ${from ? formatTimeOfDay(from) : "…"}–${to ? formatTimeOfDay(to) : "…"}`;
   }
-  return named.length > 0 ? `${subject} ${verb} ${named.join(", ")}` : `${subject} ${verb} …`;
+  if (named.length > 0) return `${subject} ${verb} ${named.join(", ")}`;
+  return rank ? `${subject} ${verb}` : `${subject} ${verb} …`;
 }

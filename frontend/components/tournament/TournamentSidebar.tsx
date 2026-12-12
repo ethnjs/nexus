@@ -22,10 +22,6 @@ interface TournamentSidebarProps {
   tournamentId: string | number;
 }
 
-/**
- * The tournament rail's item set. Sheets is deliberately absent: the route
- * still exists, but the feature is deprecated.
- */
 export function TournamentSidebar({ tournamentId }: TournamentSidebarProps) {
   const base = `/dashboard/tournaments/${tournamentId}`;
   const settingsBase = `${base}/settings`;

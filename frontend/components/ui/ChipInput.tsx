@@ -51,6 +51,8 @@ interface ChipInputProps {
   autoFocus?: boolean;
   /** Optional control rendered inside each chip, e.g. a status dropdown. */
   renderChipTrailing?: (chip: string) => ReactNode;
+  /** Space types a space instead of ending the chip, for phrases. */
+  allowSpaces?: boolean;
 }
 
 const STATUS_STYLES: Record<ChipStatus, { background: string; color: string; border: string }> = {
@@ -166,6 +168,7 @@ export function ChipInput({
   onClear,
   renderChipTrailing,
   autoFocus,
+  allowSpaces,
 }: ChipInputProps) {
   const inputId = useId();
   const [draft, setDraft] = useState("");
@@ -193,7 +196,7 @@ export function ChipInput({
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" || e.key === "," || e.key === " ") {
+    if (e.key === "Enter" || e.key === "," || (e.key === " " && !allowSpaces)) {
       e.preventDefault();
       addChips(draft);
       setDraft("");

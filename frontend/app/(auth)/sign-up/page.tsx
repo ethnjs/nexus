@@ -1,13 +1,13 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { CredentialsForm } from "@/components/auth/CredentialsForm";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
-import { safeRedirectPath } from "@/lib/auth";
+import { safeRedirectPath, takeLinkedEmail } from "@/lib/auth";
 
 export default function SignUpPage() {
   return (
@@ -18,12 +18,22 @@ export default function SignUpPage() {
 }
 
 function SignUpContent() {
+  const searchParams = useSearchParams();
+  // An invitation email links here with the address its account was created under.
+  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
 
-  const searchParams = useSearchParams();
+  useEffect(() => {
+    const linked = takeLinkedEmail();
+    if (linked) {
+      setLinkedEmail(linked);
+      setEmail(linked);
+    }
+  }, []);
+
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const onboardingHref = redirect
     ? `/onboarding?redirect=${encodeURIComponent(redirect)}`
@@ -74,12 +84,15 @@ function SignUpContent() {
             subtitle="Volunteer at tournaments, or run your own."
           />
           <CredentialsForm
+            // Remounts once the linked email is read, so the password field takes focus.
+            key={linkedEmail ?? ""}
             email={email}
             onEmailChange={setEmail}
             onSubmit={handleRegister}
             submitLabel="Sign up"
             loading={loading}
             formError={formError}
+            focusPassword={!!linkedEmail}
           />
         </>
       )}

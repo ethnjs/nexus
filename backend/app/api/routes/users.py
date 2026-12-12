@@ -98,6 +98,7 @@ def list_users(
             # Loaded so the completeness check reads them rather than querying per user.
             selectinload(User.competition_experience),
             selectinload(User.volunteer_experience),
+            selectinload(User.oauth_identities),
         )
         .order_by(User.last_name, User.first_name)
         .all()
@@ -215,6 +216,19 @@ def admin_update_user(
                 detail="You cannot deactivate your own account here — use account settings",
             )
 
+    if updates.get("status") == "active" and user.status == "invited":
+        # It has no password yet; its owner activates it by signing up with that email.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An invited account becomes active when its owner signs up",
+        )
+    if updates.get("status") == "invited" and user.status != "invited":
+        # Invited accounts come from imports and guests; one set here could never be activated.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account can't be set to invited",
+        )
+
     # Deactivated and locked users lose their Discord roles; reactivated ones get them back.
     if "status" in updates and updates["status"] != user.status:
         mark_user_everywhere(db, user.id)
@@ -281,7 +295,6 @@ def admin_delete_user(
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
     responses={
-        400: {"description": "User has no password to reset"},
         429: {"description": "Reset requested too recently"},
     },
 )
@@ -301,15 +314,6 @@ def admin_send_password_reset(
     of the reset-then-reactivate sequence.
     """
     user = find_user_by_id(db, user_id)
-
-    # No password means the account was never set up — that needs the
-    # account-setup invite, not a reset. Same exclusion the public route makes.
-    if not user.hashed_password:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="User has no password set",
-        )
-
     token = create_verification_token(db, user.id, "password_reset")
     send_in_background(background_tasks, send_password_reset_email, user.email, token)
 

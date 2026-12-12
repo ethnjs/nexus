@@ -9,6 +9,7 @@ import logging
 
 from app.core.discord.build import Live, Plan, Snapshot, parse_roles, plan_server
 from app.core.discord.eligibility import DesiredMember
+from app.core.discord.layout import VERIFIED_KEY
 from app.services.discord.rest import DiscordRest
 
 log = logging.getLogger(__name__)
@@ -45,26 +46,29 @@ async def apply_member(
     member: dict,
     desired: DesiredMember | None,
     above_bot: set[str],
-) -> None:
+) -> bool:
     """Gives one member the managed roles and nickname in `desired`, or none of the managed roles
     if None, and takes away every other managed role, one role per call so roles NEXUS doesn't
     manage are never touched. Bots are left alone, and roles above the bot are skipped and added
-    to `above_bot`."""
+    to `above_bot`. Returns whether the member holds Verified afterwards."""
     if member["user"].get("bot"):
-        return
+        return False
     user_id = int(member["user"]["id"])
     managed = {role_id for role_id in snapshot.role_ids.values() if role_id in live.roles}
     keys = desired.role_keys if desired else set()
     wanted = {snapshot.role_ids[k] for k in keys if snapshot.role_ids.get(k) in managed}
     held = {int(r) for r in member["roles"]}
+    holds = set(held)
     for role_id in sorted(wanted - held):
         if live.below_bot(role_id):
             await rest.add_member_role(snapshot.guild_id, user_id, role_id)
+            holds.add(role_id)
         else:
             above_bot.add(live.roles[role_id].name)
     for role_id in sorted((held & managed) - wanted):
         if live.below_bot(role_id):
             await rest.remove_member_role(snapshot.guild_id, user_id, role_id)
+            holds.discard(role_id)
         else:
             above_bot.add(live.roles[role_id].name)
     nick = desired.nick if desired else None
@@ -74,6 +78,11 @@ async def apply_member(
         # A name Discord refuses mustn't fail the sync for everyone else in the server.
         if not await rest.edit_member_nick(snapshot.guild_id, user_id, nick):
             log.warning("Discord refused the nickname for %s in server %s", user_id, live.guild_id)
+    return holds_verified(snapshot, holds)
+
+
+def holds_verified(snapshot: Snapshot, role_ids: set[int]) -> bool:
+    return snapshot.role_ids.get(VERIFIED_KEY) in role_ids
 
 
 async def all_members(rest: DiscordRest, guild_id: int) -> list[dict]:

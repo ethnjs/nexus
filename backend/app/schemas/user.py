@@ -84,6 +84,7 @@ class AdminUserListResponse(AdminUserSlimResponse):
     university: UniversityResponse | None = None
     year_level: int | None = None
     employer: str | None = None
+    discord_username: str | None = None
     tournament_ids: list[int] = Field(default=[], validation_alias="memberships")
     # Set by the route; the same test as the dashboard's incomplete-profile banner.
     is_profile_complete: bool = False
@@ -164,6 +165,30 @@ class UserFullResponse(UserSlimResponse):
     shirt_size: str | None = None
     dietary_restriction: str | None = None
 
+    @field_validator("tournament_memberships", mode="before")
+    @classmethod
+    def _tournament_history(cls, v: Any) -> Any:
+        """Only tournaments the person joined that have ended. A pending import isn't one they
+        joined, and an upcoming tournament is still settling its roles; either would tell another
+        tournament's staff about it. A tournament with no dates hasn't ended."""
+        return [m for m in v if _joined(m) and m.tournament.has_ended]
+
+
+def _joined(membership: Any) -> bool:
+    return getattr(membership, "accepted_at", True) is not None
+
+
+class MemberUserRead(UserFullResponse):
+    """A member's user as staff see them. For a guest or pending member it's built from what
+    staff or an import entered (PersonAsUser): no account id, maybe no email, and experience as
+    free text, which is null for an account."""
+
+    id: int | None  # ty: ignore[incompatible-attribute-override]
+    email: EmailStr | None = None  # ty: ignore[incompatible-attribute-override]
+    discord_username: str | None = None
+    competition_experience_text: str | None = None
+    volunteer_experience_text: str | None = None
+
 
 class OwnedTournamentRef(BaseModel):
     id: int
@@ -178,6 +203,13 @@ class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
     # Read off User.tournaments. The admin delete confirmation lists these —
     # they survive the delete but are left without an owner.
     owned_tournaments: list[OwnedTournamentRef] = Field(default=[], validation_alias="tournaments")
+    discord_username: str | None = None
+
+    @field_validator("tournament_memberships", mode="before")
+    @classmethod
+    def _tournament_history(cls, v: Any) -> Any:
+        """Upcoming tournaments too: admins see every tournament anyway."""
+        return [m for m in v if _joined(m)]
 
 
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):

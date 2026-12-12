@@ -32,19 +32,17 @@ interface VolunteerExperienceSectionProps {
   onDelete?: (id: number) => Promise<void>;
 }
 
-/** One row per tournament that has ended, its roles and events listed together. */
+/** One row per tournament, its roles and events listed together. */
 export function membershipRows(memberships: UserTournamentMembership[]): VolunteerMembershipRow[] {
   const joined = (values: (string | null)[]) =>
     [...new Set(values.filter((v): v is string => !!v))].join(", ");
-  return memberships
-    .filter((m) => m.has_ended)
-    .map((m) => ({
-      key: `m-${m.tournament_id}`,
-      year: m.year === null ? "" : String(m.year),
-      tournament_name: m.short_name || m.tournament_name,
-      event_name: joined(m.assignments.map((a) => a.event)),
-      role: joined(m.assignments.map((a) => a.role)),
-    }));
+  return memberships.map((m) => ({
+    key: `m-${m.tournament_id}`,
+    year: m.year === null ? "" : String(m.year),
+    tournament_name: m.short_name || m.tournament_name,
+    event_name: joined(m.assignments.map((a) => a.event)),
+    role: joined(m.assignments.map((a) => a.role)),
+  }));
 }
 
 export function VolunteerExperienceSection({

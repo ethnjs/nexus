@@ -20,6 +20,7 @@ from app.core.tournament.permissions import (
     require_permission,
 )
 from app.core.tournament.tracks import (
+    attach_trackless_events,
     clear_track_venue,
     live_primary_track_count,
     sync_sole_track_name,
@@ -276,6 +277,12 @@ def get_track_venue_usage(
     return track_venue_usage(db, track.id)
 
 
+def _attach_trackless_events(db: Session, tournament_id: int) -> None:
+    moved_to = attach_trackless_events(db, tournament_id)
+    if moved_to is not None:
+        mark_servers(db, tournament_id, "structure", track_id=moved_to)
+
+
 # ---------------------------------------------------------------------------
 # DELETE /tournaments/{tournament_id}/tracks/{track_id}/
 #
@@ -323,6 +330,7 @@ def delete_track(
             )
         # Down to one live track: it now carries the tournament's name.
         sync_sole_track_name(db, tournament)
+        _attach_trackless_events(db, tournament_id)
         db.commit()
         return TournamentTrackDeleteResult(
             purged=False,
@@ -342,6 +350,7 @@ def delete_track(
     db.delete(track)
     db.flush()
     sync_sole_track_name(db, tournament)
+    _attach_trackless_events(db, tournament_id)
     db.commit()
     return TournamentTrackDeleteResult(purged=True, blocked_by=[], member_rows_deleted=member_rows)
 

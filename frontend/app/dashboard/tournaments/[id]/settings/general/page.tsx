@@ -8,7 +8,6 @@ import { ArchiveTournamentModal } from "@/components/tournament/settings/Archive
 import { DeleteTournamentModal } from "@/components/tournament/settings/DeleteTournamentModal";
 import { LeaveTournamentModal } from "@/components/tournament/settings/LeaveTournamentModal";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
-import { StaffInviteModal } from "@/components/tournament/settings/StaffInviteModal";
 import { TracksSection, useTrackEditor } from "@/components/tournament/settings/TracksSection";
 import { TransferOwnershipModal } from "@/components/tournament/settings/TransferOwnershipModal";
 import { TrackFields } from "@/components/tournament/TrackFields";
@@ -87,7 +86,6 @@ export default function GeneralSettingsPage() {
   const [showTransferModal, setShowTransferModal] = useState(false);
   const [showLeaveModal, setShowLeaveModal] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState(false);
-  const [showInviteModal, setShowInviteModal] = useState(false);
   const [pendingAgeToggle, setPendingAgeToggle] = useState<
     "collect_is_over_18" | "collect_is_over_21" | null
   >(null);
@@ -238,6 +236,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow label="Name">
             <Input
               fullWidth
+              font="sans"
               charset="alpha"
               locked={isArchived}
               value={draft.name}
@@ -248,6 +247,7 @@ export default function GeneralSettingsPage() {
           <SettingsRow label="Short name">
             <Input
               fullWidth
+              font="sans"
               charset="alpha"
               locked={isArchived}
               value={draft.short_name}
@@ -260,6 +260,7 @@ export default function GeneralSettingsPage() {
               getId={(s) => s}
               getLabel={(s) => s}
               allowFreeText={false}
+              font="sans"
               value={stateText}
               onChange={(text, matched) => {
                 setStateText(text);
@@ -275,6 +276,7 @@ export default function GeneralSettingsPage() {
               getId={(o) => o.value}
               getLabel={(o) => o.label}
               allowFreeText={false}
+              font="sans"
               value={levelText}
               onChange={(text, matched) => {
                 setLevelText(text);
@@ -285,24 +287,19 @@ export default function GeneralSettingsPage() {
             />
           </SettingsRow>
 
-          {/* The sole track's own fields, inline. A one-day tournament has no
-              use for a Tracks list of one row it can never delete, so its
-              when/where/what belongs with the rest of the tournament's
-              details. Same editor and same save path as advanced mode — only
-              the framing differs. */}
+          {/* The sole track's fields sit with the tournament's own details:
+              a Tracks list of one undeletable row would say nothing. */}
           {simpleMode && soleTrack && (
-            <div style={{ padding: "20px 0", borderBottom: "1px solid var(--color-border)" }}>
-              <TrackFields
-                draft={trackEditor.drafts[soleTrack.id] ?? EMPTY_TRACK_DRAFT}
-                errors={trackEditor.errors[soleTrack.id] ?? {}}
-                universities={trackEditor.universities}
-                roles={trackEditor.roles}
-                locked={isArchived}
-                timeZone={timeZone}
-                showPrimaryToggle={false}
-                onChange={(updates) => trackEditor.setDraft(soleTrack.id, updates)}
-              />
-            </div>
+            <TrackFields
+              draft={trackEditor.drafts[soleTrack.id] ?? EMPTY_TRACK_DRAFT}
+              errors={trackEditor.errors[soleTrack.id] ?? {}}
+              universities={trackEditor.universities}
+              roles={trackEditor.roles}
+              locked={isArchived}
+              timeZone={timeZone}
+              showPrimaryToggle={false}
+              onChange={(updates) => trackEditor.setDraft(soleTrack.id, updates)}
+            />
           )}
 
           {simpleMode && (
@@ -328,27 +325,6 @@ export default function GeneralSettingsPage() {
 
       {canEdit && !simpleMode && (
         <TracksSection editor={trackEditor} locked={isArchived} autoExpandKey={addedTrackKey} />
-      )}
-
-      {isOwnerOrAdmin && (
-        <SettingsSection title="Invites">
-          <SettingsRow
-            label="Invite staff"
-            helper={isArchived ? "Unarchive first to invite staff." : "Send a join link by email."}
-            alignEnd
-            last
-          >
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              disabled={isArchived}
-              onClick={() => setShowInviteModal(true)}
-            >
-              Invite staff
-            </Button>
-          </SettingsRow>
-        </SettingsSection>
       )}
 
       {canEdit && (
@@ -551,10 +527,6 @@ export default function GeneralSettingsPage() {
             setShowArchiveModal(false);
           }}
         />
-      )}
-
-      {showInviteModal && (
-        <StaffInviteModal tournamentId={tournamentId} onClose={() => setShowInviteModal(false)} />
       )}
 
       {pendingAgeToggle && (

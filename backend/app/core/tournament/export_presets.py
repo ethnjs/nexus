@@ -23,6 +23,7 @@ EXPORT_FIXED_COLUMNS = frozenset(
         "last_name",
         "email",
         "phone",
+        "discord",
         "affiliation",
         "year_level",
         "shirt_size",

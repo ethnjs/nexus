@@ -253,6 +253,7 @@ def test_unrequested_relationships_raise_instead_of_loading(db: Session, td_tour
     )
     with pytest.raises(InvalidRequestError):
         _ = membership.lunch_selections
+    assert membership.user is not None
     with pytest.raises(InvalidRequestError):
         _ = membership.user.memberships
     assert [role.label for role in membership.held_roles] == ["Tournament Director"]
@@ -261,11 +262,11 @@ def test_unrequested_relationships_raise_instead_of_loading(db: Session, td_tour
 def test_built_groups_are_the_ones_needing_a_builder_pass():
     """`built` means the raw ORM rows aren't the final value. Those builders
     mostly still read the relationship, so this is not the same as "has no
-    relationship" — custom and onboarding are the only groups with neither."""
+    relationship" — custom, onboarding and discord_servers are the groups with neither."""
     built = {name for name, group in GROUPS.items() if group.built}
-    assert built == {"lunch", "event_prefs", "custom", "onboarding"}
-    assert GROUPS["custom"].relationships == ()
-    assert GROUPS["onboarding"].relationships == ()
+    assert built == {"lunch", "event_prefs", "custom", "onboarding", "discord_servers"}
+    for name in ("custom", "onboarding", "discord_servers"):
+        assert GROUPS[name].relationships == ()
     # The other two need their rows loaded for the builder to read.
     assert GROUPS["lunch"].relationships == ("lunch_selections",)
     assert GROUPS["event_prefs"].relationships == ("event_preferences",)

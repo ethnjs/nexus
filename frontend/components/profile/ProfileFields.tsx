@@ -14,12 +14,13 @@ import { YEAR_LEVEL_OPTIONS } from "@/lib/personDisplay";
 const COMMON_PRONOUNS = ["he/him", "she/her", "they/them", "prefer not to say"];
 
 interface PronounsFieldProps {
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   error?: string;
 }
 
-export function PronounsField({ value, onChange, error }: PronounsFieldProps) {
+export function PronounsField({ value, onChange, error, label }: PronounsFieldProps) {
   return (
     <Combobox
       options={COMMON_PRONOUNS}
@@ -29,6 +30,8 @@ export function PronounsField({ value, onChange, error }: PronounsFieldProps) {
       allowFreeText
       placeholder="Type your pronouns..."
       error={error}
+      label={label}
+      font="sans"
       onChange={(text) => onChange(text)}
     />
   );
@@ -38,11 +41,12 @@ export function PronounsField({ value, onChange, error }: PronounsFieldProps) {
 // Student status
 // -------------------------------------------------------------------------
 interface StudentStatusFieldProps {
+  label?: string;
   value: STUDENT_STATUS | undefined;
   onChange: (value: STUDENT_STATUS) => void;
 }
 
-export function StudentStatusField({ value, onChange }: StudentStatusFieldProps) {
+export function StudentStatusField({ value, onChange, label }: StudentStatusFieldProps) {
   return (
     <Dropdown
       value={value ?? ""}
@@ -52,6 +56,7 @@ export function StudentStatusField({ value, onChange }: StudentStatusFieldProps)
         { value: "Graduate", label: "Graduate" },
         { value: "Non-Student", label: "Non-Student" },
       ]}
+      label={label}
       variant="primary"
       fullWidth
     />
@@ -76,13 +81,20 @@ export interface EducationErrors {
 }
 
 interface UniversityFieldProps {
+  label?: string;
   universities: University[];
   value: string;
   onChange: (text: string, universityId: number | null) => void;
   error?: string;
 }
 
-export function UniversityField({ universities, value, onChange, error }: UniversityFieldProps) {
+export function UniversityField({
+  universities,
+  value,
+  onChange,
+  error,
+  label,
+}: UniversityFieldProps) {
   return (
     <Combobox
       options={universities}
@@ -92,42 +104,49 @@ export function UniversityField({ universities, value, onChange, error }: Univer
       value={value}
       allowFreeText={false}
       error={error}
+      label={label}
+      font="sans"
       onChange={(text, matched) => onChange(text, matched ? matched.id : null)}
     />
   );
 }
 
 interface MajorFieldProps {
+  label?: string;
   value: string | undefined;
   onChange: (value: string) => void;
   error?: string;
 }
 
-export function MajorField({ value, onChange, error }: MajorFieldProps) {
+export function MajorField({ value, onChange, error, label }: MajorFieldProps) {
   return (
     <Input
       type="text"
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
       error={error}
+      label={label}
+      font="sans"
       fullWidth
     />
   );
 }
 
 interface YearLevelFieldProps {
+  label?: string;
   value: number | undefined;
   onChange: (value: number) => void;
   error?: string;
 }
 
-export function YearLevelField({ value, onChange, error }: YearLevelFieldProps) {
+export function YearLevelField({ value, onChange, error, label }: YearLevelFieldProps) {
   return (
     <Dropdown
       value={value !== undefined ? String(value) : ""}
       onChange={(v) => onChange(Number(v))}
       options={YEAR_LEVEL_OPTIONS}
       error={error}
+      label={label}
       variant="primary"
       fullWidth
     />
@@ -135,6 +154,7 @@ export function YearLevelField({ value, onChange, error }: YearLevelFieldProps) 
 }
 
 interface GraduationYearFieldProps {
+  label?: string;
   value: number | undefined;
   onChange: (value: number | undefined) => void;
   error?: string;
@@ -146,6 +166,7 @@ export function GraduationYearField({
   onChange,
   error,
   onValidate,
+  label,
 }: GraduationYearFieldProps) {
   return (
     <Input
@@ -159,6 +180,8 @@ export function GraduationYearField({
         onChange(raw ? Number(raw) : undefined);
       }}
       error={error}
+      label={label}
+      font="sans"
       fullWidth
     />
   );
@@ -168,18 +191,21 @@ export function GraduationYearField({
 // Employer
 // -------------------------------------------------------------------------
 interface EmployerFieldProps {
+  label?: string;
   value: string | undefined;
   onChange: (value: string) => void;
   error?: string;
 }
 
-export function EmployerField({ value, onChange, error }: EmployerFieldProps) {
+export function EmployerField({ value, onChange, error, label }: EmployerFieldProps) {
   return (
     <Input
       type="text"
       value={value ?? ""}
       onChange={(e) => onChange(e.target.value)}
       error={error}
+      label={label}
+      font="sans"
       fullWidth
     />
   );
@@ -212,16 +238,18 @@ export function YesNoField({ value, onChange, locked }: YesNoFieldProps) {
 // Shirt size
 // -------------------------------------------------------------------------
 interface ShirtSizeFieldProps {
+  label?: string;
   value: SHIRT_SIZE | undefined;
   onChange: (value: SHIRT_SIZE) => void;
 }
 
-export function ShirtSizeField({ value, onChange }: ShirtSizeFieldProps) {
+export function ShirtSizeField({ value, onChange, label }: ShirtSizeFieldProps) {
   return (
     <ButtonGroup
       options={["XS", "S", "M", "L", "XL", "XXL"].map((size) => ({ value: size, label: size }))}
       value={value ?? ""}
       onChange={(v) => onChange(v as SHIRT_SIZE)}
+      label={label}
     />
   );
 }
@@ -230,11 +258,25 @@ export function ShirtSizeField({ value, onChange }: ShirtSizeFieldProps) {
 // Dietary restriction text
 // -------------------------------------------------------------------------
 interface DietaryRestrictionFieldProps {
+  label?: string;
   value: string | undefined;
   onChange: (value: string) => void;
   error?: string;
 }
 
-export function DietaryRestrictionField({ value, onChange, error }: DietaryRestrictionFieldProps) {
-  return <Textarea value={value ?? ""} onChange={(e) => onChange(e.target.value)} error={error} />;
+export function DietaryRestrictionField({
+  value,
+  onChange,
+  error,
+  label,
+}: DietaryRestrictionFieldProps) {
+  return (
+    <Textarea
+      value={value ?? ""}
+      onChange={(e) => onChange(e.target.value)}
+      error={error}
+      label={label}
+      font="sans"
+    />
+  );
 }

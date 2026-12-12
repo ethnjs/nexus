@@ -660,25 +660,15 @@ function LunchField({ member, display }: FieldProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Custom fields — the tournament's own questions, by their key like the panel
+// Custom fields — one field per question, labelled by its key like the panel
 // ---------------------------------------------------------------------------
 function CustomFieldsField({ member, display }: FieldProps) {
   const answers = (member.custom_responses ?? []).filter((a) => customShown(display, a.field_key));
-  return (
-    <Field label="Custom Fields">
-      {answers.length === 0 ? (
-        <Muted>No answers</Muted>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-          {answers.map((answer) => (
-            <Value key={answer.field_key}>
-              {unslug(answer.field_key)}: {formatAnswer(answer.value)}
-            </Value>
-          ))}
-        </div>
-      )}
+  return answers.map((answer) => (
+    <Field key={answer.field_key} label={unslug(answer.field_key)}>
+      <Value>{formatAnswer(answer.value)}</Value>
     </Field>
-  );
+  ));
 }
 
 function AvailabilityField({ member, display, allShifts }: FieldProps) {

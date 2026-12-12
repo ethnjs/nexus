@@ -29,7 +29,7 @@ import { eventNameWithDivision } from "@/lib/eventDisplay";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { optionTrackAssignments } from "@/lib/forms/tournament/presets";
 import { formatDayLabel, formatTime, toDateInput, zoneHint } from "@/lib/timeFormat";
-import { isSimpleMode } from "@/lib/useTournament";
+import { soleTrackOf } from "@/lib/useTournament";
 
 type EntityFieldKey = "availability" | "event_preference" | "track_status";
 type Entity = TournamentShift | TournamentEvent;
@@ -63,6 +63,8 @@ interface EntityOptionsEditorProps {
       preset popover, which is where the missing track is both reported and
       fixed — so the pickers don't restate the error in a second place. */
   onRequireTrack?: () => void;
+  /** Fixes the rows (see OptionsEditor); only each row's pickers stay editable. */
+  labelsLockedReason?: string;
 }
 
 const STATUS_OPTIONS: { value: TrackStatus; label: string }[] = [
@@ -146,6 +148,7 @@ export function EntityOptionsEditor({
   trackStatusEnabled = false,
   allowArchive = false,
   onRequireTrack,
+  labelsLockedReason,
 }: EntityOptionsEditorProps) {
   const isEntity = fieldKey !== "track_status";
   const hasTracks = fieldKey === "track_status" || trackStatusEnabled;
@@ -153,7 +156,7 @@ export function EntityOptionsEditor({
   const tracks = tournament.tracks.filter((track) => !track.is_archived);
   // A simple tournament's one track has nothing to choose, so each option
   // just says what it sets that track to.
-  const soleTrack = isSimpleMode(tracks) ? tracks[0] : null;
+  const soleTrack = soleTrackOf(tracks);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [showPicker, setShowPicker] = useState(false);
   const existingEventIds = useMemo(
@@ -317,6 +320,7 @@ export function EntityOptionsEditor({
         displayStyle={displayStyle}
         branchTargets={branchTargets}
         errors={errors}
+        labelsLockedReason={labelsLockedReason}
         renderExtra={(option) => (
           <>
             {isEntity && (
@@ -356,7 +360,7 @@ export function EntityOptionsEditor({
           </>
         )}
       />
-      {fieldKey === "event_preference" && loaded.length > 0 && (
+      {fieldKey === "event_preference" && loaded.length > 0 && !labelsLockedReason && (
         <Button
           type="button"
           variant="secondary"

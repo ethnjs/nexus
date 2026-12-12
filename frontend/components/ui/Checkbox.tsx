@@ -7,9 +7,17 @@ interface CheckboxProps {
   locked?: boolean;
   /** Width/height in px. */
   size?: number;
+  /** For a checkbox with no visible label of its own, like a grid cell. */
+  ariaLabel?: string;
 }
 
-export function Checkbox({ checked, onChange, locked = false, size = 16 }: CheckboxProps) {
+export function Checkbox({
+  checked,
+  onChange,
+  locked = false,
+  size = 16,
+  ariaLabel,
+}: CheckboxProps) {
   const color = locked ? "var(--color-text-tertiary)" : "var(--color-text-secondary)";
 
   return (
@@ -17,6 +25,7 @@ export function Checkbox({ checked, onChange, locked = false, size = 16 }: Check
       type="checkbox"
       checked={checked}
       disabled={locked}
+      aria-label={ariaLabel}
       onChange={(e) => onChange(e.target.checked)}
       style={{
         appearance: "none",

@@ -212,20 +212,16 @@ export function FormActionsMenu({
         isDisabled={(item) =>
           typeof item !== "string"
             ? !!item.disabledReason
-            : item === "copy-link"
-              ? form.status !== "published"
-              : item === "onboarding"
-                ? !!onboardingLockedReason
-                : item === "allow-edits" && !!editsLockedReason
+            : item === "onboarding"
+              ? !!onboardingLockedReason
+              : item === "allow-edits" && !!editsLockedReason
         }
         disabledReason={(item) =>
           typeof item !== "string"
             ? item.disabledReason
-            : item === "copy-link"
-              ? "Publish the form to share its link."
-              : item === "onboarding"
-                ? onboardingLockedReason
-                : editsLockedReason
+            : item === "onboarding"
+              ? onboardingLockedReason
+              : editsLockedReason
         }
         onSelect={handleSelect}
         width="auto"

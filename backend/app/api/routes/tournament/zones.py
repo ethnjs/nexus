@@ -402,6 +402,9 @@ def list_zone_assignments(
         .options(
             joinedload(TournamentTrackAssignment.zone),
             joinedload(TournamentTrackAssignment.membership).joinedload(TournamentMembership.user),
+            joinedload(TournamentTrackAssignment.membership).selectinload(
+                TournamentMembership.person
+            ),
         )
         .filter(TournamentZone.tournament_id == tournament_id)
     )

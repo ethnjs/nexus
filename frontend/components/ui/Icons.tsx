@@ -92,24 +92,6 @@ export function IconVolunteers({ size = 18, ...props }: IconProps) {
   );
 }
 
-export function IconSheets({ size = 18, ...props }: IconProps) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="0 0 20 20"
-      fill="none"
-      style={{ flexShrink: 0, ...props.style }}
-      className={props.className}
-    >
-      <rect x="2" y="3" width="16" height="14" rx="2" stroke="currentColor" strokeWidth="1.5" />
-      <line x1="2" y1="8" x2="18" y2="8" stroke="currentColor" strokeWidth="1.5" />
-      <line x1="10" y1="8" x2="10" y2="17" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
 export function IconForms({ size = 18, ...props }: IconProps) {
   return (
     <svg
@@ -665,6 +647,24 @@ export function IconLock({ size = 14, ...props }: IconProps) {
   );
 }
 
+export function IconGavel({ size = 14, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 640 640"
+      style={props.style}
+      className={props.className}
+    >
+      <path
+        fill="currentColor"
+        d="M201.6 217.4L182.9 198.7C170.4 186.2 170.4 165.9 182.9 153.4L297.6 38.6C310.1 26.1 330.4 26.1 342.9 38.6L361.6 57.4C374.1 69.9 374.1 90.2 361.6 102.7L246.9 217.4C234.4 229.9 214.1 229.9 201.6 217.4zM308 275.7L276.6 244.3L388.6 132.3L508 251.7L396 363.7L364.6 332.3L132.6 564.3C117 579.9 91.7 579.9 76 564.3C60.3 548.7 60.4 523.4 76 507.7L308 275.7zM422.9 438.6C410.4 426.1 410.4 405.8 422.9 393.3L537.6 278.6C550.1 266.1 570.4 266.1 582.9 278.6L601.6 297.3C614.1 309.8 614.1 330.1 601.6 342.6L486.9 457.4C474.4 469.9 454.1 469.9 441.6 457.4L422.9 438.7z"
+      />
+    </svg>
+  );
+}
+
 export function IconEye({ size = 14, ...props }: IconProps) {
   return (
     <svg
@@ -1017,6 +1017,22 @@ export function IconInvite({ size = 16, ...props }: IconProps) {
   );
 }
 
+export function IconMail({ size = 16, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="64 128 512 384"
+      fill="currentColor"
+      style={{ flexShrink: 0, ...props.style }}
+      className={props.className}
+    >
+      <path d="M112 128C85.5 128 64 149.5 64 176C64 191.1 71.1 205.3 83.2 214.4L291.2 370.4C308.3 383.2 331.7 383.2 348.8 370.4L556.8 214.4C568.9 205.3 576 191.1 576 176C576 149.5 554.5 128 528 128L112 128zM64 260L64 448C64 483.3 92.7 512 128 512L512 512C547.3 512 576 483.3 576 448L576 260L377.6 408.8C343.5 434.4 296.5 434.4 262.4 408.8L64 260z" />
+    </svg>
+  );
+}
+
 export function IconWarning({ size = 16, ...props }: IconProps) {
   return (
     <svg
@@ -1322,7 +1338,8 @@ export function IconDiscord({
   variant = "blurple",
 }: {
   size?: number;
-  variant?: "blurple" | "inverse";
+  /** "current" takes the text color, like the other icons. */
+  variant?: "blurple" | "inverse" | "current";
 }) {
   return (
     <svg
@@ -1334,8 +1351,11 @@ export function IconDiscord({
       // presentation attributes, and an unresolved fill falls back to black.
       style={{
         flexShrink: 0,
-        fill:
-          variant === "inverse" ? "var(--color-discord-inverse)" : "var(--color-discord-blurple)",
+        fill: {
+          blurple: "var(--color-discord-blurple)",
+          inverse: "var(--color-discord-inverse)",
+          current: "currentColor",
+        }[variant],
       }}
     >
       <path d="M81.15,0c-1.2376,2.1973-2.3489,4.4704-3.3591,6.794-9.5975-1.4396-19.3718-1.4396-28.9945,0-.985-2.3236-2.1216-4.5967-3.3591-6.794-9.0166,1.5407-17.8059,4.2431-26.1405,8.0568C2.779,32.5304-1.6914,56.3725.5312,79.8863c9.6732,7.1476,20.5083,12.603,32.0505,16.0884,2.6014-3.4854,4.8998-7.1981,6.8698-11.0623-3.738-1.3891-7.3497-3.1318-10.8098-5.1523.9092-.6567,1.7932-1.3386,2.6519-1.9953,20.281,9.547,43.7696,9.547,64.0758,0,.8587.7072,1.7427,1.3891,2.6519,1.9953-3.4601,2.0457-7.0718,3.7632-10.835,5.1776,1.97,3.8642,4.2683,7.5769,6.8698,11.0623,11.5419-3.4854,22.3769-8.9156,32.0509-16.0631,2.626-27.2771-4.496-50.9172-18.817-71.8548C98.9811,4.2684,90.1918,1.5659,81.1752.0505l-.0252-.0505ZM42.2802,65.4144c-6.2383,0-11.4159-5.6575-11.4159-12.6535s4.9755-12.6788,11.3907-12.6788,11.5169,5.708,11.4159,12.6788c-.101,6.9708-5.026,12.6535-11.3907,12.6535ZM84.3576,65.4144c-6.2637,0-11.3907-5.6575-11.3907-12.6535s4.9755-12.6788,11.3907-12.6788,11.4917,5.708,11.3906,12.6788c-.101,6.9708-5.026,12.6535-11.3906,12.6535Z" />

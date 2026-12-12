@@ -206,7 +206,7 @@ export default function ZonesPage() {
   useEffect(() => {
     if (!canManageMembers) return;
     membersApi
-      .list(tournamentId)
+      .query(tournamentId)
       .then(setMembers)
       .catch(() => setMembers([]));
   }, [tournamentId, canManageMembers]);
@@ -890,7 +890,7 @@ export default function ZonesPage() {
                                 dayName={activeTrack.name}
                               />
                             ),
-                            searchText: `${userName(m.user)} ${m.user.email}`,
+                            searchText: `${userName(m.user)} ${m.user.email ?? ""}`,
                           };
                         })
                         .sort((a, b) => a.label.localeCompare(b.label))

@@ -113,7 +113,7 @@ function TournamentBuilderProvider({ form, children }: { form: Form; children: R
   );
 }
 
-function useTournamentBuilder(): TournamentBuilderData {
+export function useTournamentBuilder(): TournamentBuilderData {
   return useContext(TournamentBuilderContext);
 }
 
@@ -156,6 +156,7 @@ function PresetOptionsEditor({
   errors,
   allowArchive,
   onOpenAddon,
+  labelsLockedReason,
 }: AddonOptionsEditorProps) {
   const { tournament } = useTournamentBuilder();
   const kind = activePresetKind(field.field_key);
@@ -196,6 +197,7 @@ function PresetOptionsEditor({
       trackStatusEnabled={kind === "track_status" || !!field.config?.track_status_enabled}
       allowArchive={allowArchive}
       onRequireTrack={onOpenAddon}
+      labelsLockedReason={labelsLockedReason}
     />
   );
 }
@@ -215,7 +217,6 @@ function extendField(field: ExtendableField): FieldExtension {
     allowsCustomValues: allowsCustomValues(kind),
     allowsOther: false,
     // Ranking one event twice means nothing, and the backend rejects the config.
-    hideAllowDuplicates: kind === "event_preference",
     newOption: isEntityBackedPreset(kind) ? newEntityOption : undefined,
     keepsKeyOnDuplicate: true,
     OptionsEditor: kind === "lunch" ? undefined : PresetOptionsEditor,

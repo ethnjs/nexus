@@ -16,12 +16,34 @@ from __future__ import annotations
 
 import operator
 
-from sqlalchemy import and_, exists, func, or_, true
+from sqlalchemy import (
+    String,
+    Text,
+    and_,
+    cast,
+    exists,
+    func,
+    literal,
+    literal_column,
+    or_,
+    select,
+    true,
+)
+from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Query, aliased, joinedload
 
-from app.core.filter_conditions import FILTER_GROUP_OPS
+from app.core.filter_conditions import CONTAINS_OPS, FILTER_GROUP_OPS
+from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
+from app.core.tournament.display_config import FIELD_KEY_NAMESPACE
 from app.core.tournament.onboarding import onboarding_paths
 from app.models.models import (
+    Form,
+    FormAnswer,
+    FormField,
+    FormResponse,
+    MembershipPerson,
+    OAuthIdentity,
+    OAuthProvider,
     TournamentMembership,
     TournamentMembershipAvailability,
     TournamentMembershipEventPreference,
@@ -55,6 +77,10 @@ RANK_OPS = {
     "ge": operator.ge,
     "gt": operator.gt,
 }
+_JSONPATH_RANK_OPS = {"lt": "<", "le": "<=", "eq": "==", "ge": ">=", "gt": ">"}
+
+# A custom-response value meaning "picked Other", whatever was typed into it.
+OTHER = "__other__"
 
 # Lunch-only right-hand sentinels. "Unanswered" is the one thing an EXISTS
 # over stored rows can't say by naming a value, and none/not-none exist
@@ -74,6 +100,13 @@ STUDENT_STATUSES = ("Undergraduate", "Graduate")
 ONBOARDING_NOT_STARTED = "not_started"
 ONBOARDING_IN_PROGRESS = "in_progress"
 ONBOARDING_COMPLETE = "complete"
+
+# These overlap: an invited member, whose account was made for them and isn't claimed yet, is
+# also pending until they accept.
+MEMBER_STATUSES = ("member", "invited", "pending", "guest")
+JOIN_METHODS = ("join_code", "public", "manual", "import")
+DISCORD_LINKED = "linked"
+DISCORD_NOT_LINKED = "not_linked"
 
 
 def _university_short_name():
@@ -188,6 +221,14 @@ def _lunch_values_clause(pairs: list[tuple[str, str]]):
     return or_(*clauses) if clauses else None
 
 
+def _parse_rank(value: str) -> tuple[str, int] | None:
+    """The (op, n) of a "rank:{op}:{n}" value, or None if it isn't one."""
+    if not value.startswith(RANK_PREFIX):
+        return None
+    op, _, n = value[len(RANK_PREFIX) :].partition(":")
+    return (op, int(n)) if op in RANK_OPS and n.isdigit() else None
+
+
 def _event_preferences_clause(pairs: list[tuple[str, str]]):
     # An event ranked for one track says nothing about another, so the track
     # travels with the event. A track's rank condition (see RANK_PREFIX) is
@@ -199,9 +240,8 @@ def _event_preferences_clause(pairs: list[tuple[str, str]]):
         if not track_id.isdigit():
             continue
         if right.startswith(RANK_PREFIX):
-            op, _, n = right[len(RANK_PREFIX) :].partition(":")
-            if op in RANK_OPS and n.isdigit():
-                rank_by_track[int(track_id)] = (op, int(n))
+            if (rank := _parse_rank(right)) is not None:
+                rank_by_track[int(track_id)] = rank
         elif right == ANY or right.isdigit():
             events_by_track.setdefault(int(track_id), set()).add(right)
 
@@ -256,32 +296,50 @@ def _experience_clause(model, values: list[str] | None):
     return exists().where(condition)
 
 
+def _on_profile(condition):
+    """`condition(profile)` over the profile staff see: an accepted member's account, or what
+    was entered for a guest or pending member. Aliased so each EXISTS stays correlated on its
+    own row even when the name search has already joined a User into the outer query."""
+    user = aliased(User)
+    person = aliased(MembershipPerson)
+    return or_(
+        exists().where(
+            (user.id == TournamentMembership.user_id)
+            & TournamentMembership.accepted_at.is_not(None)
+            & condition(user)
+        ),
+        exists().where((person.membership_id == TournamentMembership.id) & condition(person)),
+    )
+
+
 def _affiliation_clause(session, values: list[str] | None):
     """The text the Affiliation column shows, matched without case: one value
     covers a student at a school and a non-student working at one by the same
     name. None for `values` asks for any affiliation at all."""
-    # Aliased so the EXISTS stays correlated on its own User even when the
-    # name search has already joined one into the outer query.
-    user = aliased(User)
     if values is None:
-        school = user.university_id.is_not(None)
-        employer = func.coalesce(func.trim(user.employer), "") != ""
+        school_ids = None
+        names: set[str] = set()
     else:
         names = {value.strip().lower() for value in values if value.strip()}
         if not names:
             return None
-        schools = session.query(University.id).filter(
+        school_ids = session.query(University.id).filter(
             func.lower(_university_short_name()).in_(names)
         )
-        school = user.university_id.in_(schools)
-        employer = func.lower(func.trim(user.employer)).in_(names)
-    return exists().where(
-        (user.id == TournamentMembership.user_id)
-        & or_(
-            user.student_status.in_(STUDENT_STATUSES) & school,
-            (user.student_status == "Non-Student") & employer,
+
+    def condition(profile):
+        if school_ids is None:
+            school = profile.university_id.is_not(None)
+            employer = func.coalesce(func.trim(profile.employer), "") != ""
+        else:
+            school = profile.university_id.in_(school_ids)
+            employer = func.lower(func.trim(profile.employer)).in_(names)
+        return or_(
+            profile.student_status.in_(STUDENT_STATUSES) & school,
+            (profile.student_status == "Non-Student") & employer,
         )
-    )
+
+    return _on_profile(condition)
 
 
 def _assignments_clause(track: str | None, values: list[str] | None):
@@ -300,22 +358,275 @@ def _assignments_clause(track: str | None, values: list[str] | None):
 
 
 def _year_levels_clause(values: list[str]):
-    user = aliased(User)
-    clauses = []
-    for value in values:
-        if value == YEAR_LEVEL_GRADUATE:
-            clauses.append(user.student_status == "Graduate")
-        elif value == YEAR_LEVEL_NON_STUDENT:
-            clauses.append(user.student_status == "Non-Student")
-        elif value.isdigit() and 1 <= int(value) <= MAX_YEAR_LEVEL:
-            year = int(value)
-            clauses.append(
-                (user.student_status == "Undergraduate")
-                & (user.year_level >= year if year == MAX_YEAR_LEVEL else user.year_level == year)
-            )
-    if not clauses:
+    def year_clauses(profile) -> list:
+        clauses = []
+        for value in values:
+            if value == YEAR_LEVEL_GRADUATE:
+                clauses.append(profile.student_status == "Graduate")
+            elif value == YEAR_LEVEL_NON_STUDENT:
+                clauses.append(profile.student_status == "Non-Student")
+            elif value.isdigit() and 1 <= int(value) <= MAX_YEAR_LEVEL:
+                year = int(value)
+                level = profile.year_level
+                clauses.append(
+                    (profile.student_status == "Undergraduate")
+                    & (level >= year if year == MAX_YEAR_LEVEL else level == year)
+                )
+        return clauses
+
+    if not year_clauses(User):
         return None
-    return exists().where((user.id == TournamentMembership.user_id) & or_(*clauses))
+    return _on_profile(lambda profile: or_(*year_clauses(profile)))
+
+
+def _status_clause(values: list[str]):
+    user = aliased(User)
+    pending = TournamentMembership.accepted_at.is_(None) & ~TournamentMembership.is_guest
+    clauses = {
+        "member": TournamentMembership.accepted_at.is_not(None),
+        "invited": pending
+        & exists().where((user.id == TournamentMembership.user_id) & (user.status == "invited")),
+        "pending": pending,
+        "guest": TournamentMembership.is_guest,
+    }
+    chosen = [clauses[value] for value in values if value in clauses]
+    return or_(*chosen) if chosen else None
+
+
+def _join_method_clause(values: list[str]):
+    methods = [value for value in values if value in JOIN_METHODS]
+    if not methods:
+        return None
+    return TournamentMembership.source.in_(methods)
+
+
+def _discord_clause(values: list[str]):
+    # A pending member's account is theirs until they accept, so it reads as not linked,
+    # as the roster shows it.
+    linked = TournamentMembership.accepted_at.is_not(None) & exists().where(
+        (OAuthIdentity.user_id == TournamentMembership.user_id)
+        & (OAuthIdentity.provider == OAuthProvider.discord)
+    )
+    chosen = {DISCORD_LINKED: linked, DISCORD_NOT_LINKED: ~linked}
+    clauses = [chosen[value] for value in values if value in chosen]
+    return or_(*clauses) if clauses else None
+
+
+DISCORD_SERVER_STATES = ("not_joined", "joined", "verified")
+
+
+def _discord_server_clause(group: str | None, values: list[str]):
+    """The member's state in the track's server, as the roster shows it: only linked, accepted
+    members have one, and only in a server that's built with the bot still in it."""
+    from app.models.discord import DiscordGuildLink, DiscordGuildMember
+
+    if not (group and group.isdigit()):
+        return None
+    wanted = [value for value in values if value in DISCORD_SERVER_STATES]
+    if not wanted:
+        return None
+    link_id = (
+        select(DiscordGuildLink.id)
+        .where(
+            DiscordGuildLink.track_id == int(group),
+            DiscordGuildLink.built_at.is_not(None),
+            DiscordGuildLink.bot_removed_at.is_(None),
+        )
+        .scalar_subquery()
+    )
+
+    def in_server(verified: bool | None):
+        clause = DiscordGuildMember.link_id == link_id
+        if verified is not None:
+            clause &= DiscordGuildMember.verified.is_(verified)
+        return exists().where(
+            clause
+            & (
+                cast(DiscordGuildMember.discord_user_id, String)
+                == OAuthIdentity.provider_account_id
+            )
+        )
+
+    chosen = {
+        "not_joined": link_id.is_not(None) & ~in_server(None),
+        "joined": in_server(False),
+        "verified": in_server(True),
+    }
+    return TournamentMembership.accepted_at.is_not(None) & exists().where(
+        (OAuthIdentity.user_id == TournamentMembership.user_id)
+        & (OAuthIdentity.provider == OAuthProvider.discord)
+        & or_(*(chosen[value] for value in wanted))
+    )
+
+
+# ---------------------------------------------------------------------------
+# Custom responses
+#
+# "field_key:{key}" filters a member's latest answer to that key, across every
+# form whose answers are on record, the same answer the members table shows.
+# Forms may ask one key as different question types, so each operator matches
+# the answers it can read and skips the rest.
+# ---------------------------------------------------------------------------
+_CHOICE_TYPES = (
+    "single_select_radio",
+    "single_select_dropdown",
+    "multi_select_checkbox",
+    "ranked_choice",
+)
+_TEXT_TYPES = ("short_text", "long_text")
+_UNANSWERED_VALUES = ("null", '""', "[]", "{}")
+
+
+def custom_field_key(field: str) -> str | None:
+    """The form field key a custom-response filter field names, or None."""
+    if not field.startswith(FIELD_KEY_NAMESPACE):
+        return None
+    return field[len(FIELD_KEY_NAMESPACE) :] or None
+
+
+def is_custom_field_key(key: str) -> bool:
+    """Whether answers to `key` are custom responses rather than a preset's own data."""
+    return not any(pattern.match(key) for pattern in TOURNAMENT_PRESET_FIELD_KEY_PATTERNS)
+
+
+def _latest_answers(ctx: _Context, key: str):
+    """Each member's latest answer to `key`, as get_custom_form_answers_bulk picks it."""
+    # saves_to_account reads import_mapping in Python, so the eligible fields are found first.
+    field_ids = [
+        field.id
+        for field in ctx.session.query(FormField)
+        .join(Form, FormField.form_id == Form.id)
+        .filter(
+            Form.tournament_id == ctx.tournament.id,
+            Form.answers_on_record(),
+            FormField.field_key == key,
+        )
+        if not field.saves_to_account
+    ]
+    answers = (
+        ctx.session.query(
+            FormResponse.membership_id.label("membership_id"),
+            cast(FormAnswer.value, JSONB).label("value"),
+            func.coalesce(FormAnswer.question_type, FormField.question_type).label("question_type"),
+        )
+        .join(FormField, FormAnswer.field_id == FormField.id)
+        .join(FormResponse, FormAnswer.response_id == FormResponse.id)
+        .filter(FormAnswer.field_id.in_(field_ids), FormResponse.membership_id.is_not(None))
+        .ext(distinct_on(FormResponse.membership_id))
+        .order_by(FormResponse.membership_id, FormAnswer.answered_at.desc())
+    )
+    return answers.subquery()
+
+
+def _path_exists(value, path: str, variables: dict | None = None):
+    # Paths are built here from constants only; values travel in `variables`.
+    args = [value, literal_column(f"'{path}'::jsonpath")]
+    if variables is not None:
+        args.append(literal(variables, JSONB))
+    return func.jsonb_path_exists(*args)
+
+
+def _picked_clause(value, question_type, values: list[str], rank: tuple[str, int] | None):
+    """A choice answer picked one of `values` (option values, or OTHER), at `rank` if given.
+
+    The rank is checked on the same pick, so "Chem Lab in the top 2" isn't met by Chem Lab at 4
+    and another option at 1."""
+    options = [v for v in values if v != OTHER]
+
+    def pick(item: str) -> str:
+        tests = []
+        if options:
+            tests.append(f"(!exists({item}.text) && {item}.value == $options)")
+        if OTHER in values:
+            tests.append(f"exists({item}.text)")
+        picked = f"exists({item}.option_id)"
+        return f"{picked} && ({' || '.join(tests)})" if tests else picked
+
+    variables: dict = {"options": options}
+    if rank is not None:
+        op, n = rank
+        variables["n"] = n
+        return (question_type == "ranked_choice") & _path_exists(
+            value,
+            f"lax $.keyvalue() ? ({pick('@.value')} && @.key.double() {_JSONPATH_RANK_OPS[op]} $n)",
+            variables,
+        )
+    # A single pick is the answer itself, a checkbox's are its items and a ranking's are its
+    # values; each path finds nothing in the other shapes.
+    return question_type.in_(_CHOICE_TYPES) & or_(
+        _path_exists(value, f"lax $ ? ({pick('@')})", variables),
+        _path_exists(value, f"lax $.* ? ({pick('@')})", variables),
+    )
+
+
+def _text_is_clause(value, question_type, values: list[str]):
+    wanted = {v.strip().lower() for v in values if v != OTHER and not v.startswith(RANK_PREFIX)}
+    if not wanted:
+        return None
+    return question_type.in_(_TEXT_TYPES) & func.lower(
+        func.trim(value.op("#>>")(literal_column("'{}'::text[]")))
+    ).in_(wanted)
+
+
+def _text_contains_clause(value, needle: str):
+    """A text answer, or the text typed into an Other pick, contains `needle`, ignoring case."""
+    needle = needle.strip().lower()
+
+    def contains(text):
+        return func.strpos(func.lower(text), needle) > 0
+
+    other_text = func.jsonb_path_query(
+        value, literal_column("'lax $.text'::jsonpath")
+    ).column_valued("other_text")
+    return or_(
+        (func.jsonb_typeof(value) == "string")
+        & contains(value.op("#>>")(literal_column("'{}'::text[]"))),
+        exists(
+            select(literal(1)).where(contains(other_text.op("#>>")(literal_column("'{}'::text[]"))))
+        ),
+    )
+
+
+def _custom_answer_clause(ctx: _Context, key: str, op: str, values: list[str]):
+    latest = _latest_answers(ctx, key)
+    value, question_type = latest.c.value, latest.c.question_type
+
+    def members(predicate):
+        if predicate is None:
+            return None
+        return TournamentMembership.id.in_(select(latest.c.membership_id).where(predicate))
+
+    if op in ("empty", "not_empty"):
+        answered = members(cast(value, Text).not_in(_UNANSWERED_VALUES))
+        return ~answered if op == "empty" else answered
+
+    if op in CONTAINS_OPS:
+        needles = [v for v in values if v.strip()]
+        if not needles:
+            return None
+        if op == "contains_all_of":
+            return and_(*(members(_text_contains_clause(value, n)) for n in needles))
+        matched = members(or_(*(_text_contains_clause(value, n) for n in needles)))
+        return ~matched if op == "contains_none_of" else matched
+
+    rank = next((r for v in values if (r := _parse_rank(v)) is not None), None)
+    picked = [v for v in values if not v.startswith(RANK_PREFIX)]
+
+    def any_of(chosen: list[str]):
+        if not chosen and rank is None:
+            return None
+        clauses = [_picked_clause(value, question_type, chosen, rank)]
+        if rank is None and (text_is := _text_is_clause(value, question_type, chosen)) is not None:
+            clauses.append(text_is)
+        return members(or_(*clauses))
+
+    if op == "all_of":
+        each = [clause for v in picked if (clause := any_of([v])) is not None]
+        return and_(*each) if each else None
+    clause = any_of(picked)
+    if clause is None:
+        return None
+    return ~clause if op == "none_of" else clause
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +635,7 @@ def _year_levels_clause(values: list[str]):
 # The roster's filter is a FilterGroup (see filter_conditions.py). Paired
 # fields name their track or lunch category in `group`; the rest take none.
 # ---------------------------------------------------------------------------
-PAIRED_FIELDS = frozenset({"track", "assigned", "lunch", "event_pref", "shift"})
+PAIRED_FIELDS = frozenset({"track", "assigned", "lunch", "event_pref", "shift", "discord_server"})
 _ANY_NONE = frozenset({"any_of", "none_of"})
 _ALL_OPS = _ANY_NONE | {"empty", "not_empty"}
 # "Has every one of", for fields a member can hold several values of at once.
@@ -342,12 +653,36 @@ ROSTER_FIELD_OPS: dict[str, frozenset[str]] = {
     "age": _ANY_NONE,
     "year_level": _ANY_NONE,
     "onboarding": _ANY_NONE,
+    "status": _ANY_NONE,
+    "join_method": _ANY_NONE,
+    "discord": frozenset({"any_of"}),
+    # Only any_of: negating would match members with no state at all, which the roster shows as
+    # nothing rather than as a state.
+    "discord_server": frozenset({"any_of"}),
 }
+CUSTOM_FIELD_OPS = _MANY_OPS | CONTAINS_OPS
+
+
+# Experience rows exist only on an account, so a member pending on their own account (whose
+# profile staff can't see) reads as having none: negated conditions (empty, none_of) match them.
+# Affiliation and year level go through _on_profile instead.
+_PROFILE_FIELDS = frozenset({"competition_event", "volunteer_event"})
+
+
+def _accepted_only(field: str, clause):
+    if clause is None or field not in _PROFILE_FIELDS:
+        return clause
+    return clause & TournamentMembership.accepted_at.is_not(None)
 
 
 def roster_condition_problem(condition: FilterCondition) -> str | None:
     """Why the roster can't apply `condition`, or None if it can."""
-    ops = ROSTER_FIELD_OPS.get(condition.field)
+    if (key := custom_field_key(condition.field)) is not None:
+        if not is_custom_field_key(key):
+            return f"Unknown filter '{condition.field}'"
+        ops = CUSTOM_FIELD_OPS
+    else:
+        ops = ROSTER_FIELD_OPS.get(condition.field)
     if ops is None:
         return f"Unknown filter '{condition.field}'"
     if condition.op not in ops:
@@ -451,6 +786,14 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
             return _affiliation_clause(ctx.session, values)
         case "year_level":
             return _year_levels_clause(values)
+        case "status":
+            return _status_clause(values)
+        case "join_method":
+            return _join_method_clause(values)
+        case "discord":
+            return _discord_clause(values)
+        case "discord_server":
+            return _discord_server_clause(group, values)
         case "age" | "onboarding":
             return TournamentMembership.id.in_(ctx.derived_ids(field, values))
     return None
@@ -459,8 +802,12 @@ def _values_clause(ctx: _Context, field: str, group: str | None, values: list[st
 def _condition_clause(ctx: _Context, condition: FilterCondition):
     if roster_condition_problem(condition) is not None:
         return None
+    if (key := custom_field_key(condition.field)) is not None:
+        return _custom_answer_clause(ctx, key, condition.op, condition.values)
     if condition.op in ("empty", "not_empty"):
-        present = _present_clause(ctx, condition.field, condition.group)
+        present = _accepted_only(
+            condition.field, _present_clause(ctx, condition.field, condition.group)
+        )
         if present is None:
             return None
         return ~present if condition.op == "empty" else present
@@ -471,8 +818,10 @@ def _condition_clause(ctx: _Context, condition: FilterCondition):
             if (clause := _values_clause(ctx, condition.field, condition.group, [value]))
             is not None
         ]
-        return and_(*each) if each else None
-    clause = _values_clause(ctx, condition.field, condition.group, condition.values)
+        return _accepted_only(condition.field, and_(*each)) if each else None
+    clause = _accepted_only(
+        condition.field, _values_clause(ctx, condition.field, condition.group, condition.values)
+    )
     if clause is None:
         return None
     return ~clause if condition.op == "none_of" else clause
@@ -528,7 +877,7 @@ def filter_age_flags(memberships: list, age_flags: list[str] | None) -> list:
         return memberships
 
     def matches(membership) -> bool:
-        if membership.age_disclosure != "consented":
+        if membership.age_consented_at is None or membership.is_pending:
             return False
         tournament = membership.tournament
         flags = (
@@ -586,6 +935,7 @@ def build_filter_options(db, tournament) -> dict:
     """
     from sqlalchemy import func
 
+    from app.core.discord.guild_members import roster_links
     from app.core.form.validation import (
         EVENT_PREFERENCE_FIELD_KEY_PATTERN,
         LUNCH_FIELD_KEY_PATTERN,
@@ -613,7 +963,7 @@ def build_filter_options(db, tournament) -> dict:
     fields = (
         db.query(FormField)
         .join(Form, FormField.form_id == Form.id)
-        .filter(Form.tournament_id == tournament.id, FormField.is_archived == False)
+        .filter(Form.tournament_id == tournament.id)
         .order_by(FormField.order)
         .all()
     )
@@ -727,7 +1077,10 @@ def build_filter_options(db, tournament) -> dict:
 
     member_user_ids = (
         db.query(TournamentMembership.user_id)
-        .filter(TournamentMembership.tournament_id == tournament.id)
+        .filter(
+            TournamentMembership.tournament_id == tournament.id,
+            TournamentMembership.accepted_at.is_not(None),
+        )
         .subquery()
     )
 
@@ -756,17 +1109,41 @@ def build_filter_options(db, tournament) -> dict:
         .with_entities(func.trim(User.employer))
         .distinct()
     )
+    people = db.query(MembershipPerson).filter(MembershipPerson.tournament_id == tournament.id)
+    person_school_names = (
+        people.filter(MembershipPerson.student_status.in_(STUDENT_STATUSES))
+        .join(University, MembershipPerson.university_id == University.id)
+        .with_entities(_university_short_name())
+        .distinct()
+    )
+    person_employer_names = (
+        people.filter(MembershipPerson.student_status == "Non-Student")
+        .with_entities(func.trim(MembershipPerson.employer))
+        .distinct()
+    )
     affiliations: dict[str, str] = {}
-    for (name,) in [*school_names, *employer_names]:
+    for (name,) in [*school_names, *employer_names, *person_school_names, *person_employer_names]:
         if name:
             affiliations.setdefault(name.lower(), name)
 
+    sources = {
+        source
+        for (source,) in db.query(TournamentMembership.source)
+        .filter(TournamentMembership.tournament_id == tournament.id)
+        .distinct()
+    }
+
+    custom_fields = _custom_field_groups(db, tournament, unslug)
+
     # Roles aren't here: the members page already holds the tournament's role
     # list for the roles editor, so refetching it would be a second source.
+    discord_server_tracks = {str(link.track_id) for link in roster_links(db, tournament.id)}
     return {
         "tracks": tracks,
+        "discord_servers": [track for track in tracks if track["value"] in discord_server_tracks],
         "shift_days": list(shift_days.values()),
         "lunch_categories": lunch_categories,
+        "custom_fields": custom_fields,
         "event_preferences": event_preferences,
         # Per track, the events someone can be assigned to there.
         "assignments": [
@@ -778,6 +1155,8 @@ def build_filter_options(db, tournament) -> dict:
         "affiliations": [
             {"value": name, "label": name} for _, name in sorted(affiliations.items())
         ],
+        # The ways anyone here joined, in a fixed order.
+        "join_methods": [method for method in JOIN_METHODS if method in sources],
         "collect_is_over_18": bool(tournament.collect_is_over_18),
         "collect_is_over_21": bool(tournament.collect_is_over_21),
         # The steps onboarding_paths counts: live ones, and archived ones
@@ -885,48 +1264,68 @@ def _lunch_groups(db, fields, scoped, unslug, lunch_pattern, free_text_types) ->
     return [groups[category] for category in sorted(groups)]
 
 
+def _custom_field_groups(db, tournament, unslug) -> list[dict]:
+    """Each custom response key with the question types it was asked as and, for choice questions,
+    its options merged by stored value under the newest form's label."""
+    groups: dict[str, dict] = {}
+    for field in (
+        db.query(FormField)
+        .join(Form, FormField.form_id == Form.id)
+        .filter(
+            Form.tournament_id == tournament.id,
+            Form.answers_on_record(),
+        )
+        .order_by(Form.created_at, FormField.order)
+    ):
+        if field.saves_to_account or not is_custom_field_key(field.field_key):
+            continue
+        group = groups.setdefault(
+            field.field_key,
+            {
+                "value": field.field_key,
+                "label": unslug(field.field_key),
+                "question_types": [],
+                "options": {},
+                "has_other": False,
+            },
+        )
+        if field.question_type not in group["question_types"]:
+            group["question_types"].append(field.question_type)
+        if field.question_type not in _CHOICE_TYPES:
+            continue
+        for option in (field.config or {}).get("options", []):
+            if option.get("is_other"):
+                group["has_other"] = True
+            elif isinstance(option.get("value"), str):
+                group["options"][option["value"]] = option.get("label") or option["value"]
+    return [
+        {
+            **group,
+            "options": [{"value": v, "label": label} for v, label in group["options"].items()],
+        }
+        for _, group in sorted(groups.items())
+    ]
+
+
 def _looks_dietary(category: str) -> bool:
     return any(word in category for word in ("dietary", "restriction", "allerg"))
 
 
-def apply_member_search(
+def apply_role_bounds(
     query: Query,
     db,
     *,
-    q: str | None = None,
     role_id: int | None = None,
     exclude_role_id: int | None = None,
     max_rank: int | None = None,
 ) -> Query:
-    """The identity/authority narrowing the role-assignment pickers need.
+    """Narrow the roster by role, for the roles editor's member lists.
 
-    Separate from apply_member_filter because it asks a different kind of
-    question: that one filters on what a member *answered*, this one on who
-    they are and how much authority they hold. Both apply to the same roster
-    query — a picker is the roster with a name search and a role bound on it,
-    which is why there is no longer a second route for it.
-
-    - `q` matches first name, last name or email.
-    - `role_id` keeps only members holding that role (the roles editor's
-      "Manage Members" tab).
-    - `exclude_role_id` drops members who already hold it (its "Add Members"
-      picker).
-    - `max_rank` drops members whose highest-authority role ties or outranks
-      that rank — lower rank number means more authority. Callers pass their
-      own rank so a picker never offers someone validate_role_action would
-      reject anyway.
-
-    All four are independent and combine.
+    - `role_id` keeps only members holding that role.
+    - `exclude_role_id` drops members who already hold it.
+    - `max_rank` drops members whose highest-authority role ties or outranks that rank (lower
+      number, more authority), so a picker never offers someone validate_role_action would reject.
     """
-    if q:
-        like = f"%{q}%"
-        query = query.join(User, User.id == TournamentMembership.user_id).filter(
-            or_(
-                User.first_name.ilike(like),
-                User.last_name.ilike(like),
-                User.email.ilike(like),
-            )
-        )
     if role_id is not None:
         held_role = db.query(TournamentTrackAssignment.membership_id).filter(
             TournamentTrackAssignment.role_id == role_id

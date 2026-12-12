@@ -3,7 +3,10 @@
 import { useParams } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExportButton } from "@/components/tournament/exports/ExportButton";
+import { ImportFormModal } from "@/components/tournament/forms/ImportFormModal";
+import { AddGuestPanel } from "@/components/tournament/members/AddGuestPanel";
 import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
+import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import styles from "@/components/tournament/members/MembersTable.module.css";
 import {
   COLUMN_WIDTHS,
@@ -29,13 +32,21 @@ import { DisplayButton } from "@/components/ui/DisplayButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
-import { IconLock, IconMembers, IconSearch, IconTrash } from "@/components/ui/Icons";
+import {
+  IconLock,
+  IconMembers,
+  IconPlus,
+  IconSearch,
+  IconTrash,
+  IconUpload,
+} from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { SelectionBar } from "@/components/ui/SelectionBar";
 import { SortableHeader } from "@/components/ui/SortableHeader";
 import { SortButton } from "@/components/ui/SortButton";
 import { SortModal } from "@/components/ui/SortModal";
+import { SplitButton } from "@/components/ui/SplitButton";
 import {
   ApiError,
   type DisplayConfig,
@@ -44,6 +55,8 @@ import {
   displayConfigApi,
   type FilterGroup,
   type FilterOptionGroup,
+  type FormListItem,
+  formsApi,
   type MembershipFull,
   membersApi,
   type Role,
@@ -64,6 +77,7 @@ import {
   memberSortTiebreak,
   memberSortValue,
 } from "@/lib/memberSort";
+import { matchesMemberSearch } from "@/lib/membershipDisplay";
 import { persistSurfaceView } from "@/lib/persistSurfaceView";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { rowActivation } from "@/lib/rowActivation";
@@ -80,6 +94,7 @@ import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 import { useAuth } from "@/lib/useAuth";
 import { useElementNarrowerThan } from "@/lib/useElementNarrowerThan";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
+import { useMyMembership } from "@/lib/useMyMembership";
 import { usePanelSelection } from "@/lib/usePanelSelection";
 import { useInitialPanelId, usePanelUrlSync } from "@/lib/usePanelUrl";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
@@ -110,7 +125,7 @@ function memberColumns(selectMode: boolean, columns: MemberColumn[]) {
 const DIRTY_TITLE = "Save or discard your changes first";
 
 function memberName(m: MembershipFull): string {
-  return `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || m.user.email;
+  return `${m.user.first_name ?? ""} ${m.user.last_name ?? ""}`.trim() || (m.user.email ?? "");
 }
 
 // memo'd because the parent re-renders on every keystroke in Search, every
@@ -220,6 +235,7 @@ const MemberRow = memo(function MemberRow({
         >
           {name}
         </span>
+        {memberStatusBadges(membership)}
       </div>
       {columns.map((column) => (
         <div
@@ -294,7 +310,11 @@ export default function MembersPage() {
   const initialMemberId = useInitialPanelId("member");
 
   const { user: currentUser } = useAuth();
-  const { selectedTournament } = useTournament();
+  const { selectedTournament, isSimple } = useTournament();
+  const { membership: myMembership, hasPermission } = useMyMembership();
+  const [importing, setImporting] = useState(false);
+  // The tournament's import forms, which the Import button's menu opens.
+  const [importForms, setImportForms] = useState<FormListItem[]>([]);
   const {
     canManageMembers,
     isArchived,
@@ -304,6 +324,19 @@ export default function MembersPage() {
     canEditMember,
     memberLockReason,
   } = useMemberRoleLock();
+  // An import makes a form as well as members, so it needs both permissions, as on Forms.
+  const canImport =
+    canManageMembers &&
+    (currentUser?.role === "admin" || !!myMembership?.is_owner || hasPermission("manage_forms"));
+  const loadImportForms = useCallback(() => {
+    formsApi
+      .listForTournament(tournamentId)
+      .then((forms) => setImportForms(forms.filter((form) => form.kind === "import")))
+      .catch(() => {});
+  }, [tournamentId]);
+  useEffect(() => {
+    if (canImport) loadImportForms();
+  }, [canImport, loadImportForms]);
 
   const [members, setMembers] = useState<MembershipFull[] | null>(null);
   const [allRoles, setAllRoles] = useState<Role[]>([]);
@@ -352,10 +385,9 @@ export default function MembersPage() {
   const [selfRemoveTarget, setSelfRemoveTarget] = useState<MembershipFull | null>(null);
   const [bulkRemoveOpen, setBulkRemoveOpen] = useState(false);
 
-  // The two mutually-exclusive panel flows ("Expand" a single member vs.
-  // Select mode) and the dirty gate that freezes both — shared with the
-  // Events tab. No "creating new" flow here: members join via invite/join
-  // code, so there's nothing to create from this page.
+  // The panel flows ("Expand" a single member, Select mode, or adding a
+  // guest) and the dirty gate that freezes them, shared with the Events tab.
+  const [addingGuest, setAddingGuest] = useState(false);
   const {
     focusedId,
     selectMode,
@@ -371,8 +403,12 @@ export default function MembersPage() {
     clearFocus,
     clearSelection,
     forgetItem,
+    startExternalFlow,
     getPrevNext,
-  } = usePanelSelection({ initialFocusedId: initialMemberId });
+  } = usePanelSelection({
+    initialFocusedId: initialMemberId,
+    onClearExternal: () => setAddingGuest(false),
+  });
 
   usePanelUrlSync("member", focusedId);
 
@@ -422,7 +458,7 @@ export default function MembersPage() {
     // superseded response is dropped rather than allowed to overwrite.
     let current = true;
     membersApi
-      .list(tournamentId, {
+      .query(tournamentId, {
         surface: MEMBERS_TABLE,
         filter,
       })
@@ -448,7 +484,7 @@ export default function MembersPage() {
     if (!canManageMembers) return;
     let current = true;
     membersApi
-      .list(tournamentId, { fields: [] })
+      .query(tournamentId, { fields: [] })
       .then((rows) => {
         if (current) setTotalMembers(rows.length);
       })
@@ -543,17 +579,18 @@ export default function MembersPage() {
   );
 
   const tableColumns = useMemo(() => {
-    const labels = new Map(columnCatalog.map((item) => [item.key, item.label]));
+    const catalog = new Map(columnCatalog.map((item) => [item.key, item]));
     // A saved list of [] means "no columns"; only a missing one falls back to
     // the defaults, which is why null and [] are kept apart.
     const keys = columnKeys ?? DEFAULT_TABLE_COLUMNS;
     return resolveColumns(
       keys,
-      labels,
+      catalog,
       !!selectedTournament?.collect_is_over_18,
       !!selectedTournament?.collect_is_over_21,
+      isSimple,
     );
-  }, [columnKeys, columnCatalog, selectedTournament]);
+  }, [columnKeys, columnCatalog, selectedTournament, isSimple]);
 
   // Off-default is what the Display button reports, compared after resolving
   // so a saved copy of the defaults doesn't read as a change.
@@ -564,6 +601,7 @@ export default function MembersPage() {
         new Map(),
         !!selectedTournament?.collect_is_over_18,
         !!selectedTournament?.collect_is_over_21,
+        false,
       )
         .map((c) => c.key)
         .join();
@@ -576,15 +614,8 @@ export default function MembersPage() {
 
   const visibleMembers = useMemo(() => {
     if (!members) return [];
-    const q = search.trim().toLowerCase();
-    const filtered = members.filter((m) => {
-      if (q && !memberName(m).toLowerCase().includes(q) && !m.user.email.toLowerCase().includes(q))
-        return false;
-      // Filtering is the server's job now — every filter matches against
-      // data the roster doesn't carry. Only search stays here, since it
-      // reads fields already on the row.
-      return true;
-    });
+    // Filters run on the server; search only reads fields already on the row.
+    const filtered = members.filter((m) => matchesMemberSearch(m, search));
     return sortRows(filtered, sortRules, memberSortValue, memberSortTiebreak);
   }, [members, search, sortRules]);
   useEffect(() => {
@@ -603,11 +634,38 @@ export default function MembersPage() {
   // Roles only — every caller is a roles PATCH, whose response carries none of
   // the built groups; swapping the whole row would blank the row's columns.
   const handleMemberUpdated = useCallback((updated: MembershipFull) => {
+    const { roles, user, is_guest, is_pending, is_invited, also_member } = updated;
     setMembers(
       (prev) =>
-        prev?.map((m) => (m.id === updated.id ? { ...m, roles: updated.roles } : m)) ?? null,
+        prev?.map((m) =>
+          m.id === updated.id
+            ? {
+                ...m,
+                roles,
+                user: { ...m.user, ...user },
+                is_guest,
+                is_pending,
+                is_invited,
+                also_member,
+              }
+            : m,
+        ) ?? null,
     );
   }, []);
+
+  const closeAddGuest = useCallback(() => {
+    setAddingGuest(false);
+    setPanelDirty(false);
+  }, [setPanelDirty]);
+
+  const handleGuestAdded = useCallback(
+    (added: MembershipFull) => {
+      setMembers((prev) => (prev ? [...prev, added] : [added]));
+      setAddingGuest(false);
+      focusItem(added.id);
+    },
+    [focusItem],
+  );
 
   // Steps through the table's own current filter/sort order, so switching
   // sort or narrowing a filter mid-edit still lands somewhere sensible.
@@ -628,6 +686,19 @@ export default function MembersPage() {
   // the table clickable. Re-runs whenever anything the panel is built from
   // changes, so the element never closes over stale props.
   useEffect(() => {
+    if (addingGuest) {
+      setPanel(
+        <AddGuestPanel
+          tournamentId={tournamentId}
+          onClose={closeAddGuest}
+          onAdded={handleGuestAdded}
+          onDirtyChange={setPanelDirty}
+        />,
+        MEMBER_PANEL_WIDTH,
+      );
+      return;
+    }
+
     if (focusedId !== null) {
       // Nothing loaded yet says nothing about whether the row exists — on a
       // refresh into ?member=, focus is seeded before the roster arrives, and
@@ -710,6 +781,9 @@ export default function MembersPage() {
 
     clearPanel();
   }, [
+    addingGuest,
+    closeAddGuest,
+    handleGuestAdded,
     focusedId,
     members,
     massPanelOpen,
@@ -832,17 +906,16 @@ export default function MembersPage() {
               flexWrap: "wrap",
             }}
           >
-            {/* Grows into the room the toolbar leaves and is the first thing to
-                give it back — a small basis with grow narrows the search before
-                anything else has to wrap. */}
-            <div style={{ flex: "1 1 220px", minWidth: "180px", maxWidth: "460px" }}>
+            {/* Takes all the room the buttons leave, and is the first thing to give it back,
+                so the buttons only wrap once the search is at its minimum. */}
+            <div style={{ flex: "1 1 220px", minWidth: "180px" }}>
               <Input
                 // No visible label — the placeholder and icon say it.
                 aria-label="Search members"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onClear={() => setSearch("")}
-                placeholder="Search name or email"
+                placeholder="Search name, email or Discord"
                 icon={<IconSearch size={14} />}
                 font="sans"
                 size="md"
@@ -890,6 +963,45 @@ export default function MembersPage() {
                 title={isArchived ? ARCHIVED_REASON : panelDirty ? DIRTY_TITLE : undefined}
               >
                 Select
+              </Button>
+            )}
+            {canImport && (
+              <SplitButton
+                label="Import"
+                icon={<IconUpload size={14} />}
+                size="md"
+                onClick={() => setImporting(true)}
+                disabled={isArchived}
+                title={isArchived ? ARCHIVED_REASON : undefined}
+                options={
+                  importForms.length > 0
+                    ? importForms.map((form) => ({
+                        label: form.name,
+                        action: () => {
+                          window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
+                        },
+                      }))
+                    : [
+                        {
+                          label: "No imports yet",
+                          action: () => {},
+                          disabled: true,
+                          disabledReason: "Choose Import to set one up.",
+                        },
+                      ]
+                }
+              />
+            )}
+            {canManageMembers && (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => startExternalFlow(() => setAddingGuest(true))}
+                disabled={panelDirty || isArchived}
+                title={isArchived ? ARCHIVED_REASON : panelDirty ? DIRTY_TITLE : undefined}
+              >
+                <IconPlus size={14} /> Add guest
               </Button>
             )}
           </div>
@@ -1061,6 +1173,19 @@ export default function MembersPage() {
           </Button>
         }
       />
+
+      {importing && (
+        <ImportFormModal
+          tournamentId={tournamentId}
+          onClose={() => setImporting(false)}
+          onCreated={(form) => {
+            // As on Forms: the new import's builder opens in a new tab.
+            window.open(`/forms/${form.id}/edit`, "_blank", "noopener,noreferrer");
+            setImporting(false);
+            loadImportForms();
+          }}
+        />
+      )}
 
       {bulkRemoveOpen && (
         <RemoveMembersModal

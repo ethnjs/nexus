@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/Button";
 import { IconChevronLeft, IconX } from "@/components/ui/Icons";
@@ -27,6 +27,8 @@ interface ModalProps {
   showClose?: boolean;
   /** Controls on the title row's right end, before the × — e.g. a Display button. */
   headerActions?: ReactNode;
+  /** Eases the body's height as its content grows and shrinks. */
+  animateHeight?: boolean;
 }
 
 export function Modal({
@@ -41,6 +43,7 @@ export function Modal({
   onBack,
   showClose = false,
   headerActions,
+  animateHeight = false,
 }: ModalProps) {
   const modalId = useId();
   // Close on Escape key
@@ -56,6 +59,8 @@ export function Modal({
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
   }, [onClose, modalId]);
+
+  useEffect(lockPageScroll, []);
 
   const exitRef = useExitAnimation<HTMLDivElement>();
 
@@ -173,10 +178,72 @@ export function Modal({
             )}
           </div>
         )}
-        {children}
+        {animateHeight ? <AutoHeight>{children}</AutoHeight> : children}
         {footer && <div style={{ paddingTop: "16px" }}>{footer}</div>}
       </div>
     </div>,
     document.body,
+  );
+}
+
+let openModals = 0;
+
+/** Stops the page behind scrolling while any modal is open, since the overlay hands its wheel
+ *  to the document once it has nothing left to scroll. The body is padded by the scrollbar it
+ *  hides, so the page doesn't shift; a stable gutter would instead show as a second, empty
+ *  scrollbar beside the overlay's. */
+function lockPageScroll() {
+  const root = document.documentElement;
+  if (openModals++ === 0) {
+    const scrollbar = window.innerWidth - root.clientWidth;
+    if (scrollbar > 0) document.body.style.paddingRight = `${scrollbar}px`;
+    root.style.overflow = "hidden";
+  }
+  return () => {
+    if (--openModals === 0) {
+      root.style.overflow = "";
+      document.body.style.paddingRight = "";
+    }
+  };
+}
+
+/**
+ * Eases its height to its content's, so rows slide the modal open and shut.
+ * Set on the element directly, from the observer, so the new height lands
+ * before the frame paints: a state update could let the rows spill over the
+ * footer for a frame first.
+ */
+function AutoHeight({ children }: { children: ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    let last = inner.offsetHeight;
+    outer.style.height = `${last}px`;
+    const observer = new ResizeObserver(() => {
+      const next = inner.offsetHeight;
+      if (next === last) return;
+      last = next;
+      // Clipped only while it moves, so the rows' own popovers and hover
+      // controls aren't cut off at rest.
+      outer.style.overflow = "hidden";
+      outer.style.height = `${next}px`;
+    });
+    observer.observe(inner);
+    const settle = (e: TransitionEvent) => {
+      if (e.target === outer && e.propertyName === "height") outer.style.overflow = "";
+    };
+    outer.addEventListener("transitionend", settle);
+    return () => {
+      observer.disconnect();
+      outer.removeEventListener("transitionend", settle);
+    };
+  }, []);
+  return (
+    <div ref={outerRef} style={{ transition: "height 200ms cubic-bezier(0.2, 0.8, 0.2, 1)" }}>
+      <div ref={innerRef}>{children}</div>
+    </div>
   );
 }

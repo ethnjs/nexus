@@ -5,9 +5,17 @@ redemption depending on which target it points to."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import null
 from sqlalchemy.exc import IntegrityError
 
-from app.models.models import ChapterMembership, JoinCode, TournamentMembership
+from app.models.models import (
+    ChapterMembership,
+    JoinCode,
+    MembershipPerson,
+    TournamentMembership,
+    TournamentRole,
+    TournamentTrackAssignment,
+)
 from tests.api.chapter._helpers import make_chapter, make_university, make_user
 from tests.conftest import grant_role, login
 
@@ -107,6 +115,67 @@ def test_join_tournament_success_creates_interested_membership(
     assert join_code.use_count == 1
 
 
+def test_join_tournament_grants_invite_roles_tournament_wide(
+    client, td_user, td_tournament, other_user, db
+):
+    """A role that gained permissions after it was attached is neither previewed nor granted."""
+    roles = {
+        r.label: r
+        for r in db.query(TournamentRole).filter(
+            TournamentRole.tournament_id == td_tournament.id,
+            TournamentRole.label.in_(["Volunteer", "Test Writer"]),
+        )
+    }
+    make_tournament_join_code(
+        db, td_tournament.id, td_user.id, code="ROLES123", roles=list(roles.values())
+    )
+    roles["Test Writer"].permissions = ["manage_events"]
+    db.commit()
+
+    assert client.get("/join/preview/?code=ROLES123").json()["roles"] == ["Volunteer"]
+
+    login(client, "other@test.com", "otherpass")
+    membership_id = client.post("/join/?code=ROLES123").json()["membership_id"]
+
+    assignments = db.query(TournamentTrackAssignment).filter_by(membership_id=membership_id).all()
+    assert [(a.role_id, a.is_tournament_wide) for a in assignments] == [
+        (roles["Volunteer"].id, True)
+    ]
+
+
+def test_joining_accepts_the_invitation_waiting_for_you(
+    client, td_user, td_tournament, other_user, db
+):
+    """Someone an import invited joins by code: the waiting membership is accepted, keeping
+    what it holds, rather than a second one made."""
+    waiting = TournamentMembership(
+        user_id=other_user.id, tournament_id=td_tournament.id, source="import", accepted_at=null()
+    )
+    db.add(waiting)
+    db.add(
+        MembershipPerson(membership=waiting, tournament_id=td_tournament.id, email="other@test.com")
+    )
+    volunteer = (
+        db.query(TournamentRole).filter_by(tournament_id=td_tournament.id, label="Volunteer").one()
+    )
+    make_tournament_join_code(db, td_tournament.id, td_user.id, code="WAITING1", roles=[volunteer])
+    login(client, "other@test.com", "otherpass")
+
+    joined = client.post("/join/?code=WAITING1")
+    assert (joined.status_code, joined.json()["membership_id"]) == (201, waiting.id)
+    db.expire_all()
+    linked = db.get(TournamentMembership, waiting.id)
+    assert (linked.user_id, linked.accepted_at is not None, linked.person) == (
+        other_user.id,
+        True,
+        None,
+    )
+    assert [r.label for r in linked.held_roles] == ["Volunteer"]
+    assert db.query(TournamentMembership).filter_by(tournament_id=td_tournament.id).count() == 2
+    # Now accepted, joining again is refused like any member.
+    assert client.post("/join/?code=WAITING1").status_code == 409
+
+
 def test_join_tournament_rejects_deactivated_code(client, td_user, td_tournament, other_user, db):
     make_tournament_join_code(db, td_tournament.id, td_user.id, code="INACTIVE", is_active=False)
     login(client, "other@test.com", "otherpass")
@@ -201,8 +270,7 @@ def test_join_tournament_succeeds_with_consent_and_sets_timestamp(
         )
         .first()
     )
-    assert membership.age_disclosure == "consented"
-    assert membership.age_disclosure_at is not None
+    assert membership.age_consented_at is not None
 
 
 def test_join_tournament_ignores_consent_field_when_not_collecting(
@@ -225,7 +293,7 @@ def test_join_tournament_ignores_consent_field_when_not_collecting(
         )
         .first()
     )
-    assert membership.age_disclosure is None
+    assert membership.age_consented_at is None
 
 
 # ---------------------------------------------------------------------------

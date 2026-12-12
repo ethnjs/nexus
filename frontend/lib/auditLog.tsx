@@ -13,7 +13,7 @@ export const ALL_AUDIT_ACTIONS = [
   "join_code_created",
   "join_code_updated",
   "join_code_deactivated",
-  "staff_invite_sent",
+  "invite_email_sent",
   "tournament_verified",
   "tournament_archived",
   "tournament_unarchived",
@@ -22,6 +22,14 @@ export const ALL_AUDIT_ACTIONS = [
   "discord_server_linked",
   "discord_server_unlinked",
   "discord_settings_updated",
+  "form_imported",
+  "account_created",
+  "member_added",
+  "membership_accepted",
+  "membership_declined",
+  "member_details_updated",
+  "member_switched",
+  "import_email_sent",
   "data_exported",
 ] as const;
 
@@ -34,7 +42,7 @@ export const ACTION_LABELS: Record<string, string> = {
   join_code_created: "Invite created",
   join_code_updated: "Invite updated",
   join_code_deactivated: "Invite deactivated",
-  staff_invite_sent: "Staff invite sent",
+  invite_email_sent: "Invite email sent",
   tournament_verified: "Verification changed",
   tournament_archived: "Tournament archived",
   tournament_unarchived: "Tournament unarchived",
@@ -43,6 +51,14 @@ export const ACTION_LABELS: Record<string, string> = {
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
+  form_imported: "Form imported",
+  account_created: "Account created",
+  member_added: "Member added",
+  membership_accepted: "Membership accepted",
+  membership_declined: "Membership declined",
+  member_details_updated: "Member details edited",
+  member_switched: "Member switched",
+  import_email_sent: "Import email sent",
   data_exported: "Data exported",
 };
 
@@ -60,6 +76,7 @@ const EXPORT_FIELD_LABELS: Record<MembershipField, string> = {
   age: "Age",
   assignments: "Assignments",
   onboarding: "Onboarding",
+  discord_servers: "Discord servers",
 };
 
 const EXPORT_FILE_TYPES: Record<string, string> = { csv: "CSV", txt: "text" };
@@ -305,6 +322,39 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 
 // One renderer per action, working off the extra_data shapes confirmed
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
+/** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
+// Entries logged before they recorded who it was have neither key.
+function switchedPerson(e: Record<string, unknown>, fallback: string): string {
+  return "name" in e || "email" in e ? personOf(e) : fallback;
+}
+
+const PERSON_FIELD_LABELS: Record<string, string> = {
+  first_name: "First name",
+  last_name: "Last name",
+  email: "Email",
+  phone: "Phone",
+  pronouns: "Pronouns",
+  student_status: "Student status",
+  university: "University",
+  employer: "Employer",
+  year_level: "Year level",
+  major: "Major",
+  graduation_year: "Projected graduation year",
+  shirt_size: "Shirt size",
+  dietary_restriction: "Dietary restriction",
+  competition_experience: "Competition experience",
+  volunteer_experience: "Volunteer experience",
+};
+
+function shownValue(value: unknown): string {
+  return value === null || value === undefined || value === "" ? "—" : String(value);
+}
+
+function personOf(e: Record<string, unknown>): string {
+  if (!e.email) return (e.name as string) || "someone";
+  return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
+}
+
 // extra_data is untyped JSON from the backend — cast per-field rather than
 // validating strictly, same pragmatic trust already given elsewhere in
 // this codebase to backend-shaped response data.
@@ -435,6 +485,8 @@ const DESCRIBERS: Record<
     if (e.label) details.push(`Label: ${e.label as string}`);
     const hours = e.expires_in_hours as number | null;
     details.push(hours === null ? "Never expires" : `Expires in ${fmtDuration(hours)}`);
+    const roles = (e.roles as string[] | undefined) ?? [];
+    if (roles.length > 0) details.push(`Roles: ${roles.join(", ")}`);
     return {
       summary: (
         <>
@@ -447,9 +499,18 @@ const DESCRIBERS: Record<
 
   join_code_updated: (e) => {
     const details: string[] = [];
-    const changes = e.changes as { label?: { old: string | null; new: string | null } } | undefined;
+    const changes = e.changes as
+      | {
+          label?: { old: string | null; new: string | null };
+          roles?: { old: string[]; new: string[] };
+        }
+      | undefined;
     if (changes?.label)
       details.push(`Label: ${changes.label.old ?? "—"} → ${changes.label.new ?? "—"}`);
+    if (changes?.roles)
+      details.push(
+        `Roles: ${changes.roles.old.join(", ") || "—"} → ${changes.roles.new.join(", ") || "—"}`,
+      );
     if (typeof e.add_hours === "number") details.push(`Extended by ${e.add_hours}h`);
     return { summary: "Updated an invite", details: details.length > 0 ? details : undefined };
   },
@@ -462,18 +523,18 @@ const DESCRIBERS: Record<
     ),
   }),
 
-  staff_invite_sent: (e) => {
-    const emails = (e.emails as string[]) ?? [];
-    const failed = new Set((e.failed as string[]) ?? []);
+  invite_email_sent: (e) => {
+    const recipients = (e.recipients as { email: string; status: "sent" | "failed" }[]) ?? [];
+    const failed = recipients.filter((r) => r.status === "failed").length;
     return {
       summary: (
         <>
-          Sent {emails.length} staff invite{emails.length === 1 ? "" : "s"} via{" "}
-          <CodeBadge code={e.join_code as string} />
-          {failed.size > 0 ? ` (${failed.size} failed)` : ""}
+          Emailed invite <CodeBadge code={e.join_code as string} /> to {recipients.length}{" "}
+          {recipients.length === 1 ? "person" : "people"}
+          {failed > 0 ? ` (${failed} failed)` : ""}
         </>
       ),
-      details: emails.map((email) => (failed.has(email) ? `✗ ${email} — failed` : email)),
+      details: recipients.map((r) => (r.status === "failed" ? `✗ ${r.email} — failed` : r.email)),
     };
   },
 
@@ -520,6 +581,60 @@ const DESCRIBERS: Record<
       ),
     };
   },
+
+  form_imported: (e) => {
+    const invited = (e.invited_user_ids as number[]).length;
+    const emailed = (e.emailed as string[]).length;
+    const details = [
+      invited > 0 ? `${invited} invited` : null,
+      emailed > 0 ? `${emailed} emailed` : null,
+    ].filter(Boolean);
+    return {
+      summary: `Imported ${e.imported as number} of ${e.rows as number} rows into ${e.form_name as string}${details.length ? ` (${details.join(", ")})` : ""}`,
+    };
+  },
+
+  account_created: (e) => ({
+    summary: `Created an account for ${personOf(e)} by importing ${e.form_name as string}`,
+  }),
+
+  member_added: (e) => ({
+    summary:
+      e.source === "manual"
+        ? `Added ${personOf(e)} as a guest`
+        : `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
+  }),
+
+  membership_accepted: () => ({
+    summary: "Accepted the invitation to join, so staff now see their own profile",
+  }),
+
+  member_details_updated: (e) => {
+    const changes = e.changes as { field: string; old: unknown; new: unknown }[];
+    const count = changes.length;
+    return {
+      summary: `Edited ${count} ${count === 1 ? "detail" : "details"} entered for ${switchedPerson(e, "a guest")}`,
+      details: changes.map(
+        (c) =>
+          `${PERSON_FIELD_LABELS[c.field] ?? c.field}: ${shownValue(c.old)} → ${shownValue(c.new)}`,
+      ),
+    };
+  },
+
+  member_switched: (e) => ({
+    summary:
+      e.to === "guest"
+        ? `Made ${switchedPerson(e, "a member")} a guest`
+        : `Asked ${switchedPerson(e, "a guest")} to make an account and accept${e.emailed ? ", by email" : ""}`,
+  }),
+
+  membership_declined: () => ({
+    summary: "Declined the invitation to join and left the tournament",
+  }),
+
+  import_email_sent: (e) => ({
+    summary: `Emailed ${personOf(e)} to ${e.kind === "sign_up" ? "sign up" : "sign in"} after importing ${e.form_name as string}${e.status === "failed" ? " (failed)" : ""}`,
+  }),
 
   data_exported: (e) => {
     const fields = (e.fields as MembershipField[]).map((f) => EXPORT_FIELD_LABELS[f] ?? f);

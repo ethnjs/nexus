@@ -191,6 +191,12 @@ def test_put_display_config_saves_filter_conditions(client, td_user, td_tourname
                 "conditions": [
                     {"field": "role", "group": None, "op": "any_of", "values": ["3"]},
                     {"field": "affiliation", "group": None, "op": "empty", "values": []},
+                    {
+                        "field": "field_key:shirt",
+                        "group": None,
+                        "op": "contains_any_of",
+                        "values": ["xl"],
+                    },
                 ],
             },
         ],
@@ -217,6 +223,9 @@ def test_put_display_config_saves_filter_conditions(client, td_user, td_tourname
         {"field": "track", "values": ["declined"]},
         {"field": "role", "group": "7", "values": ["3"]},
         {"field": "age", "op": "empty"},
+        {"field": "field_key:", "values": ["x"]},
+        {"field": "field_key:lunch_1_dietary", "values": ["x"]},
+        {"field": "role", "op": "contains_any_of", "values": ["x"]},
     ],
 )
 def test_put_display_config_rejects_malformed_filter(client, td_user, td_tournament, condition):
@@ -631,6 +640,7 @@ def test_get_display_config_catalog_bare_tournament(client, td_user, td_tourname
     assert [c["key"] for c in body["columns"]] == [
         "email",
         "phone",
+        "discord",
         "account_age",
         "joined",
         "method",
@@ -797,16 +807,47 @@ def test_get_display_config_catalog_includes_custom_fields_excludes_reserved(
         field_key="favorite_color",
         config={"required": False},
     )
-    db.add_all([custom_field, reserved_field, shared_field])
+    closed_form = Form(
+        owner_type="tournament",
+        tournament_id=td_tournament.id,
+        chapter_id=None,
+        name="Last season",
+        title="Last season",
+        status="archived",
+        created_by=td_user.id,
+    )
+    db.add(closed_form)
+    db.flush()
+    closed_field = FormField(
+        form_id=closed_form.id,
+        order=1,
+        label="Returning?",
+        question_type="single_select_radio",
+        field_key="returning",
+        config={"required": False, "options": []},
+    )
+    db.add_all([custom_field, reserved_field, shared_field, closed_field])
     db.commit()
 
     login(client, "td@test.com", "tdpass")
     response = client.get(f"/tournaments/{td_tournament.id}/display-config/catalog/")
     assert response.status_code == 200
     # One item per key, unslugged — not the question label, and not per form.
+    favorite_color = {
+        "key": "field_key:favorite_color",
+        "label": "Favorite Color",
+        "question_types": ["short_text", "single_select_dropdown"],
+    }
+    # An archived form's answers stay on members' records, so its keys stay too.
     assert response.json()["custom_fields"] == [
-        {"key": "field_key:favorite_color", "label": "Favorite Color"},
+        favorite_color,
+        {
+            "key": "field_key:returning",
+            "label": "Returning",
+            "question_types": ["single_select_radio"],
+        },
     ]
+    assert favorite_color in response.json()["columns"]
 
 
 def test_get_display_config_catalog_requires_manage_members(client, td_user, other_tournament, db):
@@ -1673,7 +1714,9 @@ def test_saved_sort_loads_its_data_onto_the_roster(client, td_user, td_tournamen
         },
     )
     login(client, "td@test.com", "tdpass")
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?surface=members_table").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"surface": "members_table"}
+    ).json()
     assert rows and all("onboarding" in row for row in rows)
 
 
@@ -1714,7 +1757,9 @@ def test_year_level_sort_loads_the_profile_onto_the_roster(client, td_user, td_t
         },
     )
     login(client, "td@test.com", "tdpass")
-    rows = client.get(f"/tournaments/{td_tournament.id}/members/?surface=members_table").json()
+    rows = client.post(
+        f"/tournaments/{td_tournament.id}/members/query/", json={"surface": "members_table"}
+    ).json()
     assert rows and all("student_status" in row["user"] for row in rows)
 
 

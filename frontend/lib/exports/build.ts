@@ -54,7 +54,7 @@ function byName(a: MembershipFull, b: MembershipFull): number {
   return (
     collator.compare(a.user.last_name ?? "", b.user.last_name ?? "") ||
     collator.compare(a.user.first_name ?? "", b.user.first_name ?? "") ||
-    collator.compare(a.user.email, b.user.email)
+    collator.compare(a.user.email ?? "", b.user.email ?? "")
   );
 }
 

@@ -27,6 +27,7 @@ REQUEST_DEADLINE = 15 * 60.0
 # Discord allows two renames of a channel per 10 minutes. A rename it would hold longer than this
 # is refused at once instead (discord.py's smallest max_ratelimit_timeout), so it can't stall a sync.
 RENAME_WAIT = 30.0
+GUILDS_PAGE = 200
 
 
 class DiscordWaitTooLong(Exception):
@@ -167,6 +168,18 @@ class DiscordRest:
                 "GET", "/applications/{application_id}/commands", application_id=application_id
             )
         return await self._request(route)
+
+    async def guilds(self) -> list[dict[str, Any]]:
+        """Every server the bot is in, as Discord's partial guild objects."""
+        found: list[dict[str, Any]] = []
+        while True:
+            params: dict[str, Any] = {"limit": GUILDS_PAGE}
+            if found:
+                params["after"] = found[-1]["id"]
+            page = await self._request(Route("GET", "/users/@me/guilds"), params=params)
+            found.extend(page)
+            if len(page) < GUILDS_PAGE:
+                return found
 
     async def guild(self, guild_id: int) -> dict[str, Any]:
         """Includes `owner_id` and every role."""

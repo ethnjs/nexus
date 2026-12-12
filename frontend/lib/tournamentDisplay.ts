@@ -197,13 +197,16 @@ export function tournamentYear(t: Pick<TournamentPublic, "dates">): number | nul
   return t.dates.length > 0 ? parseLocalDate(t.dates[0]).getFullYear() : null;
 }
 
+/** "2027 Orange County Regional Tournament": year first, since tournaments reuse names across seasons. */
+export function tournamentNameWithYear(name: string, year: number | null): string {
+  return year ? `${year} ${name}` : name;
+}
+
 /** "2027 SoCal Regional" — short_name where the TD set one. */
 export function tournamentDisplayName(
   t: Pick<TournamentPublic, "dates" | "name" | "short_name">,
 ): string {
-  const year = tournamentYear(t);
-  const name = t.short_name || t.name;
-  return year ? `${year} ${name}` : name;
+  return tournamentNameWithYear(t.short_name || t.name, tournamentYear(t));
 }
 
 /**

@@ -1,0 +1,43 @@
+/* Floats in the left gutter beside the 800px builder column, and steps aside when the window
+   is too narrow to leave a gutter for it. */
+.aside {
+  position: fixed;
+  top: 140px;
+  left: max(16px, calc(50% - 400px - 256px));
+  width: 240px;
+  max-height: calc(100dvh - 180px);
+  display: flex;
+  flex-direction: column;
+  z-index: 5;
+}
+
+@media (max-width: 1340px) {
+  .aside {
+    display: none;
+  }
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover {
+  background: var(--color-accent-subtle);
+}
+
+.row:disabled {
+  cursor: default;
+}
+
+.row:disabled:hover {
+  background: transparent;
+}

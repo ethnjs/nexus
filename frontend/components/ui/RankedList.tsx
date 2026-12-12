@@ -41,10 +41,6 @@ interface RankedListProps {
       order" UI. Always written back contiguous from 1. */
   value: Record<string, string>;
   onChange: (value: Record<string, string>) => void;
-  /** Same option picked more than once across ranks — off by default (most
-      "rank your top N" questions mean N *different* things), so a picked
-      option normally drops out of the add-combobox's pool until removed. */
-  allowDuplicates?: boolean;
   locked?: boolean;
   /** Shown on the add-combobox (this is the only interactive control left
       once every rank slot has a pick, so it's also where "N of ranks still
@@ -67,7 +63,6 @@ export function RankedList({
   ranks,
   value,
   onChange,
-  allowDuplicates = false,
   locked = false,
   error,
 }: RankedListProps) {
@@ -102,9 +97,8 @@ export function RankedList({
 
   const labelFor = (v: string) => options.find((o) => o.value === v)?.label ?? v;
   const badgeFor = (v: string) => options.find((o) => o.value === v)?.badge;
-  const remainingOptions = allowDuplicates
-    ? options
-    : options.filter((o) => !picked.includes(o.value));
+  // A picked option drops out of the pool until removed: one option takes one rank.
+  const remainingOptions = options.filter((o) => !picked.includes(o.value));
 
   function commit(next: string[]) {
     const nextValue: Record<string, string> = {};
@@ -190,6 +184,7 @@ export function RankedList({
               maxResults={remainingOptions.length}
               error={error}
               size="md"
+              font="sans"
             />
           </div>
         </div>

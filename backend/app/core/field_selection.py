@@ -29,7 +29,8 @@ def _attributes(model: type[BaseModel], obj: object, exclude: Exclude) -> dict[s
         key, value = found
         if isinstance(nested, (Mapping, Set)) and value is not None:
             sub = _model_of(field)
-            if isinstance(value, (list, tuple)):
+            # A NamedTuple is one object read by attribute, not a list of them.
+            if isinstance(value, (list, tuple)) and not hasattr(value, "_fields"):
                 value = [_attributes(sub, item, nested) for item in value]
             else:
                 value = _attributes(sub, value, nested)

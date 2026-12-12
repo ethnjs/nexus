@@ -428,6 +428,7 @@ function OnboardingContent() {
                   <Input
                     label="First Name"
                     type="text"
+                    font="sans"
                     value={name.first}
                     onChange={(e) => {
                       setName((n) => ({ ...n, first: e.target.value }));
@@ -440,6 +441,7 @@ function OnboardingContent() {
                   <Input
                     label="Last Name"
                     type="text"
+                    font="sans"
                     value={name.last}
                     onChange={(e) => {
                       setName((n) => ({ ...n, last: e.target.value }));
@@ -470,6 +472,7 @@ function OnboardingContent() {
                 >
                   <Input
                     type="tel"
+                    font="sans"
                     value={formatPhone(phone)}
                     onChange={(e) => {
                       handlePhoneChange(e);

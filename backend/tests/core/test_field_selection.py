@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import pytest
 from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field
@@ -38,6 +39,22 @@ def test_nested_exclude_narrows_each_item_of_a_list():
     obj = SimpleNamespace(rows=[SimpleNamespace(id=1, labels=["a"]), SimpleNamespace(id=2)])
     parent = validate_requested(Parent, obj, {"rows": {"names"}})
     assert [(row.id, row.names) for row in parent.rows] == [(1, []), (2, [])]
+
+
+def test_nested_exclude_reads_a_named_tuple_as_one_object():
+    """A guest's `member_user` is a NamedTuple; narrowing must not iterate it."""
+
+    class Person(NamedTuple):
+        id: int
+        labels: list[str]
+
+    class Parent(BaseModel):
+        model_config = ConfigDict(from_attributes=True)
+
+        row: _Row
+
+    parent = validate_requested(Parent, SimpleNamespace(row=Person(1, ["a"])), {"row": {"names"}})
+    assert (parent.row.id, parent.row.names) == (1, [])
 
 
 def test_an_alias_it_cannot_follow_fails_instead_of_defaulting():

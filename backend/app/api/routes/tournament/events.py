@@ -16,6 +16,7 @@ from app.core.tournament.permissions import (
     require_permission,
 )
 from app.core.tournament.shifts import lock_events, require_no_overlap
+from app.core.tournament.tracks import sole_live_track
 from app.db.session import get_db
 from app.models.models import (
     SEASON_FIELDS,
@@ -176,6 +177,16 @@ def _apply_shifts_and_tracks(
             _set_needs(row, detail.needs)
             row.over_18_needed = detail.over_18_needed
             row.over_21_needed = detail.over_21_needed
+
+
+def _keep_on_sole_track(db: Session, event: TournamentEvent, tournament_id: int) -> None:
+    """A single-track tournament's UI has no track controls, so an event left on no track there
+    could never be placed or staffed: it goes on the one track instead."""
+    if event.track_details:
+        return
+    track = sole_live_track(db, tournament_id)
+    if track is not None:
+        event.track_details.append(TournamentEventTrack(track_id=track.id))
 
 
 def _validate_tracks(
@@ -427,6 +438,7 @@ def create_event(
     try:
         # A duplicate catalog event fails at the first flush, which may come before the commit.
         _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+        _keep_on_sole_track(db, event, tournament_id)
         if event.track_details:
             mark_servers(db, tournament_id, "structure")
         db.commit()
@@ -478,6 +490,7 @@ def update_event(
         # still means "not sent", which model_dump(exclude_unset) can't express
         # once the value has become a list of dicts.
         _apply_shifts_and_tracks(db, event, tournament_id, shift_ids, payload.track_details)
+        _keep_on_sole_track(db, event, tournament_id)
 
         if event.name is None and event.event_id is None:
             raise HTTPException(
@@ -568,6 +581,8 @@ def load_default_events(
     created: list[TournamentEvent] = []
     skipped: list[EventLoadDefaultsSkipped] = []
     seen_pairs: set[tuple[int, str]] = set()
+    # A single-track tournament has no track controls to add one later.
+    sole_track = sole_live_track(db, tournament_id)
 
     for season_event in active_season_events:
         key = (season_event.event_id, season_event.division)
@@ -589,9 +604,13 @@ def load_default_events(
             name=season_event.event.name,
             **{field: getattr(season_event, field) for field in SEASON_FIELDS},
         )
+        if sole_track is not None:
+            event.track_details.append(TournamentEventTrack(track_id=sole_track.id))
         db.add(event)
         created.append(event)
 
+    if sole_track is not None and created:
+        mark_servers(db, tournament_id, "structure", track_id=sole_track.id)
     db.commit()
     for event in created:
         db.refresh(event)

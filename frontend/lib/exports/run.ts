@@ -237,7 +237,7 @@ export async function runExport(
     needsEvents ? assignmentsApi.list(tournament.id) : Promise.resolve<Assignment[]>([]),
   ]);
   const ctx = catalog ? exportContext(catalog, tournament.timezone) : null;
-  const members = await membersApi.list(tournament.id, {
+  const members = await membersApi.query(tournament.id, {
     fields: fieldsForChoice(choice, ctx),
     filter: memberFilter,
   });
