@@ -305,10 +305,11 @@ export function OptionList({
       // press to any popover or panel this list sits in.
       data-select-panel="true"
       // preventDefault too: a press on the padding or scrollbar would
-      // otherwise blur the field this list belongs to, which closes it.
+      // otherwise blur the field this list belongs to, which closes it. Not
+      // in a header's search box, which needs the press to place its caret.
       onMouseDown={(e) => {
         e.stopPropagation();
-        e.preventDefault();
+        if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault();
       }}
       style={{
         position: "fixed",
