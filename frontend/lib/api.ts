@@ -2349,6 +2349,9 @@ export interface AdminForm {
   tournament_name: string;
   /** null while the tournament has no dates. */
   tournament_year: number | null;
+  tournament_dates: string[];
+  /** null once the owner deletes their account. */
+  tournament_owner: UserSlim | null;
 }
 
 // Matches AdminDiscordLink.

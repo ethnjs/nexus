@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { AdminOwnerCell, ownerName } from "@/components/admin/AdminOwnerCell";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import { seasonsOf, tournamentFilterFields } from "@/components/tournament/tournamentFilterFields";
-import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Badge } from "@/components/ui/Badge";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { Button } from "@/components/ui/Button";
@@ -62,8 +62,8 @@ import { useStepUp } from "@/lib/useStepUp";
 const COLUMNS = [
   "minmax(180px, 1.3fr)", // name
   "minmax(170px, 0.9fr)", // owner — avatar + gap eat ~32px before the name
-  "minmax(120px, 0.8fr)", // venue — short form, so narrower than the full name needed
-  "minmax(150px, 0.7fr)", // dates — widest is a cross-year pair
+  "minmax(180px, 1fr)", // venue — wraps rather than cutting off a long one
+  "minmax(190px, 0.9fr)", // dates — wraps like venue
   "64px", // tracks
   "104px", // level
   "72px", // state
@@ -78,7 +78,7 @@ const COLUMNS = [
 // Sum of the track floors. The card scrolls horizontally rather than letting
 // thirteen columns crush each other — every cell here has a legible minimum
 // and none of them truncate usefully.
-const MIN_TABLE_WIDTH = 1370;
+const MIN_TABLE_WIDTH = 1470;
 
 // Mono is for data you compare down a column — the counts. Everything that
 // reads as prose (owner, venue, dates) is sans, per the app's font split.
@@ -99,11 +99,11 @@ const TEXT_CELL: React.CSSProperties = {
   minWidth: 0,
 };
 
-function ownerName(owner: AdminTournament["owner"]): string {
-  if (!owner) return "—";
-  const name = [owner.first_name, owner.last_name].filter(Boolean).join(" ");
-  return name || owner.email;
-}
+const WRAP_CELL: React.CSSProperties = {
+  ...TEXT_CELL,
+  whiteSpace: "normal",
+  overflowWrap: "break-word",
+};
 
 /** Every venue the tournament's tracks name, lowercased for search — by track
  *  because a multi-site tournament has no single venue of its own. */
@@ -135,7 +135,7 @@ function VenueCell({ tournament }: { tournament: AdminTournament }) {
     // not for hiding which university it is.
     const full = track ? placeOfTrack(track) : placeOf(tournament);
     return (
-      <span style={TEXT_CELL} title={full ?? undefined}>
+      <span style={WRAP_CELL} title={full ?? undefined}>
         {place ?? "—"}
       </span>
     );
@@ -259,41 +259,11 @@ function TournamentRow({
         {tournamentDisplayName(tournament)}
       </span>
 
-      {tournament.owner ? (
-        <button
-          type="button"
-          onClick={() => onOpenOwner(tournament.owner!.id)}
-          title={`${tournament.owner.email} — open profile`}
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-            minWidth: 0,
-            border: "none",
-            background: "transparent",
-            padding: 0,
-            cursor: "pointer",
-            font: "inherit",
-            textAlign: "left",
-            color: "inherit",
-          }}
-        >
-          {/* "sm" (28px) matches the roster table's avatar. */}
-          <AvatarCircle user={tournament.owner} size="sm" />
-          <span style={{ ...TEXT_CELL, color: "var(--color-text-primary)" }}>
-            {ownerName(tournament.owner)}
-          </span>
-        </button>
-      ) : (
-        // Owner deleted their account — transfer from the tournament's settings.
-        <span>
-          <Badge variant="removed">No owner</Badge>
-        </span>
-      )}
+      <AdminOwnerCell owner={tournament.owner} onOpen={onOpenOwner} />
 
       <VenueCell tournament={tournament} />
 
-      <span style={TEXT_CELL}>
+      <span style={WRAP_CELL}>
         {primary.length === 1
           ? formatTrackDates(primary[0])
           : (formatDates(tournament.dates) ?? "—")}

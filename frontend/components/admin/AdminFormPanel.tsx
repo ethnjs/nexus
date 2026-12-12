@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { QuestionRenderer } from "@/components/forms/QuestionRenderer";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { Badge } from "@/components/ui/Badge";
@@ -24,9 +24,22 @@ export function adminFormTournamentLabel(form: AdminForm): string {
   return tournamentNameWithYear(form.tournament_name, form.tournament_year);
 }
 
-export function adminFormType(form: AdminForm): string {
-  if (form.kind === "import") return "Import";
-  return form.is_onboarding ? "Onboarding" : "Standard";
+export function AdminFormTypeBadge({ form, style }: { form: AdminForm; style?: CSSProperties }) {
+  if (form.kind === "import")
+    return (
+      <Badge variant="divisionC" style={style}>
+        Import
+      </Badge>
+    );
+  return form.is_onboarding ? (
+    <Badge variant="divisionB" style={style}>
+      Onboarding
+    </Badge>
+  ) : (
+    <Badge variant="default" style={style}>
+      Standard
+    </Badge>
+  );
 }
 
 /** Every live question of a form, read-only and unbranched, so an admin sees the whole form at once. */
@@ -133,7 +146,7 @@ export function AdminFormPanel({
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "12px" }}>
             <Badge variant={FORM_STATUS_BADGE_VARIANT[form.status]}>{form.status}</Badge>
-            <Badge variant="default">{adminFormType(form)}</Badge>
+            <AdminFormTypeBadge form={form} />
           </div>
         </div>
 

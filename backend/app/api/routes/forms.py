@@ -227,7 +227,7 @@ def list_all_forms(
         db.query(Form, Tournament, TournamentForm.is_onboarding)
         .join(Tournament, Tournament.id == Form.tournament_id)
         .outerjoin(TournamentForm, TournamentForm.form_id == Form.id)
-        .options(selectinload(Tournament.tracks))
+        .options(selectinload(Tournament.tracks), selectinload(Tournament.owner))
         .filter(Form.owner_type == "tournament")
         .order_by(Form.updated_at.desc())
         .all()
@@ -242,6 +242,8 @@ def list_all_forms(
             tournament_id=tournament.id,
             tournament_name=tournament.name,
             tournament_year=tournament.season_year,
+            tournament_dates=tournament.dates,
+            tournament_owner=tournament.owner,
         )
         for form, tournament, is_onboarding in rows
     ]

@@ -317,6 +317,10 @@ class TestListForms:
         assert by_name["Onboarding"]["tournament_name"] == td_tournament.name
         assert td_tournament.season_year is not None
         assert by_name["Onboarding"]["tournament_year"] == td_tournament.season_year
+        assert by_name["Onboarding"]["tournament_dates"] == [
+            d.isoformat() for d in td_tournament.dates
+        ]
+        assert by_name["Onboarding"]["tournament_owner"]["email"] == td_user.email
         assert by_name["Other"]["is_onboarding"] is False
         assert by_name["Other"]["kind"] == "import"
         assert by_name["Other"]["tournament_id"] == other_tournament.id
