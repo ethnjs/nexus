@@ -1,26 +1,39 @@
 ---
 title: v1.10.0-beta
-description: Import volunteer data, track guests without accounts, automatically assign roles through invites, and run one-track tournaments without track clutter
-date: 2026-12-02T12:00:00-08:00
+description: Import volunteer data and add guest accounts
+date: 2026-12-12T00:00:00-08:00
 ---
 
-If your volunteers already filled out a Google Form, you can now import their responses into NEXUS instead of asking everyone to fill out a form again, and track guests like parent volunteers without NEXUS accounts. Invites can assign roles and can be emailed from the Invites page. Tournaments with only one track no longer show track options that have only one answer.
+## Summary
+
+1. If your volunteers already filled out a Google Form, you can now import their responses into NEXUS instead of asking everyone to fill out a form again.
+2. You can now also add guest members without NEXUS accounts.
+3. Invites can assign roles and can be emailed from the Invites page.
+4. lobot automatically sets up a help forum for volunteers in your Discord server.
+5. We added a dark mode that is still in testing
 
 ## What's new
 
 ### Imports
 
-Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from the person it's about, who is invited to join the tournament.
+Bring an existing Google Form's responses, or any CSV or Excel file, into NEXUS. Each row becomes a response from that person and that person is invited to join the tournament.
 
-- On the Members or Forms page, choose **Import**, then paste a Google Sheets link or upload a file. For a Google Sheet, share it with the address shown as an editor, and add the Google Form's edit link if you have it, shared the same way. The sheet and form must also be shared with your own NEXUS email. The Import button's menu on the Members page lists your imports.
-- NEXUS sets up an import form for you. With a Google Form, it copies its questions, wording and choices. Without one, it guesses a question for each column.
-- Each question shows the column it reads from and where its answers are saved: the person's details (email, name, phone, pronouns, school or employer, year in school, major, shirt size, etc.), a tournament data preset like Track Status, or a custom field.
-- A checklist beside the builder shows which columns are used, and clicking one opens its question.
-- Choose **Run import** to check the rows first. The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything. It also lists everyone in the file: click someone to see their member panel as it will look after the import, so you can check that availability, event preferences and other answers land where you expect. Then import.
-- Imported people are invited: they show on the Members page with a **Pending** badge until they accept, and you see the details from your file in the meantime. Their answers show like any other form's. Once they accept, their own NEXUS profile replaces the imported details.
-- People accept, or leave, the next time they sign in and open the tournament or their imported response. Leaving deletes their imported response. Members can open their imported response from their overview, but they can't edit it.
-- Running an import again replaces the responses, and the imported details of anyone who hasn't accepted, for the people in the file. Everyone else's are kept.
-- The audit log records each account an import creates, each person it adds, each email it sends, including whether it went out, and who accepted or left.
+1. On the Members or Forms page, choose **Import**
+2. Paste a Google Sheets link or upload a file.
+3. For a Google Sheet, copy the address shown and share the sheet as an editor. 
+4. You can optionally add the Google Form's edit link if you have it. Share it by copying the same address shown and adding as an editor.
+  - Note: the sheet and form must also be shared with your own NEXUS email. 
+5. Now, NEXUS will set up the import form for you. With a Google Form, it copies its questions, wording and choices. Without one, it guesses a question for each column.
+  - Each question shows the column it reads from and where its answers are saved: the person's details (email, name, phone, pronouns, school or employer, year in school, major, shirt size, etc.), a tournament data preset like Track Status, or a custom field.
+  - A checklist beside the builder shows which columns are used, and clicking one opens its question.
+6. Choose **Run import** to start the import process. A dry run will always be required first.
+  - The dry run shows how many responses would be imported, how many accounts would be created and any problems, by row, without saving anything.
+  - It also lists everyone in the file: click someone to see their member panel as it will look after the import, so you can check that availability, event preferences and other answers land where you expect.
+7. Once you are satisfied, press import to confirm.
+  - Imported people are invited: they show on the Members page with a **Pending** badge until they accept, and you see the details from your file in the meantime. Their answers show like any other form's. Once they accept, their own NEXUS profile replaces the imported details.
+  - People accept, or leave, the next time they sign in and open the tournament or their imported response. Leaving deletes their imported response. Members can open their imported response from their overview, but they can't edit it.
+  - Running an import again replaces the responses, and the imported details of anyone who hasn't accepted, for the people in the file. Everyone else's are kept.
+  - The audit log records each account an import creates, each person it adds, each email it sends, including whether it went out, and who accepted or left.
 
 ### Invitation emails
 
@@ -35,9 +48,9 @@ Turn on **Email people** when you import to invite the people you added.
 
 ### Guests
 
-Track people who won't make a NEXUS account, like parent volunteers or VIPs, so they still count in your numbers and can be assigned.
+Keep track of people who won't make a NEXUS account, like parent volunteers or VIPs, so they still count in your numbers and can be assigned.
 
-- Choose **Add guest** on the Members page and fill in their details. A guest's email is only for reaching them: it never links them to an account, and guests are never emailed.
+- Choose **Add guest** on the Members page and fill in their details. A guest's email is only for reaching them: it never links them to an account.
 - Turn on **Add as guests** for an import, in the import's settings or the Run import dialog, and everyone in the file joins as a guest. Rows need an email or a name, and importing again matches guests without an email by name.
 - Edit a guest's details from their member panel. To invite a guest to make an account after all, turn on **Ask them to make an account** there, and optionally email them. **Make guest** on an invited member's panel does the reverse.
 - If someone joins on their own with a guest's email, the guest shows an **Also a member** badge so you can remove the duplicate.
@@ -51,7 +64,7 @@ Forms have two new question types, **Multiple Choice Grid** and **Checkbox Grid*
 Add roles to an invite, and everyone who joins with it gets those roles for the whole tournament. Forms that only certain roles can fill out, onboarding steps included, open for them as soon as they join.
 
 - Pick roles when you create an invite, or change them later in the **Roles** column on the Invites page. Changing them affects only people who join afterward.
-- Only roles without permissions can be added, so an invite link that gets shared too widely can't give out staff access. Give staff roles by hand on the Members page.
+- Only roles __without__ permissions can be added, so an invite link that gets shared too widely can't give out staff access. Give staff roles by hand on the Members page.
 - If a role on an invite is later given permissions, the invite shows a warning on that role and stops giving it out. Remove it from the invite or assign it by hand.
 - Adding or changing an invite's roles needs the Manage Members permission as well as Manage Invites.
 
@@ -59,13 +72,9 @@ Add roles to an invite, and everyone who joins with it gets those roles for the 
 
 Every invite on the Invites page has a **Send email** button. Enter the addresses and NEXUS emails each person the invite's join link. After you create an invite, you're also asked whether to email it right away.
 
-- Anyone with the Manage Invites permission can send invite emails. Before, only the tournament owner could.
-- The email says "You're invited to join" the tournament, so it works for volunteers as well as staff.
+- Anyone with the Manage Invites permission can send invite emails.
 - People who are already members are highlighted and skipped.
-
-### Sent emails
-
-The Invites page has a new **Sent emails** tab listing everyone an invite was emailed to, which invite it was, who sent it and when. Invite emails sent before this release are included.
+- The Invites page also has a new **Sent emails** tab listing everyone an invite was emailed to, which invite it was, who sent it and when.
 
 ### Simpler one-track tournaments
 
@@ -76,17 +85,44 @@ When a tournament has only one track, track options that could only have one ans
 - Per-track columns on the Members page have plain names, like **Status** and **Availability**.
 - Events loaded from the season's defaults, or left without a track when a track is deleted, are put on the remaining track.
 
+### Discord on the Members page
+
+- A **Discord** column shows the Discord account each member has linked. Filter by **Discord** to find who has or hasn't linked one.
+- For each track whose Discord server lobot has set up, a column shows whether each member has joined the server and verified, or hasn't joined yet. Filter by **Discord server** to find who still needs to do either.
+
+### Filter by form answers
+
+Filter the Members page by any question on your forms, using each member's latest answer to it: pick choices, search text answers, or find who left it blank. For a ranked choice question, filter by what someone ranked and how high.
+
+### Tournament time zones
+
+Pick a tournament's time zone when you create it. It starts as the US time zone matching your device, if there is one, and US territories are included.
+
+- Shift times are shown and entered in the tournament's time zone everywhere: the Shifts, Events, Assignments, Buildings and Members pages, forms, and exports.
+- If your device is in a different time zone, a note beside shift times says which zone they're in, like "Times are in PDT."
+- Dates follow the tournament's time zone too: the earliest date you can pick, when the tournament ends and is archived, and which tournaments count as past in volunteer history.
+
+### Help requests in Discord
+
+Every server lobot builds now has a `#help` forum where volunteers ask for help.
+
+- Volunteers open the pinned post and click **Create Request**, or type `/request` in any channel, then pick how urgent it is and which event it's about.
+- lobot posts the request in a box colored by urgency, with the event's building and rooms, and pings the volunteer and the runners for that event's zone.
+- **Mark Resolved** and **Reopen** on the post, or `/resolve` and `/reopen`, close and reopen a request. `/edit` changes one.
+- Guides: [Help requests](/docs/nexus/staff-guides/discord#help-requests) for staff and [Ask for help](/docs/nexus/volunteer-guides/discord#ask-for-help) for volunteers.
+
+### Dark mode (beta)
+
+Choose **Light**, **Dark** or **System** under **Settings → Appearance**. Your choice is saved on that browser. Dark mode is in beta, so some screens may still look off.
+
 ## Improvements
 
 - A required ranked choice question can ask for every rank, or for at least one.
 - Changing a question's type keeps what you've typed, and choices carry over between choice and grid types.
 - An **Other** choice now shows as a label beside its answer box, for you and for people filling out the form.
 - **Copy link** works for a form in any status. Someone opening a draft's link is told it isn't accepting responses yet.
-- A track's settings use the same row layout as the rest of General settings.
-
-## Worth knowing
-
-- **Invite staff** is gone from General settings and from the setup checklist. Use **Send email** on the Invites page instead.
-- **Sent** means the email was accepted for delivery. An address that doesn't exist can still bounce afterward, and NEXUS doesn't show bounces yet.
-- In the audit log, staff invite entries are now called **Invite email sent**.
-- Imported details follow the newest import only until someone accepts. After that, their own profile is shown and importing again won't change it, so check the dry run first.
+- Answers to an archived form or an archived question stay on members' records: you can still show them as columns, see them in member panels and filter by them.
+- Long answers on the Members page show three lines; hover to read the whole answer.
+- Each Discord category's shared channel is named for its category, like `#rh`, instead of `#general`, and building categories use the building's short name when it has one.
+- You can only give a role permissions you hold yourself, and roles and permissions you can't give are locked.
+- Staff with Manage Members can staff zones without being able to edit them.
