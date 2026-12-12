@@ -746,7 +746,7 @@ function TrackRow({
 
       {expanded && (
         <div style={{ padding: panel ? 0 : "0 12px 4px 34px" }}>
-          <SettingsRow label="Name">
+          <SettingsRow label="Name" required>
             <Input
               font="sans"
               fullWidth
