@@ -298,8 +298,8 @@ def _experience_clause(model, values: list[str] | None):
 
 def _on_profile(condition):
     """`condition(profile)` over the profile staff see: an accepted member's account, or what
-    was entered for a guest or pending member. Aliased so each EXISTS stays correlated on its own row even when
-    the name search has already joined a User into the outer query."""
+    was entered for a guest or pending member. Aliased so each EXISTS stays correlated on its
+    own row even when the name search has already joined a User into the outer query."""
     user = aliased(User)
     person = aliased(MembershipPerson)
     return or_(

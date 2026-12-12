@@ -500,9 +500,11 @@ def update_membership(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
-    """Edit a member's notes. For a guest, also replace the details entered for them (`person`).
-    A guest or pending member can be switched between the two (`is_guest`). Becoming pending
-    needs an email: the account with it is linked, or with none an invited account is made. `send_email` then emails them to sign up or sign in and accept."""
+    """Edit a member's notes, and for a guest the details entered for them (`person`).
+
+    `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
+    the account with that email is linked, or an invited account is made from the details. With
+    `send_email`, they're emailed to sign up or sign in and accept."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
