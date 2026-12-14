@@ -3,23 +3,18 @@
 Run everything from `backend/` through uv (`uv run ...`); bare `python` may not be the project venv.
 
 ```bash
-uv run uvicorn app.main:app --reload
-uv run python -u -m pytest tests/api/test_forms.py -q   # see "Tests" below
 uv run ruff check --fix && uv run ruff format          # the pre-commit hook and CI run the same
 uv run ty check                                        # likewise
-uv run alembic revision --autogenerate -m "description"
 ```
 
-Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), and ty the type checker (config in `ty.toml`). Annotate new functions' parameters and return types. Narrow an optional value with an `is not None` check or `assert`, and keep `# ty: ignore[rule]` for checker limits, not real type errors. Use modern syntax (`X | None`, built-in generics, PEP 695 generics); Ruff's `UP` rules enforce most of it.
+Annotate new functions' parameters and return types. Narrow an optional value with an `is not None` check or `assert`, and keep `# ty: ignore[rule]` for checker limits, not real type errors.
 
 ## Layout
 
 - `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The one exception is Discord's interactions endpoint, which Discord calls directly and which checks Discord's signature instead.
-- `app/core/`: business logic, roughly mirroring the routes (`core/tournament/`, `core/form/`).
-- `app/schemas/`: Pydantic request and response models, mirroring the routes.
 - `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
 - `app/services/`: email (Resend), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. Every email goes through `email_service._send()`, or `_send_batch()` for bulk sends such as import invitations, which Resend takes 100 per request to stay under its rate limit. The tests' autouse `mock_send_email` patches both; keep new senders going through them.
-- `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `docs/`).
+- `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `backend/docs/`).
 - `scripts/render_emails.py`: renders every email to `tmp_emails/` for previewing without sending; see `docs/email-previews.md`. Add new senders to it.
 
 ## Routes
@@ -62,6 +57,7 @@ Ruff is the linter and formatter (config in `pyproject.toml`; line length 100), 
 - `Tournament` has no date, location or division columns. Those come from its primary `TournamentTrack`s, exposed through properties on `Tournament`.
 - A tournament's dates are its own wall-clock days in `Tournament.timezone`, which can't change after creation because shifts are stored as instants. Judge "today" and "ended" with `Tournament.local_today` and `has_ended`, never `date.today()`.
 - A zone's event list is derived on every read from its rules (a building, a floor of one, a room, or an event added by hand, most specific winning); it's never stored. See the module docstring in `core/tournament/zones.py`.
+- A `TournamentMembership` is an accepted member, a pending invite, or a guest with no account, and the last two carry their details on a `MembershipPerson`. Read `backend/docs/guests-and-pending-members.md` before changing memberships.
 - Forms are the most intricate area. `.claude/rules/forms.md` loads when you touch them.
 
 ## Config and startup
