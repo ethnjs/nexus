@@ -31,21 +31,22 @@
 /* Two short hops, then a long rest, so it nudges without nagging. */
 .scrollCueIcon {
   display: flex;
-  animation: scroll-cue-hop 4s ease-in-out 1.5s infinite;
+  animation: scroll-cue-hop 2.5s ease-in-out 1.5s infinite;
 }
 
+/* Each step is about 0.24s, so the hops keep their speed whatever the cycle length. */
 @keyframes scroll-cue-hop {
   0%,
-  70%,
-  82%,
-  94%,
+  57%,
+  76%,
+  95%,
   100% {
     transform: translateY(0);
   }
-  76% {
+  66.5% {
     transform: translateY(6px);
   }
-  88% {
+  85.5% {
     transform: translateY(3px);
   }
 }

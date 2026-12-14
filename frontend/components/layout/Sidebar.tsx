@@ -98,7 +98,7 @@ export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarPr
         )}
       >
         <div className={styles.header}>
-          <Link href={homeHref} style={{ textDecoration: "none" }}>
+          <Link href={homeHref} className={styles.homeLink}>
             <span className={cx(styles.wordmark, styles.wordmarkFull)}>NEXUS</span>
             <span className={cx(styles.wordmark, styles.wordmarkShort)}>NX</span>
           </Link>

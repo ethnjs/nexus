@@ -17,7 +17,8 @@ type InputVariant = "primary" | "secondary";
 
 interface TextProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
-  error?: string;
+  /** `true` marks the box invalid without a message under it. */
+  error?: string | boolean;
   fullWidth?: boolean;
   rows?: number;
   font?: InputFont;
@@ -177,7 +178,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextProps>(
                 : BACKGROUND_MAP[variant],
             color: inactive ? "var(--color-text-tertiary)" : "var(--color-text-primary)",
             border: `1px solid ${error ? "var(--color-danger)" : "var(--color-border)"}`,
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
             outline: "none",
             width: fullWidth ? "100%" : undefined,
             cursor: inactive ? "not-allowed" : undefined,
@@ -249,7 +250,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextProps>(
           {...props}
           disabled={inactive}
         />
-        {error && (
+        {typeof error === "string" && error && (
           <p
             style={{
               fontFamily: "var(--font-sans)",

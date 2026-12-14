@@ -23,8 +23,10 @@ import {
   GraduationYearField,
   MajorField,
   PronounsField,
+  profileAnswerErrors,
   ShirtSizeField,
   StudentStatusField,
+  scrollToTopmost,
   UniversityField,
   YearLevelField,
   YesNoField,
@@ -282,40 +284,45 @@ function OnboardingContent() {
     return true;
   }
 
-  async function handleSubmit(e: React.SyntheticEvent) {
-    e.preventDefault();
-    if (!original) return;
-
-    const ers: Record<string, string | undefined> = {};
+  // Every required answer's error, by field. Each step's Next checks its own fields and Complete
+  // checks them all, so an answer emptied after its step still stops the submit.
+  function answerErrors(): Record<string, string> {
+    const ers: Record<string, string> = {};
     if (!name.first.trim()) ers.first_name = "Cannot be empty.";
     if (!name.last.trim()) ers.last_name = "Cannot be empty.";
     const phoneErr = validatePhone(phone);
     if (phoneErr) ers.phone = phoneErr;
     const dobErr = validateDateOfBirth(profileData.date_of_birth ?? "");
     if (dobErr) ers.date_of_birth = dobErr;
+    return { ...ers, ...profileAnswerErrors(profileData, hasDietary) };
+  }
 
-    const isStudent =
-      profileData.student_status === "Undergraduate" || profileData.student_status === "Graduate";
-    if (isStudent && profileData.university_name?.trim() && !profileData.university_id) {
-      ers.university = "Select a university from the list.";
-    }
+  function nextStep(fields: string[], target: number) {
+    const all = answerErrors();
+    const ers = Object.fromEntries(fields.filter((f) => all[f]).map((f) => [f, all[f]]));
+    if (Object.keys(ers).length > 0) setErrors((er) => ({ ...er, ...ers }));
+    else advance(target);
+  }
 
-    if (Object.keys(ers).length > 0) {
-      setErrors((er) => ({ ...er, ...ers }));
-      if (ers.first_name || ers.last_name) setState(STATE.NAME);
-      else if (ers.phone) setState(STATE.PHONE);
-      else if (ers.date_of_birth) setState(STATE.DATE_OF_BIRTH);
-      else if (ers.university) setState(STATE.UNIVERSITY);
-      return;
-    }
+  async function handleSubmit(e: React.SyntheticEvent) {
+    e.preventDefault();
+    if (!original) return;
 
+    const ers = answerErrors();
     const competitionOk = !effectiveHasCompetitionExp || validateCompetitionRows();
     const volunteerOk = !effectiveHasVolunteerExp || validateVolunteerRows();
-    if (!competitionOk || !volunteerOk) {
-      (competitionOk ? volunteerSectionRef : competitionSectionRef).current?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
+    if (Object.keys(ers).length > 0 || !competitionOk || !volunteerOk) {
+      setErrors((er) => ({ ...er, ...ers }));
+      const form = e.currentTarget;
+      scrollToTopmost([
+        ...Object.keys(ers).map((field) =>
+          form.querySelector(
+            `[data-field="${field === "first_name" || field === "last_name" ? "name" : field}"]`,
+          ),
+        ),
+        competitionOk ? null : competitionSectionRef.current,
+        volunteerOk ? null : volunteerSectionRef.current,
+      ]);
       return;
     }
 
@@ -412,29 +419,24 @@ function OnboardingContent() {
               <ProfileQuestion
                 question="What is your name?"
                 required
-                onNext={() => {
-                  const ers: Record<string, string | undefined> = {};
-                  if (!name.first.trim()) ers.first_name = "Cannot be empty.";
-                  if (!name.last.trim()) ers.last_name = "Cannot be empty.";
-                  if (Object.keys(ers).length > 0) {
-                    setErrors((er) => ({ ...er, ...ers }));
-                    return;
-                  }
-                  advance(STATE.PHONE);
-                }}
+                onNext={() => nextStep(["first_name", "last_name"], STATE.PHONE)}
                 isActive={state === STATE.NAME}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div
+                  data-field="name"
+                  style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+                >
                   <Input
                     label="First Name"
                     type="text"
                     font="sans"
                     value={name.first}
                     onChange={(e) => {
-                      setName((n) => ({ ...n, first: e.target.value }));
+                      setName((n) => ({ ...n, first: e.target.value.slice(0, 100) }));
                       setErrors((er) => ({ ...er, first_name: undefined }));
                     }}
                     autoComplete="given-name"
+                    maxLength={100}
                     error={errors.first_name}
                     fullWidth
                   />
@@ -444,10 +446,11 @@ function OnboardingContent() {
                     font="sans"
                     value={name.last}
                     onChange={(e) => {
-                      setName((n) => ({ ...n, last: e.target.value }));
+                      setName((n) => ({ ...n, last: e.target.value.slice(0, 100) }));
                       setErrors((er) => ({ ...er, last_name: undefined }));
                     }}
                     autoComplete="family-name"
+                    maxLength={100}
                     error={errors.last_name}
                     fullWidth
                   />
@@ -460,28 +463,23 @@ function OnboardingContent() {
                 <ProfileQuestion
                   question="What is your phone number?"
                   required
-                  onNext={() => {
-                    const err = validatePhone(phone);
-                    if (err) {
-                      setErrors((er) => ({ ...er, phone: err }));
-                      return;
-                    }
-                    advance(STATE.DATE_OF_BIRTH);
-                  }}
+                  onNext={() => nextStep(["phone"], STATE.DATE_OF_BIRTH)}
                   isActive={state === STATE.PHONE}
                 >
-                  <Input
-                    type="tel"
-                    font="sans"
-                    value={formatPhone(phone)}
-                    onChange={(e) => {
-                      handlePhoneChange(e);
-                      setErrors((er) => ({ ...er, phone: undefined }));
-                    }}
-                    autoComplete="tel"
-                    error={errors.phone}
-                    fullWidth
-                  />
+                  <div data-field="phone">
+                    <Input
+                      type="tel"
+                      font="sans"
+                      value={formatPhone(phone)}
+                      onChange={(e) => {
+                        handlePhoneChange(e);
+                        setErrors((er) => ({ ...er, phone: undefined }));
+                      }}
+                      autoComplete="tel"
+                      error={errors.phone}
+                      fullWidth
+                    />
+                  </div>
                 </ProfileQuestion>
               </ProfileCard>
             )}
@@ -505,28 +503,23 @@ function OnboardingContent() {
                     </span>
                   }
                   required
-                  onNext={() => {
-                    const err = validateDateOfBirth(profileData.date_of_birth ?? "");
-                    if (err) {
-                      setErrors((er) => ({ ...er, date_of_birth: err }));
-                      return;
-                    }
-                    advance(STATE.PRONOUNS);
-                  }}
+                  onNext={() => nextStep(["date_of_birth"], STATE.PRONOUNS)}
                   isActive={state === STATE.DATE_OF_BIRTH}
                 >
-                  <DatePicker
-                    required
-                    aria-label="Date of birth"
-                    value={profileData.date_of_birth ?? ""}
-                    max={todayLocalDateString()}
-                    onChange={(v) => {
-                      setProfileData((d) => ({ ...d, date_of_birth: v }));
-                      setErrors((er) => ({ ...er, date_of_birth: undefined }));
-                    }}
-                    error={errors.date_of_birth}
-                    fullWidth
-                  />
+                  <div data-field="date_of_birth">
+                    <DatePicker
+                      required
+                      aria-label="Date of birth"
+                      value={profileData.date_of_birth ?? ""}
+                      max={todayLocalDateString()}
+                      onChange={(v) => {
+                        setProfileData((d) => ({ ...d, date_of_birth: v }));
+                        setErrors((er) => ({ ...er, date_of_birth: undefined }));
+                      }}
+                      error={errors.date_of_birth}
+                      fullWidth
+                    />
+                  </div>
                 </ProfileQuestion>
               </ProfileCard>
             )}
@@ -573,70 +566,67 @@ function OnboardingContent() {
                     profileData.student_status === "Graduate") && (
                     <>
                       <ProfileQuestion question="What university do you attend?" required>
-                        <UniversityField
-                          universities={universities}
-                          value={profileData.university_name ?? ""}
-                          error={errors.university}
-                          onChange={(text, universityId) => {
-                            setProfileData((d) => ({
-                              ...d,
-                              university_name: text,
-                              university_id: universityId ?? undefined,
-                            }));
-                            setErrors((er) => ({ ...er, university: undefined }));
-                          }}
-                        />
+                        <div data-field="university">
+                          <UniversityField
+                            universities={universities}
+                            value={profileData.university_name ?? ""}
+                            error={errors.university}
+                            onChange={(text, universityId) => {
+                              setProfileData((d) => ({
+                                ...d,
+                                university_name: text,
+                                university_id: universityId ?? undefined,
+                              }));
+                              setErrors((er) => ({ ...er, university: undefined }));
+                            }}
+                          />
+                        </div>
                       </ProfileQuestion>
                       <ProfileQuestion question="What is your major?" required>
-                        <MajorField
-                          value={profileData.major}
-                          error={errors.major}
-                          onChange={(v) => {
-                            setProfileData((d) => ({ ...d, major: v }));
-                            setErrors((er) => ({ ...er, major: undefined }));
-                          }}
-                        />
+                        <div data-field="major">
+                          <MajorField
+                            value={profileData.major}
+                            error={errors.major}
+                            onChange={(v) => {
+                              setProfileData((d) => ({ ...d, major: v }));
+                              setErrors((er) => ({ ...er, major: undefined }));
+                            }}
+                          />
+                        </div>
                       </ProfileQuestion>
                       <ProfileQuestion question="What is your grade level?" required>
-                        <YearLevelField
-                          value={profileData.year_level}
-                          error={errors.year_level}
-                          onChange={(v) => {
-                            setProfileData((d) => ({ ...d, year_level: v }));
-                            setErrors((er) => ({ ...er, year_level: undefined }));
-                          }}
-                        />
+                        <div data-field="year_level">
+                          <YearLevelField
+                            value={profileData.year_level}
+                            error={errors.year_level}
+                            onChange={(v) => {
+                              setProfileData((d) => ({ ...d, year_level: v }));
+                              setErrors((er) => ({ ...er, year_level: undefined }));
+                            }}
+                          />
+                        </div>
                       </ProfileQuestion>
                       <ProfileQuestion
                         question="What is your projected graduation year?"
                         required
-                        onNext={() => {
-                          const ers: typeof errors = {};
-
-                          if (!profileData.university_id) ers.university = "Cannot be empty.";
-                          if (!profileData.major) ers.major = "Cannot be empty.";
-                          if (!profileData.year_level) ers.year_level = "Cannot be empty.";
-
-                          if (!profileData.graduation_year)
-                            ers.graduation_year = "Cannot be empty.";
-                          else if (
-                            profileData.graduation_year < 1000 ||
-                            profileData.graduation_year > 9999
+                        onNext={() =>
+                          nextStep(
+                            ["university", "major", "year_level", "graduation_year"],
+                            STATE.COMPETED_BEFORE,
                           )
-                            ers.graduation_year = "Must be a valid year.";
-
-                          Object.keys(ers).length > 0
-                            ? setErrors((er) => ({ ...er, ...ers }))
-                            : advance(STATE.COMPETED_BEFORE);
-                        }}
+                        }
                         isActive={state === STATE.UNIVERSITY}
                       >
-                        <GraduationYearField
-                          value={profileData.graduation_year}
-                          error={errors.graduation_year}
-                          onValidate={(err) => setErrors((er) => ({ ...er, graduation_year: err }))}
-                          onChange={(v) => setProfileData((d) => ({ ...d, graduation_year: v }))}
-                        />
+                        <div data-field="graduation_year">
+                          <GraduationYearField
+                            value={profileData.graduation_year}
+                            error={errors.graduation_year}
+                            onValidate={(err) =>
+                              setErrors((er) => ({ ...er, graduation_year: err }))
+                            }
+                            onChange={(v) => setProfileData((d) => ({ ...d, graduation_year: v }))}
+                          />
+                        </div>
                       </ProfileQuestion>
                     </>
                   )}
@@ -645,21 +635,19 @@ function OnboardingContent() {
                   <ProfileQuestion
                     question="Who is your employer?"
                     required
-                    onNext={() => {
-                      !profileData.employer
-                        ? setErrors((er) => ({ ...er, employer: "Cannot be empty." }))
-                        : advance(STATE.COMPETED_BEFORE);
-                    }}
+                    onNext={() => nextStep(["employer"], STATE.COMPETED_BEFORE)}
                     isActive={state === STATE.EMPLOYER}
                   >
-                    <EmployerField
-                      value={profileData.employer}
-                      error={errors.employer}
-                      onChange={(v) => {
-                        setProfileData((d) => ({ ...d, employer: v }));
-                        setErrors((er) => ({ ...er, employer: undefined }));
-                      }}
-                    />
+                    <div data-field="employer">
+                      <EmployerField
+                        value={profileData.employer}
+                        error={errors.employer}
+                        onChange={(v) => {
+                          setProfileData((d) => ({ ...d, employer: v }));
+                          setErrors((er) => ({ ...er, employer: undefined }));
+                        }}
+                      />
+                    </div>
                   </ProfileQuestion>
                 )}
               </ProfileCard>
@@ -869,21 +857,19 @@ function OnboardingContent() {
                   <ProfileQuestion
                     question="List your dietary restrictions."
                     required
-                    onNext={() => {
-                      !profileData.dietary_restriction
-                        ? setErrors((er) => ({ ...er, dietary_restriction: "Cannot be empty." }))
-                        : advance(STATE.COMPLETE);
-                    }}
+                    onNext={() => nextStep(["dietary_restriction"], STATE.COMPLETE)}
                     isActive={state === STATE.DIETARY_TEXT}
                   >
-                    <DietaryRestrictionField
-                      value={profileData.dietary_restriction}
-                      error={errors.dietary_restriction}
-                      onChange={(v) => {
-                        setProfileData((d) => ({ ...d, dietary_restriction: v }));
-                        setErrors((er) => ({ ...er, dietary_restriction: undefined }));
-                      }}
-                    />
+                    <div data-field="dietary_restriction">
+                      <DietaryRestrictionField
+                        value={profileData.dietary_restriction}
+                        error={errors.dietary_restriction}
+                        onChange={(v) => {
+                          setProfileData((d) => ({ ...d, dietary_restriction: v }));
+                          setErrors((er) => ({ ...er, dietary_restriction: undefined }));
+                        }}
+                      />
+                    </div>
                   </ProfileQuestion>
                 )}
               </ProfileCard>

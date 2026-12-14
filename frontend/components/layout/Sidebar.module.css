@@ -62,12 +62,6 @@
   padding-right: 0;
 }
 
-.aside:hover .header,
-.aside.locked .header {
-  padding-left: 16px;
-  padding-right: 16px;
-}
-
 /*
  * Mobile-only slot under the wordmark for a control that has nowhere to go in
  * a phone-width Topbar — the tournament switcher. Hidden on desktop, where
@@ -98,6 +92,16 @@
 }
 
 /* ─── Wordmark ─────────────────────────────────────────────────────────── */
+
+/* The whole header, not just the word: the rail widens under a cursor heading for it. */
+.homeLink {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 
 .wordmark {
   font-family: var(--font-serif);

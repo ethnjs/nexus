@@ -327,7 +327,7 @@ class User(Base):
     # has_stem_experience = Column(Boolean, nullable=True)        # debatable
 
     shirt_size: Mapped[str | None] = mapped_column(String(16))
-    dietary_restriction: Mapped[str | None] = mapped_column(String(255))
+    dietary_restriction: Mapped[str | None] = mapped_column(String(500))
 
     # This user's UI config for surfaces outside any tournament, keyed by
     # surface like TournamentMembership.display_config.
@@ -1037,7 +1037,7 @@ class MembershipPerson(Base):
     major: Mapped[str | None] = mapped_column(String(255))
     graduation_year: Mapped[int | None] = mapped_column(Integer)
     shirt_size: Mapped[str | None] = mapped_column(String(16))
-    dietary_restriction: Mapped[str | None] = mapped_column(String(255))
+    dietary_restriction: Mapped[str | None] = mapped_column(String(500))
     # Free text, unlike an account's per-event experience rows.
     competition_experience: Mapped[str | None] = mapped_column(Text)
     volunteer_experience: Mapped[str | None] = mapped_column(Text)

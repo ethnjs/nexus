@@ -32,7 +32,7 @@ export function PronounsField({ value, onChange, error, label }: PronounsFieldPr
       error={error}
       label={label}
       font="sans"
-      onChange={(text) => onChange(text)}
+      onChange={(text) => onChange(text.slice(0, 100))}
     />
   );
 }
@@ -123,7 +123,8 @@ export function MajorField({ value, onChange, error, label }: MajorFieldProps) {
     <Input
       type="text"
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value.slice(0, 255))}
+      maxLength={255}
       error={error}
       label={label}
       font="sans"
@@ -202,7 +203,8 @@ export function EmployerField({ value, onChange, error, label }: EmployerFieldPr
     <Input
       type="text"
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value.slice(0, 255))}
+      maxLength={255}
       error={error}
       label={label}
       font="sans"
@@ -257,6 +259,64 @@ export function ShirtSizeField({ value, onChange, label }: ShirtSizeFieldProps) 
 // -------------------------------------------------------------------------
 // Dietary restriction text
 // -------------------------------------------------------------------------
+// Matches the column and schema limit on the backend.
+const DIETARY_RESTRICTION_MAX_LENGTH = 500;
+
+export function dietaryRestrictionError(value: string | null | undefined) {
+  return (value?.length ?? 0) > DIETARY_RESTRICTION_MAX_LENGTH
+    ? `Keep this to ${DIETARY_RESTRICTION_MAX_LENGTH} characters or fewer.`
+    : undefined;
+}
+
+interface ProfileAnswers {
+  student_status?: STUDENT_STATUS | null;
+  university_id?: number | null;
+  university_name?: string;
+  major?: string | null;
+  year_level?: number | null;
+  graduation_year?: number | null;
+  employer?: string | null;
+  dietary_restriction?: string | null;
+}
+
+/** Scrolls the topmost of these elements on the page into view; nulls are skipped. */
+export function scrollToTopmost(elements: (Element | null)[]) {
+  const [first] = elements
+    .filter((el): el is Element => !!el)
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  first?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+/** What's missing or wrong in the profile answers the backend counts toward a complete
+ *  profile, by field. Onboarding and profile edit both check them before saving. */
+export function profileAnswerErrors(
+  p: ProfileAnswers,
+  hasDietary: boolean | null,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (p.student_status === "Undergraduate" || p.student_status === "Graduate") {
+    if (!p.university_id) {
+      errors.university = p.university_name?.trim()
+        ? "Select a university from the list."
+        : "Cannot be empty.";
+    }
+    if (!p.major?.trim()) errors.major = "Cannot be empty.";
+    if (!p.year_level) errors.year_level = "Cannot be empty.";
+    if (!p.graduation_year) errors.graduation_year = "Cannot be empty.";
+    else if (p.graduation_year < 1000 || p.graduation_year > 9999)
+      errors.graduation_year = "Must be a valid year.";
+  }
+  if (p.student_status === "Non-Student" && !p.employer?.trim()) {
+    errors.employer = "Cannot be empty.";
+  }
+  if (hasDietary) {
+    const tooLong = dietaryRestrictionError(p.dietary_restriction);
+    if (!p.dietary_restriction?.trim()) errors.dietary_restriction = "Cannot be empty.";
+    else if (tooLong) errors.dietary_restriction = tooLong;
+  }
+  return errors;
+}
+
 interface DietaryRestrictionFieldProps {
   label?: string;
   value: string | undefined;
@@ -270,13 +330,31 @@ export function DietaryRestrictionField({
   error,
   label,
 }: DietaryRestrictionFieldProps) {
+  const length = value?.length ?? 0;
+  const over = length > DIETARY_RESTRICTION_MAX_LENGTH;
   return (
-    <Textarea
-      value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
-      error={error}
-      label={label}
-      font="sans"
-    />
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <Textarea
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        // Over the limit, the red counter is the message.
+        error={over || error}
+        label={label}
+        font="sans"
+      />
+      {length >= DIETARY_RESTRICTION_MAX_LENGTH * 0.8 && (
+        <p
+          aria-live="polite"
+          style={{
+            alignSelf: "flex-end",
+            fontFamily: "var(--font-sans)",
+            fontSize: "13px",
+            color: over ? "var(--color-danger)" : "var(--color-text-tertiary)",
+          }}
+        >
+          {length} / {DIETARY_RESTRICTION_MAX_LENGTH}
+        </p>
+      )}
+    </div>
   );
 }
