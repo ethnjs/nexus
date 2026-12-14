@@ -369,7 +369,9 @@ def test_venue_usage_counts_what_demoting_removes(client, td_user, td_tournament
 
 def test_demoting_removes_the_tracks_buildings_rooms_and_zones(client, td_user, td_tournament, db):
     login(client, "td@test.com", "tdpass")
-    day_2 = _create_track(client, td_tournament.id, "Day 2", **_primary_fields()).json()
+    day_2 = _create_track(
+        client, td_tournament.id, "Day 2", **_primary_fields(division=["B", "C"])
+    ).json()
     main = next(t for t in td_tournament.tracks if t.name == "Main")
     event = _venue_on_main(client, td_tournament.id, main.id, day_2["id"])
 
@@ -854,3 +856,66 @@ def test_zone_role_must_be_a_role_of_this_tournament(client, db, td_user, td_tou
         json={"zone_default_role_id": 999999},
     )
     assert response.status_code == 404
+
+
+def _div_b_event(db, tournament) -> None:
+    db.add(TournamentEvent(tournament_id=tournament.id, name="Anatomy", division="B"))
+    db.commit()
+
+
+def test_cannot_drop_a_division_events_are_in(client, db, td_user, td_tournament):
+    _div_b_event(db, td_tournament)
+    main = _sole_track(db, td_tournament.id)
+    login(client, "td@test.com", "tdpass")
+
+    url = f"/tournaments/{td_tournament.id}/tracks/{main.id}/"
+    response = client.patch(url, json={"division": ["C"]})
+    assert response.status_code == 409
+    assert "1 Division B event(s)" in response.json()["detail"]
+    assert client.get(f"/tournaments/{td_tournament.id}/tracks/").json()[0]["division"] == [
+        "B",
+        "C",
+    ]
+
+
+def test_a_division_another_primary_track_keeps_can_be_dropped(client, db, td_user, td_tournament):
+    _div_b_event(db, td_tournament)
+    main = _sole_track(db, td_tournament.id)
+    login(client, "td@test.com", "tdpass")
+    assert _create_track(client, td_tournament.id, "Day 2", **_primary_fields()).status_code == 201
+
+    response = client.patch(
+        f"/tournaments/{td_tournament.id}/tracks/{main.id}/", json={"division": ["C"]}
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_cannot_demote_or_delete_the_track_holding_a_division_events_are_in(
+    client, db, td_user, td_tournament
+):
+    _div_b_event(db, td_tournament)
+    main = _sole_track(db, td_tournament.id)
+    login(client, "td@test.com", "tdpass")
+    fields = _primary_fields(division=["C"])
+    assert _create_track(client, td_tournament.id, "Day 2", **fields).status_code == 201
+
+    assert _demote(client, td_tournament.id, main.id).status_code == 409
+    response = client.delete(f"/tournaments/{td_tournament.id}/tracks/{main.id}/")
+    assert response.status_code == 409
+    assert "Division B" in response.json()["detail"]
+
+
+def test_cannot_move_a_tracks_dates_away_from_its_shifts(client, db, td_user, td_tournament):
+    main = _sole_track(db, td_tournament.id)
+    _shift_on(db, td_tournament, main.id, "Afternoon", 20)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/tracks/{main.id}/"
+
+    later = str(date.today() + timedelta(days=30))
+    response = client.patch(url, json={"start_date": later, "end_date": later})
+    assert response.status_code == 409
+    assert "1 shift(s)" in response.json()["detail"]
+
+    longer = str(date.today() + timedelta(days=1))
+    assert client.patch(url, json={"end_date": longer}).status_code == 200

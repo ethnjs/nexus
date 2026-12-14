@@ -312,6 +312,7 @@ class TestAssignments:
         )
         db.get(TournamentTrack, day1).default_role_id = volunteer_role.id
         db.get(TournamentTrack, day2).is_primary = True
+        db.get(TournamentTrack, day2).division = ["C"]
         db.commit()
         _clear(db)
         writes = _record_writes(monkeypatch)
