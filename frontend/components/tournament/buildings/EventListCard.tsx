@@ -19,7 +19,7 @@ export const EVENT_CARD_FIELDS = [
   { id: "category", label: "Category" },
   { id: "impound", label: "Impound" },
   { id: "self_schedule", label: "Self-schedule" },
-  { id: "shifts", label: "Date, time and shifts" },
+  { id: "shifts", label: "Date, time, and shifts" },
 ] as const;
 export type EventCardField = (typeof EVENT_CARD_FIELDS)[number]["id"];
 

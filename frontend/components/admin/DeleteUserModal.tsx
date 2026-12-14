@@ -46,7 +46,7 @@ export function DeleteUserModal({
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           <span>
             Delete <strong>{userName(user)}</strong> ({user.email})? This permanently deletes their
-            profile, experience, memberships and form responses. This can&rsquo;t be undone — lock
+            profile, experience, memberships, and form responses. This can&rsquo;t be undone — lock
             the account instead if you only need to cut off access.
           </span>
 

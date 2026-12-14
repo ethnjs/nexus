@@ -555,7 +555,7 @@ export function MassEventEditor({
 
           <SettingsRow
             label="Season defaults"
-            helper="Saves this season's format, impound and self-schedule to each selected event."
+            helper="Saves this season's format, impound, and self-schedule to each selected event."
             last
           >
             <Tooltip

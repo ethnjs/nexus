@@ -699,7 +699,7 @@ export function EventPanel({
             <SettingsRow
               last={simple}
               label="Season defaults"
-              helper="Saves this season's format, impound and self-schedule to the event."
+              helper="Saves this season's format, impound, and self-schedule to the event."
             >
               <Tooltip
                 variant={resetError || seasonEventsError ? "error" : "info"}

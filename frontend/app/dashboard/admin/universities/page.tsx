@@ -165,7 +165,7 @@ export default function AdminUniversitiesPage() {
       <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search name, abbreviation or location"
+            placeholder="Search name, abbreviation, or location"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}

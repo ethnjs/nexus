@@ -65,7 +65,7 @@ export function CreateShiftForm({
       return;
     }
     if (!label.trim() || !resolvedDay || !startTime || !endTime) {
-      setError("Day, label, start and end are all required.");
+      setError("Day, label, start, and end are all required.");
       return;
     }
     if (endTime <= startTime) {

@@ -260,7 +260,7 @@ export default function AdminDiscordPage() {
       <div style={{ display: "flex", gap: "8px", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search server, tournament or track"
+            placeholder="Search server, tournament, or track"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}

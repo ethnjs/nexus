@@ -487,7 +487,7 @@ export default function AdminTournamentsPage() {
       <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search name, owner or venue"
+            placeholder="Search name, owner, or venue"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}
@@ -630,7 +630,7 @@ export default function AdminTournamentsPage() {
           description={
             <>
               Delete <strong>{tournamentDisplayName(deleteTarget)}</strong>? This destroys its
-              events, shifts, roles, forms and every membership in it —{" "}
+              events, shifts, roles, forms, and every membership in it —{" "}
               {deleteTarget.volunteer_count} member
               {deleteTarget.volunteer_count === 1 ? "" : "s"} and {deleteTarget.event_count} event
               {deleteTarget.event_count === 1 ? "" : "s"}. This can&rsquo;t be undone.

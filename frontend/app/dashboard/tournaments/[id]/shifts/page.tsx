@@ -927,7 +927,7 @@ const TIME_TEXT = {
   fontWeight: 400,
   color: "var(--color-text-secondary)",
 } as const;
-const TIME_HINT = "try 930, 9:30a or 14:15";
+const TIME_HINT = "try 930, 9:30a, or 14:15";
 
 /** Both ends moved by whole days so `start` lands on `day`, each keeping its
  *  own clock time — per end, not by milliseconds, so a DST change between

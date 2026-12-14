@@ -12,7 +12,7 @@ import type { TournamentTrack } from "@/lib/api";
  * point the track deletes itself and takes every member's data for it along.
  */
 export const PENDING_TRACK_NOTE =
-  "This track is pending deletion. It disappears — along with every member's status, availability, lunch and event preferences for it — once the last shift, event and form field pointing at it has been repointed. Restore it in tournament settings to keep it.";
+  "This track is pending deletion. It disappears — along with every member's status, availability, lunch, and event preferences for it — once the last shift, event, and form field pointing at it has been repointed. Restore it in tournament settings to keep it.";
 
 /** The tracks in `tracks` that are pending deletion. */
 export function pendingTracks(tracks: TournamentTrack[]): TournamentTrack[] {

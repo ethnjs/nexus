@@ -30,6 +30,7 @@ import {
   type University,
   universitiesApi,
 } from "@/lib/api";
+import { formatList } from "@/lib/textFormat";
 import { formatTrackDates, placeOfTrack } from "@/lib/tournamentDisplay";
 import {
   EMPTY_TRACK_DRAFT,
@@ -454,7 +455,7 @@ export function TracksSection({
           A tournament is more than one thing: each competition day, plus prep like test writing.
           Tracks keep them under one tournament, so someone who writes tests in October and
           supervises in February stays one member with one set of data. Competition days carry a
-          date, venue and divisions, and are the only tracks with shifts.
+          date, venue, and divisions, and are the only tracks with shifts.
         </p>
         <Button
           type="button"
@@ -513,8 +514,8 @@ function demoteDescription(track: TournamentTrack, usage: TrackVenueUsage | null
   if (usage === null) {
     return (
       <>
-        When you save, {name} comes off every building, its events are unplaced from their rooms and
-        its zones are deleted.
+        When you save, {name} comes off every building, its events are unplaced from their rooms,
+        and its zones are deleted.
       </>
     );
   }
@@ -526,11 +527,8 @@ function demoteDescription(track: TournamentTrack, usage: TrackVenueUsage | null
           : ""),
     usage.placed_events > 0 && `unplaces ${counted(usage.placed_events, "event")} from their rooms`,
     usage.zones > 0 && `deletes ${counted(usage.zones, "zone")}`,
-  ].filter(Boolean);
-  const list =
-    removed.length > 1
-      ? `${removed.slice(0, -1).join(", ")} and ${removed[removed.length - 1]}`
-      : removed[0];
+  ].filter((s) => s !== false);
+  const list = formatList(removed);
   return (
     <>
       When you save, {name} {list}.
@@ -841,11 +839,10 @@ function DeleteTrackModal({
               </>
             ) : (
               <>
-                <strong>{track.name}</strong> is still referenced by{" "}
-                {result.blocked_by.join(" and ")}, so it is hidden everywhere but here rather than
-                deleted. Repoint those to another track and it deletes itself — taking{" "}
-                {result.member_rows_deleted} member response(s) with it. Restore it any time until
-                then.
+                <strong>{track.name}</strong> is still referenced by {formatList(result.blocked_by)}
+                , so it is hidden everywhere but here rather than deleted. Repoint those to another
+                track and it deletes itself — taking {result.member_rows_deleted} member response(s)
+                with it. Restore it any time until then.
               </>
             )}
           </p>
@@ -870,9 +867,9 @@ function DeleteTrackModal({
             margin: 0,
           }}
         >
-          Delete <strong>{track.name}</strong>? Every member&rsquo;s status, availability, lunch and
-          event preferences for this track go with it. If shifts, events or a form field still point
-          here, the track is held as pending deletion instead until you repoint them.
+          Delete <strong>{track.name}</strong>? Every member&rsquo;s status, availability, lunch,
+          and event preferences for this track go with it. If shifts, events, or a form field still
+          point here, the track is held as pending deletion instead until you repoint them.
         </p>
         {error && (
           <p

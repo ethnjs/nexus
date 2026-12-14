@@ -876,7 +876,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                           Add a track for each competition day, plus the prep leading up to it like
                           test writing. Keeping them here instead of in separate tournaments means
                           everyone stays one member with one set of data. Competition days set the
-                          tournament&rsquo;s dates, venue and divisions.{" "}
+                          tournament&rsquo;s dates, venue, and divisions.{" "}
                           <button
                             type="button"
                             onClick={disableAdvanced}

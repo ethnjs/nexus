@@ -968,7 +968,7 @@ function SeasonView({
                 `${removeTargets.length} events`
               )}{" "}
               from {formatSeason(year)}? This drops every division they&rsquo;re in this season,
-              with their format, impound and self-schedule. The events stay in the catalog.
+              with their format, impound, and self-schedule. The events stay in the catalog.
             </>
           }
           onDelete={(event) =>

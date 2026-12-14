@@ -66,6 +66,7 @@ import {
 import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
 import { useMemberFilterOptions } from "@/lib/filters/useMemberFilterOptions";
 import type { SortRule } from "@/lib/sorting";
+import { formatList } from "@/lib/textFormat";
 import { zoneHint } from "@/lib/timeFormat";
 import { useActionToast } from "@/lib/useActionToast";
 import { useExitAnimation } from "@/lib/useExitAnimation";
@@ -817,7 +818,7 @@ export function ExportModal({
                   {unmappedRoles.length > 0 && (
                     <Banner
                       variant="danger"
-                      message={`Assign ${builtin!.label} ${unmappedRoles.join(" and ")} to a role in tournament settings.`}
+                      message={`Assign ${builtin!.label} ${formatList(unmappedRoles)} to a role in tournament settings.`}
                       action={
                         <Button
                           type="button"

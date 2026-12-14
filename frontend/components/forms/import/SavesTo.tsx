@@ -29,9 +29,9 @@ const ACCOUNT: [ImportDestination, string, string?][] = [
   [
     "student_status",
     "Student status",
-    'Undergraduate, Graduate or Non-Student. "Junior" or "2nd year" sets the year too.',
+    'Undergraduate, Graduate, or Non-Student. "Junior" or "2nd year" sets the year too.',
   ],
-  ["year_level", "Year in school", '"3", "3rd year", "Junior" or "Graduate".'],
+  ["year_level", "Year in school", '"3", "3rd year", "Junior", or "Graduate".'],
   ["major", "Major"],
   ["graduation_year", "Graduation year"],
   ["shirt_size", "Shirt size"],
