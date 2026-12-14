@@ -183,11 +183,17 @@ export function useTrackEditor(tournamentId: number, onChanged: () => void): Tra
       setErrors({});
 
       try {
-        // Sequential, not Promise.all: each write re-runs the "at least one
-        // live primary track" guard against the rows already committed, and
-        // firing them together makes which one sees which state a race.
+        // Sequential, not Promise.all: each write is checked against the rows
+        // already committed (at least one primary track, no events left outside
+        // the tournament's divisions). So a track that drops a division saves
+        // last, after any track that picks it up.
+        const dropsDivision = (track: TournamentTrack) => {
+          const draft = drafts[track.id];
+          const after = draft.is_primary ? draft.division : [];
+          return (track.division ?? []).some((division) => !after.includes(division));
+        };
         const saved = new Map<number, TournamentTrack>();
-        for (const track of edited) {
+        const update = async (track: TournamentTrack) => {
           saved.set(
             track.id,
             await tournamentTracksApi.update(tournamentId, track.id, {
@@ -195,13 +201,15 @@ export function useTrackEditor(tournamentId: number, onChanged: () => void): Tra
               ...(reassignTrackIds?.has(track.id) ? { reassign_assignments: true } : null),
             }),
           );
-        }
+        };
+        for (const track of edited.filter((t) => !dropsDivision(t))) await update(track);
         const created: TournamentTrack[] = [];
         for (const row of newRows) {
           created.push(
             await tournamentTracksApi.create(tournamentId, trackDraftPayload(drafts[row.key])),
           );
         }
+        for (const track of edited.filter(dropsDivision)) await update(track);
 
         setTracks((current) => [
           ...(current ?? []).map((track) => saved.get(track.id) ?? track),
