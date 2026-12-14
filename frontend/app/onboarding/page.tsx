@@ -19,6 +19,7 @@ import {
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import {
   DietaryRestrictionField,
+  dietaryRestrictionError,
   EmployerField,
   GraduationYearField,
   MajorField,
@@ -299,6 +300,8 @@ function OnboardingContent() {
     if (isStudent && profileData.university_name?.trim() && !profileData.university_id) {
       ers.university = "Select a university from the list.";
     }
+    const dietaryErr = dietaryRestrictionError(profileData.dietary_restriction);
+    if (dietaryErr) ers.dietary_restriction = dietaryErr;
 
     if (Object.keys(ers).length > 0) {
       setErrors((er) => ({ ...er, ...ers }));
@@ -306,6 +309,7 @@ function OnboardingContent() {
       else if (ers.phone) setState(STATE.PHONE);
       else if (ers.date_of_birth) setState(STATE.DATE_OF_BIRTH);
       else if (ers.university) setState(STATE.UNIVERSITY);
+      else if (ers.dietary_restriction) setState(STATE.DIETARY_TEXT);
       return;
     }
 
@@ -431,10 +435,11 @@ function OnboardingContent() {
                     font="sans"
                     value={name.first}
                     onChange={(e) => {
-                      setName((n) => ({ ...n, first: e.target.value }));
+                      setName((n) => ({ ...n, first: e.target.value.slice(0, 100) }));
                       setErrors((er) => ({ ...er, first_name: undefined }));
                     }}
                     autoComplete="given-name"
+                    maxLength={100}
                     error={errors.first_name}
                     fullWidth
                   />
@@ -444,10 +449,11 @@ function OnboardingContent() {
                     font="sans"
                     value={name.last}
                     onChange={(e) => {
-                      setName((n) => ({ ...n, last: e.target.value }));
+                      setName((n) => ({ ...n, last: e.target.value.slice(0, 100) }));
                       setErrors((er) => ({ ...er, last_name: undefined }));
                     }}
                     autoComplete="family-name"
+                    maxLength={100}
                     error={errors.last_name}
                     fullWidth
                   />
@@ -870,9 +876,11 @@ function OnboardingContent() {
                     question="List your dietary restrictions."
                     required
                     onNext={() => {
-                      !profileData.dietary_restriction
-                        ? setErrors((er) => ({ ...er, dietary_restriction: "Cannot be empty." }))
-                        : advance(STATE.COMPLETE);
+                      if (!profileData.dietary_restriction) {
+                        setErrors((er) => ({ ...er, dietary_restriction: "Cannot be empty." }));
+                      } else if (!dietaryRestrictionError(profileData.dietary_restriction)) {
+                        advance(STATE.COMPLETE);
+                      }
                     }}
                     isActive={state === STATE.DIETARY_TEXT}
                   >

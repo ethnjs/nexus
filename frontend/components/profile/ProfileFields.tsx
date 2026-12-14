@@ -32,7 +32,7 @@ export function PronounsField({ value, onChange, error, label }: PronounsFieldPr
       error={error}
       label={label}
       font="sans"
-      onChange={(text) => onChange(text)}
+      onChange={(text) => onChange(text.slice(0, 100))}
     />
   );
 }
@@ -123,7 +123,8 @@ export function MajorField({ value, onChange, error, label }: MajorFieldProps) {
     <Input
       type="text"
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value.slice(0, 255))}
+      maxLength={255}
       error={error}
       label={label}
       font="sans"
@@ -202,7 +203,8 @@ export function EmployerField({ value, onChange, error, label }: EmployerFieldPr
     <Input
       type="text"
       value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) => onChange(e.target.value.slice(0, 255))}
+      maxLength={255}
       error={error}
       label={label}
       font="sans"
@@ -260,6 +262,12 @@ export function ShirtSizeField({ value, onChange, label }: ShirtSizeFieldProps) 
 // Matches the column and schema limit on the backend.
 const DIETARY_RESTRICTION_MAX_LENGTH = 500;
 
+export function dietaryRestrictionError(value: string | null | undefined) {
+  return (value?.length ?? 0) > DIETARY_RESTRICTION_MAX_LENGTH
+    ? `Keep this to ${DIETARY_RESTRICTION_MAX_LENGTH} characters or fewer.`
+    : undefined;
+}
+
 interface DietaryRestrictionFieldProps {
   label?: string;
   value: string | undefined;
@@ -279,10 +287,9 @@ export function DietaryRestrictionField({
       <Textarea
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
-        error={error}
+        error={error ?? dietaryRestrictionError(value)}
         label={label}
         font="sans"
-        maxLength={DIETARY_RESTRICTION_MAX_LENGTH}
       />
       {length >= DIETARY_RESTRICTION_MAX_LENGTH * 0.8 && (
         <p
@@ -291,7 +298,10 @@ export function DietaryRestrictionField({
             alignSelf: "flex-end",
             fontFamily: "var(--font-sans)",
             fontSize: "13px",
-            color: "var(--color-text-tertiary)",
+            color:
+              length > DIETARY_RESTRICTION_MAX_LENGTH
+                ? "var(--color-danger)"
+                : "var(--color-text-tertiary)",
           }}
         >
           {length} / {DIETARY_RESTRICTION_MAX_LENGTH}

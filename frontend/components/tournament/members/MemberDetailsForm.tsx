@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import {
   DietaryRestrictionField,
+  dietaryRestrictionError,
   EmployerField,
   GraduationYearField,
   MajorField,
@@ -102,6 +103,8 @@ export function personDraftErrors(draft: PersonDraft): PersonErrors {
   const year = draft.graduation_year;
   if (student && year !== null && (year < 1900 || year > 2100))
     errors.graduation_year = "Must be a valid year.";
+  const dietary = dietaryRestrictionError(draft.dietary_restriction);
+  if (dietary) errors.dietary_restriction = dietary;
   return errors;
 }
 
@@ -195,7 +198,8 @@ export function MemberDetailsForm({
             <Input
               label="First name"
               value={draft.first_name ?? ""}
-              onChange={(e) => set("first_name", text(e.target.value))}
+              onChange={(e) => set("first_name", text(e.target.value.slice(0, 100)))}
+              maxLength={100}
               error={errors.first_name}
               font="sans"
               fullWidth
@@ -205,7 +209,8 @@ export function MemberDetailsForm({
             <Input
               label="Last name"
               value={draft.last_name ?? ""}
-              onChange={(e) => set("last_name", text(e.target.value))}
+              onChange={(e) => set("last_name", text(e.target.value.slice(0, 100)))}
+              maxLength={100}
               error={errors.last_name}
               font="sans"
               fullWidth

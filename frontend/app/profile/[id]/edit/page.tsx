@@ -20,6 +20,7 @@ import styles from "@/components/profile/Profile.module.css";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import {
   DietaryRestrictionField,
+  dietaryRestrictionError,
   EmployerField,
   GraduationYearField,
   MajorField,
@@ -220,6 +221,12 @@ export default function ProfileEditPage() {
         behavior: "smooth",
         block: "center",
       });
+      setSaving(false);
+      return;
+    }
+
+    // The field already shows this error as the text changes.
+    if (hasDietary && dietaryRestrictionError(draft.dietary_restriction)) {
       setSaving(false);
       return;
     }
