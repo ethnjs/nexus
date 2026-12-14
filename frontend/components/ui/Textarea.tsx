@@ -17,7 +17,8 @@ type InputVariant = "primary" | "secondary";
 
 interface TextProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string;
-  error?: string;
+  /** `true` marks the box invalid without a message under it. */
+  error?: string | boolean;
   fullWidth?: boolean;
   rows?: number;
   font?: InputFont;
@@ -249,7 +250,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextProps>(
           {...props}
           disabled={inactive}
         />
-        {error && (
+        {typeof error === "string" && error && (
           <p
             style={{
               fontFamily: "var(--font-sans)",

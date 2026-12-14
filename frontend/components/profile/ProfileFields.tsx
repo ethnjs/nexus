@@ -282,12 +282,14 @@ export function DietaryRestrictionField({
   label,
 }: DietaryRestrictionFieldProps) {
   const length = value?.length ?? 0;
+  const over = length > DIETARY_RESTRICTION_MAX_LENGTH;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       <Textarea
         value={value ?? ""}
         onChange={(e) => onChange(e.target.value)}
-        error={error ?? dietaryRestrictionError(value)}
+        // Over the limit, the red counter is the message.
+        error={over || error}
         label={label}
         font="sans"
       />
@@ -298,10 +300,7 @@ export function DietaryRestrictionField({
             alignSelf: "flex-end",
             fontFamily: "var(--font-sans)",
             fontSize: "13px",
-            color:
-              length > DIETARY_RESTRICTION_MAX_LENGTH
-                ? "var(--color-danger)"
-                : "var(--color-text-tertiary)",
+            color: over ? "var(--color-danger)" : "var(--color-text-tertiary)",
           }}
         >
           {length} / {DIETARY_RESTRICTION_MAX_LENGTH}
