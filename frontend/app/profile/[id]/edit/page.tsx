@@ -20,11 +20,11 @@ import styles from "@/components/profile/Profile.module.css";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import {
   DietaryRestrictionField,
-  dietaryRestrictionError,
   EmployerField,
   GraduationYearField,
   MajorField,
   PronounsField,
+  profileAnswerErrors,
   ShirtSizeField,
   StudentStatusField,
   UniversityField,
@@ -195,6 +195,12 @@ export default function ProfileEditPage() {
     guard(() => router.push(`/profile/${profileId}`));
   }
 
+  // Changes the draft and drops the error Save left on that field.
+  function edit(field: string, patch: Partial<ProfileDraft>) {
+    setDraft((d) => ({ ...d, ...patch }));
+    setErrors((er) => ({ ...er, [field]: undefined }));
+  }
+
   // ── Save ────────────────────────────────────────────────────────────────
   async function handleSave() {
     if (!original) return;
@@ -202,7 +208,7 @@ export default function ProfileEditPage() {
     setSaveError(undefined);
     setErrors({});
 
-    const ers: Record<string, string | undefined> = {};
+    const ers: Record<string, string | undefined> = profileAnswerErrors(draft, hasDietary);
     if (effectiveHasCompetitionExp && competitionRows.length === 0) {
       ers.competition_exp = NO_EXPERIENCE_ROWS;
     }
@@ -213,34 +219,18 @@ export default function ProfileEditPage() {
     const volunteerRowsOk = volunteerRows.every(isVolunteerRowValid);
     setShowCompetitionRowErrors(!competitionRowsOk);
     setShowVolunteerRowErrors(!volunteerRowsOk);
-    const competitionOk = !ers.competition_exp && competitionRowsOk;
-    const volunteerOk = !ers.volunteering_exp && volunteerRowsOk;
-    if (!competitionOk || !volunteerOk) {
+    if (Object.keys(ers).length > 0 || !competitionRowsOk || !volunteerRowsOk) {
       setErrors((er) => ({ ...er, ...ers }));
-      (competitionOk ? volunteerSectionRef : competitionSectionRef).current?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
-      setSaving(false);
-      return;
-    }
-
-    // The field already shows this error as the text changes.
-    if (hasDietary && dietaryRestrictionError(draft.dietary_restriction)) {
-      setSaving(false);
-      return;
-    }
-
-    if (draft.graduation_year && (draft.graduation_year < 1000 || draft.graduation_year > 9999)) {
-      setErrors((er) => ({ ...er, graduation_year: "Must be a valid year." }));
-      setSaving(false);
-      return;
-    }
-
-    const isStudent =
-      draft.student_status === "Undergraduate" || draft.student_status === "Graduate";
-    if (isStudent && draft.university_name?.trim() && !draft.university_id) {
-      setErrors((er) => ({ ...er, university: "Select a university from the list." }));
+      const flagged = [
+        ...Object.keys(ers).map((field) => document.querySelector(`[data-field="${field}"]`)),
+        ers.competition_exp || !competitionRowsOk ? competitionSectionRef.current : null,
+        ers.volunteering_exp || !volunteerRowsOk ? volunteerSectionRef.current : null,
+      ].filter((el): el is Element => !!el);
+      // The topmost on the page.
+      flagged.sort((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      );
+      flagged[0]?.scrollIntoView({ behavior: "smooth", block: "center" });
       setSaving(false);
       return;
     }
@@ -359,51 +349,60 @@ export default function ProfileEditPage() {
             {(draft.student_status === "Undergraduate" || draft.student_status === "Graduate") && (
               <>
                 <ProfileQuestion question="University">
-                  <UniversityField
-                    universities={universities}
-                    value={draft.university_name ?? ""}
-                    error={errors.university}
-                    onChange={(text, universityId) =>
-                      setDraft((d) => ({
-                        ...d,
-                        university_name: text,
-                        university_id: universityId ?? undefined,
-                      }))
-                    }
-                  />
+                  <div data-field="university">
+                    <UniversityField
+                      universities={universities}
+                      value={draft.university_name ?? ""}
+                      error={errors.university}
+                      onChange={(text, universityId) =>
+                        edit("university", {
+                          university_name: text,
+                          university_id: universityId ?? undefined,
+                        })
+                      }
+                    />
+                  </div>
                 </ProfileQuestion>
                 <ProfileQuestion question="Major">
-                  <MajorField
-                    value={draft.major}
-                    error={errors.major}
-                    onChange={(v) => setDraft((d) => ({ ...d, major: v }))}
-                  />
+                  <div data-field="major">
+                    <MajorField
+                      value={draft.major}
+                      error={errors.major}
+                      onChange={(v) => edit("major", { major: v })}
+                    />
+                  </div>
                 </ProfileQuestion>
                 <ProfileQuestion question="Year level">
-                  <YearLevelField
-                    value={draft.year_level}
-                    error={errors.year_level}
-                    onChange={(v) => setDraft((d) => ({ ...d, year_level: v }))}
-                  />
+                  <div data-field="year_level">
+                    <YearLevelField
+                      value={draft.year_level}
+                      error={errors.year_level}
+                      onChange={(v) => edit("year_level", { year_level: v })}
+                    />
+                  </div>
                 </ProfileQuestion>
                 <ProfileQuestion question="Projected graduation year">
-                  <GraduationYearField
-                    value={draft.graduation_year}
-                    error={errors.graduation_year}
-                    onValidate={(err) => setErrors((er) => ({ ...er, graduation_year: err }))}
-                    onChange={(v) => setDraft((d) => ({ ...d, graduation_year: v }))}
-                  />
+                  <div data-field="graduation_year">
+                    <GraduationYearField
+                      value={draft.graduation_year}
+                      error={errors.graduation_year}
+                      onValidate={(err) => setErrors((er) => ({ ...er, graduation_year: err }))}
+                      onChange={(v) => setDraft((d) => ({ ...d, graduation_year: v }))}
+                    />
+                  </div>
                 </ProfileQuestion>
               </>
             )}
 
             {draft.student_status === "Non-Student" && (
               <ProfileQuestion question="Employer">
-                <EmployerField
-                  value={draft.employer}
-                  error={errors.employer}
-                  onChange={(v) => setDraft((d) => ({ ...d, employer: v }))}
-                />
+                <div data-field="employer">
+                  <EmployerField
+                    value={draft.employer}
+                    error={errors.employer}
+                    onChange={(v) => edit("employer", { employer: v })}
+                  />
+                </div>
               </ProfileQuestion>
             )}
           </ProfileCard>
@@ -536,11 +535,13 @@ export default function ProfileEditPage() {
 
             {hasDietary && (
               <ProfileQuestion question="List your dietary restrictions">
-                <DietaryRestrictionField
-                  value={draft.dietary_restriction}
-                  error={errors.dietary_restriction}
-                  onChange={(v) => setDraft((d) => ({ ...d, dietary_restriction: v }))}
-                />
+                <div data-field="dietary_restriction">
+                  <DietaryRestrictionField
+                    value={draft.dietary_restriction}
+                    error={errors.dietary_restriction}
+                    onChange={(v) => edit("dietary_restriction", { dietary_restriction: v })}
+                  />
+                </div>
               </ProfileQuestion>
             )}
           </ProfileCard>

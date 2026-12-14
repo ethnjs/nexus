@@ -117,16 +117,15 @@ export default function AccountSettingsPage() {
     setSaveError(undefined);
     setErrors({});
 
+    const ers: Record<string, string> = {};
+    if (!draft.first_name.trim()) ers.first_name = "Cannot be empty.";
+    if (!draft.last_name.trim()) ers.last_name = "Cannot be empty.";
     const phoneErr = validatePhone(draft.phone);
-    if (phoneErr) {
-      setErrors((e) => ({ ...e, phone: phoneErr }));
-      setSaving(false);
-      return;
-    }
-
+    if (phoneErr) ers.phone = phoneErr;
     const dobErr = validateDateOfBirth(draft.date_of_birth);
-    if (dobErr) {
-      setErrors((e) => ({ ...e, date_of_birth: dobErr }));
+    if (dobErr) ers.date_of_birth = dobErr;
+    if (Object.keys(ers).length > 0) {
+      setErrors(ers);
       setSaving(false);
       return;
     }
@@ -192,20 +191,24 @@ export default function AccountSettingsPage() {
           <Input
             fullWidth
             value={draft.first_name}
-            onChange={(e) =>
-              setDraft((d) => (d ? { ...d, first_name: e.target.value.slice(0, 100) } : d))
-            }
+            onChange={(e) => {
+              setDraft((d) => (d ? { ...d, first_name: e.target.value.slice(0, 100) } : d));
+              setErrors((er) => ({ ...er, first_name: undefined }));
+            }}
             maxLength={100}
+            error={errors.first_name}
           />
         </SettingsRow>
         <SettingsRow label="Last name">
           <Input
             fullWidth
             value={draft.last_name}
-            onChange={(e) =>
-              setDraft((d) => (d ? { ...d, last_name: e.target.value.slice(0, 100) } : d))
-            }
+            onChange={(e) => {
+              setDraft((d) => (d ? { ...d, last_name: e.target.value.slice(0, 100) } : d));
+              setErrors((er) => ({ ...er, last_name: undefined }));
+            }}
             maxLength={100}
+            error={errors.last_name}
           />
         </SettingsRow>
         <SettingsRow

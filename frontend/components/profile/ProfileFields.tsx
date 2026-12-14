@@ -268,6 +268,47 @@ export function dietaryRestrictionError(value: string | null | undefined) {
     : undefined;
 }
 
+interface ProfileAnswers {
+  student_status?: STUDENT_STATUS | null;
+  university_id?: number | null;
+  university_name?: string;
+  major?: string | null;
+  year_level?: number | null;
+  graduation_year?: number | null;
+  employer?: string | null;
+  dietary_restriction?: string | null;
+}
+
+/** What's missing or wrong in the profile answers the backend counts toward a complete
+ *  profile, by field. Onboarding and profile edit both check them before saving. */
+export function profileAnswerErrors(
+  p: ProfileAnswers,
+  hasDietary: boolean | null,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (p.student_status === "Undergraduate" || p.student_status === "Graduate") {
+    if (!p.university_id) {
+      errors.university = p.university_name?.trim()
+        ? "Select a university from the list."
+        : "Cannot be empty.";
+    }
+    if (!p.major?.trim()) errors.major = "Cannot be empty.";
+    if (!p.year_level) errors.year_level = "Cannot be empty.";
+    if (!p.graduation_year) errors.graduation_year = "Cannot be empty.";
+    else if (p.graduation_year < 1000 || p.graduation_year > 9999)
+      errors.graduation_year = "Must be a valid year.";
+  }
+  if (p.student_status === "Non-Student" && !p.employer?.trim()) {
+    errors.employer = "Cannot be empty.";
+  }
+  if (hasDietary) {
+    const tooLong = dietaryRestrictionError(p.dietary_restriction);
+    if (!p.dietary_restriction?.trim()) errors.dietary_restriction = "Cannot be empty.";
+    else if (tooLong) errors.dietary_restriction = tooLong;
+  }
+  return errors;
+}
+
 interface DietaryRestrictionFieldProps {
   label?: string;
   value: string | undefined;
