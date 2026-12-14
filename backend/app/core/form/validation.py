@@ -346,7 +346,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
         try:
             normalized_config = validate_field_config(field.question_type, field.config)
         except FormFieldValidationError as e:
-            errors.append(f"{field.label!r}: {e}")
+            errors.append(f"'{field.label}': {e}")
             continue
 
         for check in (
@@ -375,7 +375,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
             try:
                 check()
             except FormFieldValidationError as e:
-                errors.append(f"{field.label!r}: {e}")
+                errors.append(f"'{field.label}': {e}")
 
         if AVAILABILITY_FIELD_KEY_PATTERN.match(field.field_key):
             try:
@@ -386,7 +386,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
                     availability_field_track_id(field.field_key),
                 )
             except FormFieldValidationError as e:
-                errors.append(f"{field.label!r}: {e}")
+                errors.append(f"'{field.label}': {e}")
 
         if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field.field_key):
             try:
@@ -398,7 +398,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
                     event_preference_field_track_id(field.field_key),
                 )
             except FormFieldValidationError as e:
-                errors.append(f"{field.label!r}: {e}")
+                errors.append(f"'{field.label}': {e}")
 
     return errors
 
