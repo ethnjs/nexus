@@ -135,13 +135,31 @@ type DropdownProps = SelectionProps & {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-// Heights match Button/Input's scale — same size name, same height everywhere.
+// Heights and side padding match Input's scale — same size name, same box everywhere.
 const SIZE_MAP: Record<
   "sm" | "md",
-  { height: number; triggerFontSize: string; optionPadding: string; optionFontSize: string }
+  {
+    height: number;
+    paddingX: string;
+    triggerFontSize: string;
+    optionPadding: string;
+    optionFontSize: string;
+  }
 > = {
-  sm: { height: 28, triggerFontSize: "13px", optionPadding: "5px 8px", optionFontSize: "13px" },
-  md: { height: 36, triggerFontSize: "14px", optionPadding: "7px 10px", optionFontSize: "14px" },
+  sm: {
+    height: 28,
+    paddingX: "10px",
+    triggerFontSize: "13px",
+    optionPadding: "5px 8px",
+    optionFontSize: "13px",
+  },
+  md: {
+    height: 36,
+    paddingX: "16px",
+    triggerFontSize: "14px",
+    optionPadding: "7px 10px",
+    optionFontSize: "14px",
+  },
 };
 
 const BACKGROUND_MAP: Record<"primary" | "secondary" | "transparent", string> = {
@@ -446,7 +464,7 @@ export function Dropdown(props: DropdownProps) {
             // A fitted trigger is sized by its label, so it must not also
             // stretch the gap between label and chevron to fill a box.
             ...(fitContent ? { justifyContent: "flex-start", gap: "4px" } : null),
-            padding: fitContent ? "0 6px" : "0 10px",
+            padding: fitContent ? "0 6px" : `0 ${sizing.paddingX}`,
             fontFamily: "var(--font-sans)",
             fontSize: sizing.triggerFontSize,
             fontWeight: 500,

@@ -177,7 +177,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextProps>(
                 : BACKGROUND_MAP[variant],
             color: inactive ? "var(--color-text-tertiary)" : "var(--color-text-primary)",
             border: `1px solid ${error ? "var(--color-danger)" : "var(--color-border)"}`,
-            borderRadius: "var(--radius-sm)",
+            borderRadius: "var(--radius-md)",
             outline: "none",
             width: fullWidth ? "100%" : undefined,
             cursor: inactive ? "not-allowed" : undefined,
