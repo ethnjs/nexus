@@ -43,29 +43,28 @@
 }
 
 /* The home page's grid, behind the auth pages. Fixed, so it stays put while a
-   long form scrolls; the content after it is positioned so it paints on top. */
+   long form scrolls; the content after it is positioned so it paints on top.
+   Masked in px rather than a viewport share because the card is a narrow
+   column; masking instead of overlaying --color-bg avoids 8-bit banding in dark mode. */
 .authGrid {
   position: fixed;
   inset: 0;
-}
-
-/* Faded behind the card, the grid only showing around it. In
-   px rather than the home page's share of the viewport: the card is a narrow
-   column, not a wide wordmark, and a viewport-wide fade left a broad band. */
-.authGrid::after {
-  content: "";
-  position: absolute;
-  inset: 0;
   pointer-events: none;
-  /* Solid only under the card itself (which covers it anyway), then a long
-     taper rather than a hard edge just past the card. */
-  background: radial-gradient(
+  -webkit-mask-image: radial-gradient(
     ellipse 680px 740px at 50% 50%,
-    var(--color-bg) 0%,
-    var(--color-bg) 30%,
-    color-mix(in srgb, var(--color-bg) 70%, transparent) 55%,
-    color-mix(in srgb, var(--color-bg) 30%, transparent) 78%,
-    transparent 100%
+    transparent 0%,
+    transparent 30%,
+    rgb(0 0 0 / 30%) 55%,
+    rgb(0 0 0 / 70%) 78%,
+    black 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 680px 740px at 50% 50%,
+    transparent 0%,
+    transparent 30%,
+    rgb(0 0 0 / 30%) 55%,
+    rgb(0 0 0 / 70%) 78%,
+    black 100%
   );
 }
 

@@ -57,14 +57,9 @@ export default function HomePage() {
         className="relative h-dvh flex flex-col items-center justify-center overflow-hidden"
         style={{ background: "var(--color-bg)" }}
       >
-        <GridWarp />
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            background:
-              "radial-gradient(ellipse 90% 80% at 50% 50%, var(--color-bg) 0%, var(--color-bg) 35%, transparent 85%)",
-          }}
-        />
+        <div className={`absolute inset-0 pointer-events-none ${styles.gridMask}`}>
+          <GridWarp />
+        </div>
 
         <div className="relative z-10 flex flex-col items-center gap-6 text-center px-6">
           <h1
