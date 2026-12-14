@@ -339,7 +339,7 @@ export default function ProfileEditPage() {
           </ProfileCard>
 
           <ProfileCard>
-            <ProfileQuestion question="Student status">
+            <ProfileQuestion question="Student status" required>
               <StudentStatusField
                 value={draft.student_status}
                 onChange={(v) => setDraft((d) => ({ ...d, student_status: v }))}
@@ -348,7 +348,7 @@ export default function ProfileEditPage() {
 
             {(draft.student_status === "Undergraduate" || draft.student_status === "Graduate") && (
               <>
-                <ProfileQuestion question="University">
+                <ProfileQuestion question="University" required>
                   <div data-field="university">
                     <UniversityField
                       universities={universities}
@@ -363,7 +363,7 @@ export default function ProfileEditPage() {
                     />
                   </div>
                 </ProfileQuestion>
-                <ProfileQuestion question="Major">
+                <ProfileQuestion question="Major" required>
                   <div data-field="major">
                     <MajorField
                       value={draft.major}
@@ -372,7 +372,7 @@ export default function ProfileEditPage() {
                     />
                   </div>
                 </ProfileQuestion>
-                <ProfileQuestion question="Year level">
+                <ProfileQuestion question="Year level" required>
                   <div data-field="year_level">
                     <YearLevelField
                       value={draft.year_level}
@@ -381,7 +381,7 @@ export default function ProfileEditPage() {
                     />
                   </div>
                 </ProfileQuestion>
-                <ProfileQuestion question="Projected graduation year">
+                <ProfileQuestion question="Projected graduation year" required>
                   <div data-field="graduation_year">
                     <GraduationYearField
                       value={draft.graduation_year}
@@ -395,7 +395,7 @@ export default function ProfileEditPage() {
             )}
 
             {draft.student_status === "Non-Student" && (
-              <ProfileQuestion question="Employer">
+              <ProfileQuestion question="Employer" required>
                 <div data-field="employer">
                   <EmployerField
                     value={draft.employer}
@@ -408,7 +408,7 @@ export default function ProfileEditPage() {
           </ProfileCard>
 
           <ProfileCard>
-            <ProfileQuestion question="Have you competed in Science Olympiad before?">
+            <ProfileQuestion question="Have you competed in Science Olympiad before?" required>
               <div>
                 <YesNoField
                   value={
@@ -463,7 +463,7 @@ export default function ProfileEditPage() {
           </ProfileCard>
 
           <ProfileCard>
-            <ProfileQuestion question="Have you volunteered for Science Olympiad before?">
+            <ProfileQuestion question="Have you volunteered for Science Olympiad before?" required>
               <div>
                 <YesNoField
                   value={effectiveHasVolunteerExp ? true : (draft.has_volunteer_experience ?? null)}
@@ -516,14 +516,14 @@ export default function ProfileEditPage() {
           </ProfileCard>
 
           <ProfileCard>
-            <ProfileQuestion question="Shirt size">
+            <ProfileQuestion question="Shirt size" required>
               <ShirtSizeField
                 value={draft.shirt_size}
                 onChange={(v) => setDraft((d) => ({ ...d, shirt_size: v }))}
               />
             </ProfileQuestion>
 
-            <ProfileQuestion question="Do you have any dietary restrictions?">
+            <ProfileQuestion question="Do you have any dietary restrictions?" required>
               <YesNoField
                 value={hasDietary}
                 onChange={(val) => {
@@ -534,7 +534,7 @@ export default function ProfileEditPage() {
             </ProfileQuestion>
 
             {hasDietary && (
-              <ProfileQuestion question="List your dietary restrictions">
+              <ProfileQuestion question="List your dietary restrictions" required>
                 <div data-field="dietary_restriction">
                   <DietaryRestrictionField
                     value={draft.dietary_restriction}
