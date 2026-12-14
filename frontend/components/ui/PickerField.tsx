@@ -45,14 +45,15 @@ interface PickerFieldProps extends PickerFieldCommonProps {
   panelStyle?: CSSProperties;
 }
 
+// Input's heights and side padding, so a picker lines up with the fields around it.
 export const PICKER_FIELD_SIZES: Record<
   PickerFieldSize,
   { height: string; paddingX: string; fontSize: string }
 > = {
   xs: { height: "26px", paddingX: "8px", fontSize: "12px" },
   sm: { height: "28px", paddingX: "10px", fontSize: "13px" },
-  md: { height: "36px", paddingX: "10px", fontSize: "14px" },
-  lg: { height: "48px", paddingX: "16px", fontSize: "15px" },
+  md: { height: "36px", paddingX: "16px", fontSize: "14px" },
+  lg: { height: "48px", paddingX: "20px", fontSize: "15px" },
 };
 
 export const PICKER_FIELD_BACKGROUNDS: Record<PickerFieldVariant, string> = {
@@ -73,7 +74,7 @@ type Pos = { left: number; maxHeight: number } & (
 
 /**
  * The field and floating panel the date and time pickers share: a labelled
- * button styled like Input that opens `panel` below it, or above when there's
+ * button styled like Input, its icon at the end, that opens `panel` below it, or above when there's
  * more room there. Outside clicks and Escape close it.
  */
 export function PickerField({
@@ -232,12 +233,17 @@ export function PickerField({
             transition: "border-color 150ms ease",
           }}
         >
-          <span style={{ display: "flex", color: "var(--color-text-tertiary)", flexShrink: 0 }}>
-            {icon}
-          </span>
-          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          <span
+            style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+          >
             {display ?? placeholder}
           </span>
+          {/* The clear button takes the icon's place while there's a value. */}
+          {!showClear && (
+            <span style={{ display: "flex", color: "var(--color-text-tertiary)", flexShrink: 0 }}>
+              {icon}
+            </span>
+          )}
         </button>
         {showClear && (
           <button
