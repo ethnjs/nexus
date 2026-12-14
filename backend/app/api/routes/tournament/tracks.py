@@ -127,8 +127,8 @@ def _require_events_within(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"{counts} event(s) would be in a division the tournament no longer has — "
-                "change their division or delete them first"
+                f"{counts} event(s) would be in a division the tournament no longer has. "
+                "Change their division or delete them first"
             ),
         )
 
@@ -270,8 +270,8 @@ def update_track(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"'{track.name}' has {outside} shift(s) outside its new dates — "
-                    "move or delete them first"
+                    f"'{track.name}' has {outside} shift(s) outside its new dates. "
+                    "Move or delete them first"
                 ),
             )
 
