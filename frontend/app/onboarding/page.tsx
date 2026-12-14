@@ -309,7 +309,6 @@ function OnboardingContent() {
       else if (ers.phone) setState(STATE.PHONE);
       else if (ers.date_of_birth) setState(STATE.DATE_OF_BIRTH);
       else if (ers.university) setState(STATE.UNIVERSITY);
-      else if (ers.dietary_restriction) setState(STATE.DIETARY_TEXT);
       return;
     }
 
