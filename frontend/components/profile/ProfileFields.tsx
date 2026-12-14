@@ -279,6 +279,14 @@ interface ProfileAnswers {
   dietary_restriction?: string | null;
 }
 
+/** Scrolls the topmost of these elements on the page into view; nulls are skipped. */
+export function scrollToTopmost(elements: (Element | null)[]) {
+  const [first] = elements
+    .filter((el): el is Element => !!el)
+    .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+  first?.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
 /** What's missing or wrong in the profile answers the backend counts toward a complete
  *  profile, by field. Onboarding and profile edit both check them before saving. */
 export function profileAnswerErrors(

@@ -27,6 +27,7 @@ import {
   profileAnswerErrors,
   ShirtSizeField,
   StudentStatusField,
+  scrollToTopmost,
   UniversityField,
   YearLevelField,
   YesNoField,
@@ -221,16 +222,11 @@ export default function ProfileEditPage() {
     setShowVolunteerRowErrors(!volunteerRowsOk);
     if (Object.keys(ers).length > 0 || !competitionRowsOk || !volunteerRowsOk) {
       setErrors((er) => ({ ...er, ...ers }));
-      const flagged = [
+      scrollToTopmost([
         ...Object.keys(ers).map((field) => document.querySelector(`[data-field="${field}"]`)),
         ers.competition_exp || !competitionRowsOk ? competitionSectionRef.current : null,
         ers.volunteering_exp || !volunteerRowsOk ? volunteerSectionRef.current : null,
-      ].filter((el): el is Element => !!el);
-      // The topmost on the page.
-      flagged.sort((a, b) =>
-        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-      );
-      flagged[0]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      ]);
       setSaving(false);
       return;
     }

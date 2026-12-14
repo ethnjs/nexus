@@ -26,6 +26,7 @@ import {
   profileAnswerErrors,
   ShirtSizeField,
   StudentStatusField,
+  scrollToTopmost,
   UniversityField,
   YearLevelField,
   YesNoField,
@@ -313,7 +314,7 @@ function OnboardingContent() {
     if (Object.keys(ers).length > 0 || !competitionOk || !volunteerOk) {
       setErrors((er) => ({ ...er, ...ers }));
       const form = e.currentTarget;
-      const flagged = [
+      scrollToTopmost([
         ...Object.keys(ers).map((field) =>
           form.querySelector(
             `[data-field="${field === "first_name" || field === "last_name" ? "name" : field}"]`,
@@ -321,12 +322,7 @@ function OnboardingContent() {
         ),
         competitionOk ? null : competitionSectionRef.current,
         volunteerOk ? null : volunteerSectionRef.current,
-      ].filter((el): el is Element => !!el);
-      // The topmost on the page.
-      flagged.sort((a, b) =>
-        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-      );
-      flagged[0]?.scrollIntoView({ behavior: "smooth", block: "center" });
+      ]);
       return;
     }
 
