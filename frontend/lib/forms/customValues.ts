@@ -5,7 +5,11 @@ import type { FormField, FormFieldOption } from "@/lib/api";
 // the value just follows the label.
 
 export function hasCustomValues(options: FormFieldOption[] | null | undefined): boolean {
-  return (options ?? []).some((o) => typeof o.value === "string" && o.value !== o.label);
+  return customValueCount(options) > 0;
+}
+
+export function customValueCount(options: FormFieldOption[] | null | undefined): number {
+  return (options ?? []).filter((o) => typeof o.value === "string" && o.value !== o.label).length;
 }
 
 // Seeds the builder's custom-values toggle from a loaded field, so it reflects
@@ -19,8 +23,7 @@ export function deriveCustomValuesEnabled(field: FormField): boolean {
   );
 }
 
-// Turning custom values off folds each value back into its label, so turning
-// it on again later starts clean.
+// Turning custom values off folds each value back into its label.
 export function withoutCustomValues<T extends FormFieldOption>(options: T[]): T[] {
   return options.map((o) => ({ ...o, value: o.label }));
 }

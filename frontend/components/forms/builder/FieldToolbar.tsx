@@ -1,12 +1,14 @@
 "use client";
 
+import { useState } from "react";
 import { FieldKeyPopover } from "@/components/forms/builder/FieldKeyPopover";
 import { Button } from "@/components/ui/Button";
+import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { IconBranch, IconButton, IconDescription, IconPlus, IconSwap } from "@/components/ui/Icons";
 import type { FieldKeyUsage } from "@/lib/api";
 import { withoutBranching } from "@/lib/forms/branching";
 import { useFieldExtension, useFormBuilderAddon } from "@/lib/forms/builderAddon";
-import { withoutCustomValues } from "@/lib/forms/customValues";
+import { customValueCount, withoutCustomValues } from "@/lib/forms/customValues";
 import type { EditableField } from "@/lib/forms/editableField";
 import { BRANCHING_TYPES, GRID_TYPES, OPTION_BEARING_TYPES } from "@/lib/forms/fieldTypes";
 
@@ -60,6 +62,7 @@ export function FieldToolbar({
 }) {
   const AddonToolbar = useFormBuilderAddon().Toolbar;
   const extension = useFieldExtension(field);
+  const [confirmingCustomValuesOff, setConfirmingCustomValuesOff] = useState(false);
 
   function toggleBranching() {
     if (!field.branchingEnabled) {
@@ -72,12 +75,22 @@ export function FieldToolbar({
     });
   }
 
+  const config = field.config ?? {};
+  const lostValueCount = GRID_TYPES.includes(field.question_type)
+    ? customValueCount(config.rows) + customValueCount(config.columns)
+    : customValueCount(config.options);
+
   function toggleCustomValues() {
     if (!field.customValuesEnabled) {
       onFieldChange({ customValuesEnabled: true });
-      return;
+    } else if (lostValueCount > 0) {
+      setConfirmingCustomValuesOff(true);
+    } else {
+      turnOffCustomValues();
     }
-    const config = field.config ?? {};
+  }
+
+  function turnOffCustomValues() {
     onFieldChange({
       customValuesEnabled: false,
       config: GRID_TYPES.includes(field.question_type)
@@ -185,13 +198,22 @@ export function FieldToolbar({
               variant={field.customValuesEnabled ? "primary" : "secondary"}
               size="sm"
               iconOnly
-              title={field.customValuesEnabled ? "Hide custom values" : "Set custom values"}
+              title={field.customValuesEnabled ? "Turn off custom values" : "Set custom values"}
               onClick={toggleCustomValues}
             >
               <IconSwap size={14} />
             </Button>
           )}
       </div>
+      {confirmingCustomValuesOff && (
+        <ConfirmModal
+          title="Turn off custom values?"
+          description={`${lostValueCount} ${lostValueCount === 1 ? "value" : "values"} will reset to ${lostValueCount === 1 ? "its label" : "their labels"}. Turning custom values back on won't restore ${lostValueCount === 1 ? "it" : "them"}.`}
+          confirmLabel="Turn off"
+          onConfirm={async () => turnOffCustomValues()}
+          onClose={() => setConfirmingCustomValuesOff(false)}
+        />
+      )}
     </div>
   );
 }
