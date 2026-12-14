@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.discord.marks import mark_memberships, mark_servers, row_scope
-from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
+from app.core.tournament import (
+    get_scoped_or_404,
+    get_tournament,
+    require_not_archived,
+    tournament_local_date,
+)
 from app.core.tournament.assignments import reassign_track_role
 from app.core.tournament.audit import (
     TRACK_DELETE_CANCELLED,
@@ -32,7 +38,9 @@ from app.core.tournament.tracks import (
 from app.db.session import get_db
 from app.models.models import (
     Tournament,
+    TournamentEvent,
     TournamentRole,
+    TournamentShift,
     TournamentTrack,
     TournamentTrackAssignment,
     User,
@@ -91,6 +99,38 @@ def _reassign_default_role(
         return []
     new_role = get_scoped_or_404(db, TournamentRole, new_role_id, tournament.id, "Role")
     return reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
+
+
+def _require_events_within(
+    db: Session, tournament: Tournament, track: TournamentTrack, division_after: list[str] | None
+) -> None:
+    """Refuses a change that leaves `track` contributing `division_after` (None: nothing) to
+    the tournament's divisions, if that takes away a division its events are still in."""
+    divisions = {
+        division
+        for other in tournament.primary_tracks
+        if other.id != track.id
+        for division in other.division or []
+    } | set(division_after or [])
+    stranded = (
+        db.query(TournamentEvent.division, func.count())
+        .filter(
+            TournamentEvent.tournament_id == tournament.id,
+            TournamentEvent.division.not_in(divisions),
+        )
+        .group_by(TournamentEvent.division)
+        .order_by(TournamentEvent.division)
+        .all()
+    )
+    if stranded:
+        counts = " and ".join(f"{count} Division {division}" for division, count in stranded)
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"{counts} event(s) would be in a division the tournament no longer has. "
+                "Change their division or delete them first"
+            ),
+        )
 
 
 def _validate_state(track: TournamentTrack) -> None:
@@ -208,8 +248,30 @@ def update_track(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"'{track.name}' has {shift_count} shift(s) — move or delete them "
+                    f"'{track.name}' has {shift_count} shift(s). Move or delete them "
                     "before clearing its dates"
+                ),
+            )
+
+    # Moving the dates would strand shifts outside them, and nothing re-checks a shift until
+    # it's next saved.
+    new_start = updates.get("start_date", track.start_date)
+    new_end = updates.get("end_date", track.end_date)
+    moving_dates = (new_start, new_end) != (track.start_date, track.end_date)
+    if moving_dates and not clearing_dates and track.start_date is not None:
+        assert new_start is not None and new_end is not None
+        outside = sum(
+            1
+            for shift in db.query(TournamentShift).filter(TournamentShift.track_id == track.id)
+            if tournament_local_date(tournament, shift.start) < new_start
+            or tournament_local_date(tournament, shift.end) > new_end
+        )
+        if outside:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    f"'{track.name}' has {outside} shift(s) outside its new dates. "
+                    "Move or delete them first"
                 ),
             )
 
@@ -221,6 +283,11 @@ def update_track(
             status_code=status.HTTP_409_CONFLICT,
             detail="A tournament needs at least one primary track; make another track primary first",
         )
+
+    if "division" in updates or demoting:
+        stays_primary = updates.get("is_primary", track.is_primary) and not track.is_archived
+        division_after = updates.get("division", track.division) if stays_primary else None
+        _require_events_within(db, tournament, track, division_after)
 
     # Marked in one call, so its locks are taken in the same order as every other writer's.
     scopes = []
@@ -312,6 +379,9 @@ def delete_track(
             status_code=status.HTTP_409_CONFLICT,
             detail="A tournament needs at least one primary track; make another track primary first",
         )
+
+    if track.is_primary and not track.is_archived:
+        _require_events_within(db, tournament, track, None)
 
     blockers = track_blocking_references(db, tournament_id, track.id)
     member_rows = track_member_data_count(db, track.id)
