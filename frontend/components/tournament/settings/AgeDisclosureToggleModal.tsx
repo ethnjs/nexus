@@ -60,7 +60,7 @@ export function AgeDisclosureToggleModal({
         >
           Every current member will be prompted to consent the next time they visit this tournament,
           before they can do anything else here. A member who declines loses access to this
-          tournament — their existing responses stay on file, and they can rejoin any time by
+          tournament. Their existing responses stay on file, and they can rejoin any time by
           allowing.
         </p>
 

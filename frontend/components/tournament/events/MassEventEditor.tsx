@@ -502,7 +502,7 @@ export function MassEventEditor({
               marginTop: "4px",
             }}
           >
-            Only fields you change below are applied — the rest are left as-is on every selected
+            Only fields you change below are applied. The rest are left as-is on every selected
             event.
           </p>
         </Card>
@@ -650,7 +650,7 @@ export function MassEventEditor({
                   marginTop: "8px",
                 }}
               >
-                Removing a track leaves any shifts on it attached — detach those below if you meant
+                Removing a track leaves any shifts on it attached. Detach those below if you meant
                 to drop them too.
               </p>
             </div>

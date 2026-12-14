@@ -1296,7 +1296,7 @@ const EventRow = memo(function EventRow({
       title={
         lockReason ??
         (event.event
-          ? "Click to rename for this tournament — clear to use the catalog name"
+          ? "Click to rename for this tournament. Clear to use the catalog name."
           : "Click to rename")
       }
     />

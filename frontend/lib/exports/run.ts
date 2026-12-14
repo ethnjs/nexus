@@ -155,7 +155,7 @@ export function computeExport(
     warnings:
       stale > 0
         ? [
-            `${stale} column${stale === 1 ? "" : "s"} no longer available (a deleted track or form field) — skipped.`,
+            `${stale} column${stale === 1 ? "" : "s"} no longer available (a deleted track or form field), so they were skipped.`,
           ]
         : [],
   };

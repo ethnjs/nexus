@@ -205,8 +205,8 @@ export default function RolesSettingsPage() {
             }}
           >
             Members use the permissions of every role they hold. Drag roles to reorder their
-            authority. Roles grouped inside a dashed border share the same rank — they&rsquo;re
-            peers and can&rsquo;t edit each other.
+            authority. Roles grouped inside a dashed border share the same rank. They&rsquo;re peers
+            and can&rsquo;t edit each other.
           </p>
 
           {loadError && (

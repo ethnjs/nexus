@@ -116,7 +116,7 @@ function ErrorDetailsModal({ details, onClose }: { details: string; onClose: () 
       await navigator.clipboard.writeText(details);
       show("Copied error");
     } catch {
-      show("Couldn't copy — select the text and copy it instead.", "error");
+      show("Couldn't copy. Select the text and copy it instead.", "error");
     }
   }
 

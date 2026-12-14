@@ -74,7 +74,7 @@ export function ChangeEmailModal({
           }}
         >
           Currently <strong>{currentEmail}</strong>. We'll send a confirmation link to the new
-          address — your email won't change until you click it.
+          address. Your email won't change until you click it.
         </p>
 
         <Input

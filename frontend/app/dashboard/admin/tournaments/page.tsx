@@ -630,7 +630,7 @@ export default function AdminTournamentsPage() {
           description={
             <>
               Delete <strong>{tournamentDisplayName(deleteTarget)}</strong>? This destroys its
-              events, shifts, roles, forms, and every membership in it —{" "}
+              events, shifts, roles, forms, and every membership in it:{" "}
               {deleteTarget.volunteer_count} member
               {deleteTarget.volunteer_count === 1 ? "" : "s"} and {deleteTarget.event_count} event
               {deleteTarget.event_count === 1 ? "" : "s"}. This can&rsquo;t be undone.

@@ -497,7 +497,7 @@ function ArchivedOptions({
             variant="ghost"
             size="xs"
             iconOnly
-            title="Remove permanently — answers that picked it still show it"
+            title="Remove permanently. Answers that picked it still show it."
             onClick={() => onRemove(option.clientKey)}
             style={{ color: "var(--color-danger)" }}
           >
@@ -740,7 +740,7 @@ function OptionRow({
             variant="ghost"
             size="md"
             iconOnly
-            title={allowArchive ? "Archive option — existing answers stay valid" : "Delete option"}
+            title={allowArchive ? "Archive option. Existing answers stay valid." : "Delete option"}
             onClick={onRemove}
             style={{ flexShrink: 0 }}
           >

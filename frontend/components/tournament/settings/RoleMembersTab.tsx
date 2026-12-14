@@ -209,7 +209,7 @@ export function RoleMembersTab({ tournamentId, role, locked, onChanged }: RoleMe
                 {!locked &&
                   (memberLocked ? (
                     <span
-                      title="This member outranks you — you can't remove them from this role."
+                      title="This member outranks you, so you can't remove them from this role."
                       style={{
                         display: "flex",
                         alignItems: "center",

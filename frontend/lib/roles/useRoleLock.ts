@@ -39,12 +39,12 @@ export function useRoleLock(): RoleLock {
 
   const lockReason = useCallback(
     (role: Role): string | null => {
-      if (isArchived) return "This tournament is archived — roles cannot be changed anymore.";
+      if (isArchived) return "This tournament is archived, so roles cannot be changed anymore.";
       if (!canManageRoles) return "You don't have permission to manage roles.";
       if (isAdmin || isOwner) return null;
       if (ownRank === null) return "You don't hold any role here, so you can't manage roles.";
       if (role.rank <= ownRank)
-        return "This role is at or above your own rank — you can't edit roles that outrank or tie your highest role.";
+        return "This role is at or above your own rank. You can't edit roles that outrank or tie your highest role.";
       return null;
     },
     [isArchived, canManageRoles, isAdmin, isOwner, ownRank],

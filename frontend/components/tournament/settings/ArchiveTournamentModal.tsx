@@ -65,8 +65,8 @@ export function ArchiveTournamentModal({
         >
           {mode === "archive" ? (
             <>
-              This locks <strong>{tournamentName}</strong> as read-only — roles, members, events,
-              and settings can&rsquo;t be changed until it&rsquo;s unarchived. It also drops off the
+              This locks <strong>{tournamentName}</strong> as read-only: roles, members, events, and
+              settings can&rsquo;t be changed until it&rsquo;s unarchived. It also drops off the
               public directory.
             </>
           ) : (

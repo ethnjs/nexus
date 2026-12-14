@@ -345,10 +345,7 @@ export function AssignmentsSection({
         ? rolesOf(carried)
         : [defaultRoleFor(track)].filter((role): role is AssignmentRole => role !== null);
     if (roles.length === 0) {
-      show(
-        `No default role set for ${track.name} — set one in tournament settings first.`,
-        "error",
-      );
+      show(`No default role set for ${track.name}. Set one in tournament settings first.`, "error");
       return;
     }
 

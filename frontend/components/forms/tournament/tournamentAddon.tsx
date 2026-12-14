@@ -206,7 +206,7 @@ function extendField(field: ExtendableField): FieldExtension {
   const kind = activePresetKind(field.field_key);
   if (!kind) return NO_EXTENSION;
   return {
-    keyLockedReason: `Set by the ${PRESETS[kind].label} preset — edit it from the presets icon below.`,
+    keyLockedReason: `Set by the ${PRESETS[kind].label} preset. Edit it from the presets icon below.`,
     sharedKeyNote:
       kind === "event_preference"
         ? "Give every form the same event groupings: the member panel labels each member's picks with one form's options, not necessarily the form they answered."

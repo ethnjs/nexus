@@ -39,8 +39,8 @@ export function PendingTrackBanner({
         variant="warning"
         message={
           `The ${names} ${one ? "track is" : "tracks are"} pending deletion. ` +
-          `The highlighted ${subject} are what's holding ${one ? "it" : "them"} here — ` +
-          `repoint them to another track and ${one ? "it deletes itself" : "they delete themselves"}, ` +
+          `The highlighted ${subject} are what's holding ${one ? "it" : "them"} here. ` +
+          `Repoint them to another track and ${one ? "it deletes itself" : "they delete themselves"}, ` +
           `taking every member's data for ${one ? "the track" : "those tracks"} with ${one ? "it" : "them"}. ` +
           `Restore in tournament settings to keep ${one ? "it" : "them"}.`
         }

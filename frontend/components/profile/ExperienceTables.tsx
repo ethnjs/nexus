@@ -1049,7 +1049,7 @@ export function CompetitionExperienceSpreadsheet({
             marginTop: "8px",
           }}
         >
-          No rows yet — click below to add one.
+          No rows yet. Click below to add one.
         </p>
       )}
 
@@ -1841,7 +1841,7 @@ export function VolunteerExperienceSpreadsheet({
             marginTop: "8px",
           }}
         >
-          No rows yet — click below to add one.
+          No rows yet. Click below to add one.
         </p>
       )}
 

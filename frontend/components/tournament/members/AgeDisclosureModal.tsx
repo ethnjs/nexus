@@ -113,7 +113,7 @@ export function AgeDisclosureModal({
             lineHeight: 1.6,
           }}
         >
-          This tournament asks {thresholdCopy(tournament)}. It only sees the answer — your date of
+          This tournament asks {thresholdCopy(tournament)}. It only sees the answer. Your date of
           birth is never shared.
         </p>
         <p

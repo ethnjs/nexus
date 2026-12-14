@@ -203,7 +203,7 @@ export function Combobox<T>({
     !prefiltered && !open && !allowFreeText && value.trim().length > 0 && !exactMatch;
   const displayedError =
     error ??
-    (showStrictHint ? "No matching option — select one from the list to continue." : undefined);
+    (showStrictHint ? "No matching option. Select one from the list to continue." : undefined);
 
   return (
     <div style={{ position: "relative" }}>

@@ -53,8 +53,8 @@ export function DeactivateAccountModal({ onClose }: DeactivateAccountModalProps)
             color: "var(--color-text-secondary)",
           }}
         >
-          Your account will be deactivated and every session signed out. This is reversible —
-          contact support to reactivate.
+          Your account will be deactivated and every session signed out. This is reversible. Contact
+          support to reactivate.
         </p>
 
         <Input

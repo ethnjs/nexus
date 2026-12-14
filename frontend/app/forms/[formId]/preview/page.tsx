@@ -67,8 +67,8 @@ export default function FormPreviewPage({ params }: { params: Promise<{ formId: 
     <FormFillFlow
       key={runCount}
       form={form}
-      banner={<Banner variant="info" message="Preview mode — nothing submitted here is saved." />}
-      successMessage="This preview is complete — no response was recorded."
+      banner={<Banner variant="info" message="Preview mode: nothing submitted here is saved." />}
+      successMessage="This preview is complete. No response was recorded."
       successAction={
         <Button type="button" variant="secondary" size="sm" onClick={startOver}>
           Start over

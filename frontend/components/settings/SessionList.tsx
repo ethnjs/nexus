@@ -131,7 +131,7 @@ export function SessionList() {
               marginTop: "8px",
             }}
           >
-            Signs out every other session — this device stays logged in.
+            Signs out every other session. This device stays logged in.
           </p>
         </div>
       )}

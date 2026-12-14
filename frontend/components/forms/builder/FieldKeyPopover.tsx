@@ -211,7 +211,7 @@ function KeyInfoHint() {
             pointerEvents: "none",
           }}
         >
-          How this question shows up when scanning or filtering responses on the dashboard — not
+          How this question shows up when scanning or filtering responses on the dashboard. It isn't
           shown to respondents. Unique within this form; other forms can reuse it, and a
           member&rsquo;s latest answer to the key is the one shown.
         </span>

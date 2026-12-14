@@ -274,7 +274,7 @@ function CatalogView({
             description={
               isFiltered
                 ? "Try adjusting your search or filters."
-                : "Add the first event — tournaments pick from this catalog."
+                : "Add the first event. Tournaments pick from this catalog."
             }
           />
         </Card>
@@ -745,7 +745,7 @@ function SeasonView({
             description={
               search.trim()
                 ? "Try adjusting your search."
-                : "Add the events that run this season — tournaments load their defaults from this list."
+                : "Add the events that run this season. Tournaments load their defaults from this list."
             }
             action={
               search.trim() ? undefined : (

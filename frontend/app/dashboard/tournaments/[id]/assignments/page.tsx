@@ -1054,7 +1054,7 @@ export default function AssignmentsPage() {
       show(
         !track
           ? "This event has no track to look up a default role from."
-          : `No default role set for ${track.name} — set one in tournament settings before assigning from the board.`,
+          : `No default role set for ${track.name}. Set one in tournament settings before assigning from the board.`,
         "error",
       );
       return false;

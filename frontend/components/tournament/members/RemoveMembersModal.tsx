@@ -53,7 +53,7 @@ export function RemoveMembersModal({
             </span>
           )}
           {includesSelf && (
-            <span>You&apos;re skipped too — leave from General settings instead.</span>
+            <span>You&apos;re skipped too. Leave from General settings instead.</span>
           )}
         </div>
       }

@@ -349,9 +349,9 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
     const fieldErrors: Record<string, string> = {};
     if (!name.trim()) fieldErrors.name = "Name is required";
     else if (/\d/.test(name))
-      fieldErrors.name = "Name must not contain numbers — the year is added automatically";
-    if (!matchedState) fieldErrors.state = "State is required — pick one from the list";
-    if (!matchedLevel) fieldErrors.level = "Level is required — pick one from the list";
+      fieldErrors.name = "Name must not contain numbers; the year is added automatically";
+    if (!matchedState) fieldErrors.state = "State is required; pick one from the list";
+    if (!matchedLevel) fieldErrors.level = "Level is required; pick one from the list";
     if (!timeZone) fieldErrors.timeZone = "Time zone is required";
     return fieldErrors;
   }

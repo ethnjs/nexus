@@ -63,7 +63,7 @@ export function PrerequisiteEditor({
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
       {conditions.length === 0 && (
-        <p style={MUTED}>No conditions — every member can see this form.</p>
+        <p style={MUTED}>No conditions, so every member can see this form.</p>
       )}
       {conditions.map((condition, index) => (
         <div

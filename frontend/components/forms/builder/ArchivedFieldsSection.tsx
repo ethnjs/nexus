@@ -160,7 +160,7 @@ export function ArchivedFieldsSection({
               }}
             >
               Delete <strong>{confirming.label || "this question"}</strong> and every answer anyone
-              gave it? This can&rsquo;t be undone — leave it archived instead if you might want the
+              gave it? This can&rsquo;t be undone. Leave it archived instead if you might want the
               responses later.
             </p>
 

@@ -222,7 +222,7 @@ export function useFormValidation() {
       return (
         <Banner
           variant="error"
-          message={`${n} issue${n !== 1 ? "s" : ""} — fix the highlighted question${n !== 1 ? "s" : ""}.`}
+          message={`${n} issue${n !== 1 ? "s" : ""}. Fix the highlighted question${n !== 1 ? "s" : ""}.`}
         />
       );
     }

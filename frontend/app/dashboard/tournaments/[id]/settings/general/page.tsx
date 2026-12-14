@@ -305,7 +305,7 @@ export default function GeneralSettingsPage() {
           {simpleMode && (
             <SettingsRow
               label="Tracks"
-              helper="Split the tournament into separate days or workstreams — a second competition day, or test writing."
+              helper="Split the tournament into separate days or workstreams, like a second competition day or test writing."
               alignEnd
               last
             >
@@ -360,7 +360,7 @@ export default function GeneralSettingsPage() {
         <SettingsSection title="Age Disclosure">
           <SettingsRow
             label="Collect 18+ status"
-            helper="Members consent before this is shared — their date of birth is never sent."
+            helper="Members consent before this is shared. Their date of birth is never sent."
             alignEnd
           >
             <Switch
@@ -371,7 +371,7 @@ export default function GeneralSettingsPage() {
           </SettingsRow>
           <SettingsRow
             label="Collect 21+ status"
-            helper="Members consent before this is shared — their date of birth is never sent."
+            helper="Members consent before this is shared. Their date of birth is never sent."
             alignEnd
             last
           >
@@ -403,7 +403,7 @@ export default function GeneralSettingsPage() {
             helper={
               selectedTournament.is_archived
                 ? unarchiveNeedsAdmin
-                  ? "This tournament has ended — only an admin can unarchive it."
+                  ? "This tournament has ended. Only an admin can unarchive it."
                   : "Restore full editing access."
                 : "Lock this tournament as read-only history."
             }

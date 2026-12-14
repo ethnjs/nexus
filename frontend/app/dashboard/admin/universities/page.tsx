@@ -192,7 +192,7 @@ export default function AdminUniversitiesPage() {
             description={
               isFiltered
                 ? "Try adjusting your search."
-                : "Add the first one — users pick from this list on their profile."
+                : "Add the first one. Users pick from this list on their profile."
             }
             action={
               isFiltered ? undefined : (
@@ -240,8 +240,8 @@ export default function AdminUniversitiesPage() {
           description={
             <>
               Delete <strong>{deleteTarget.name}</strong>? This is refused while anything still
-              points at it — a member&rsquo;s profile, an alumni chapter, or a tournament track
-              using it as a venue.
+              points at it: a member&rsquo;s profile, an alumni chapter, or a tournament track using
+              it as a venue.
             </>
           }
           onDelete={(u) => run(`${u.name} deleted`, () => universitiesApi.delete(u.id))}
