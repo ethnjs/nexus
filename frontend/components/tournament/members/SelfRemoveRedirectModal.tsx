@@ -39,8 +39,8 @@ export function SelfRemoveRedirectModal({
           }}
         >
           {isOwner
-            ? "You own this tournament, so you can't remove yourself here — transfer ownership first, from General Settings."
-            : "You can't remove yourself from the roster here — leave the tournament from General Settings instead."}
+            ? "You own this tournament, so you can't remove yourself here. Transfer ownership first, from General Settings."
+            : "You can't remove yourself from the roster here. Leave the tournament from General Settings instead."}
         </p>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px", marginTop: "6px" }}>

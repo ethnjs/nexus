@@ -771,7 +771,7 @@ export default function ZonesPage() {
           title="No zones yet"
           description={
             canManageEvents
-              ? "Group buildings, floors, rooms and events into zones, then add the members who cover them."
+              ? "Group buildings, floors, rooms, and events into zones, then add the members who cover them."
               : "Someone with the manage events permission creates zones; then you can staff them here."
           }
           action={

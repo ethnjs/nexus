@@ -349,9 +349,9 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
     const fieldErrors: Record<string, string> = {};
     if (!name.trim()) fieldErrors.name = "Name is required";
     else if (/\d/.test(name))
-      fieldErrors.name = "Name must not contain numbers — the year is added automatically";
-    if (!matchedState) fieldErrors.state = "State is required — pick one from the list";
-    if (!matchedLevel) fieldErrors.level = "Level is required — pick one from the list";
+      fieldErrors.name = "Name must not contain numbers; the year is added automatically";
+    if (!matchedState) fieldErrors.state = "State is required; pick one from the list";
+    if (!matchedLevel) fieldErrors.level = "Level is required; pick one from the list";
     if (!timeZone) fieldErrors.timeZone = "Time zone is required";
     return fieldErrors;
   }
@@ -876,7 +876,7 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
                           Add a track for each competition day, plus the prep leading up to it like
                           test writing. Keeping them here instead of in separate tournaments means
                           everyone stays one member with one set of data. Competition days set the
-                          tournament&rsquo;s dates, venue and divisions.{" "}
+                          tournament&rsquo;s dates, venue, and divisions.{" "}
                           <button
                             type="button"
                             onClick={disableAdvanced}

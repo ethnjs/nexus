@@ -117,7 +117,7 @@ export function ZoneCard<L, M>({
               chips={locations}
               options={locationOptions}
               locked={locked}
-              placeholder="Add a building, floor, room or event…"
+              placeholder="Add a building, floor, room, or event…"
               emptyMessage="Nothing matches on this day"
               onAdd={onAddLocation}
               onRemove={onRemoveLocation}

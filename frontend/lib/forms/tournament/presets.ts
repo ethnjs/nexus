@@ -180,7 +180,7 @@ const PRESET_INCOMPLETE_REQUIREMENT: Record<PresetKind, string> = {
 };
 
 export function presetIncompleteMessage(kind: PresetKind): string {
-  return `${PRESET_INCOMPLETE_PREFIX} — ${PRESET_INCOMPLETE_REQUIREMENT[kind]}.`;
+  return `${PRESET_INCOMPLETE_PREFIX}: ${PRESET_INCOMPLETE_REQUIREMENT[kind]}.`;
 }
 
 // Whether a validation message is about an incomplete preset (a

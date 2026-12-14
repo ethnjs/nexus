@@ -153,7 +153,7 @@ export function buildTorus(
   const warnings =
     skipped > 0
       ? [
-          `${plural(skipped, TORUS.roles[role].label.toLowerCase())} skipped — no event assignment on this track.`,
+          `${plural(skipped, TORUS.roles[role].label.toLowerCase())} skipped (no event assignment on this track).`,
         ]
       : [];
   return { rows, text: toCsv(rows), warnings };
@@ -204,7 +204,7 @@ export function buildDuosmium(
   const warnings =
     leftOut > 0
       ? [
-          `${plural(leftOut, "event supervisor")} left out — no Division ${scope.division} events on this track.`,
+          `${plural(leftOut, "event supervisor")} left out (no Division ${scope.division} events on this track).`,
         ]
       : [];
   return { rows, text: toCsv(rows), warnings };

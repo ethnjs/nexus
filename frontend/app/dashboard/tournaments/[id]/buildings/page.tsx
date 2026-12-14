@@ -854,7 +854,7 @@ export default function BuildingsPage() {
               card
               icon={<IconSearch size={24} />}
               title="Nothing matches"
-              description="No building, room or placed event matches your search."
+              description="No building, room, or placed event matches your search."
               action={
                 <Button size="sm" variant="secondary" onClick={() => setRoomQuery("")}>
                   Clear search

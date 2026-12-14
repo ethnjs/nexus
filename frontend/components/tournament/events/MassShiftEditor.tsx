@@ -150,7 +150,7 @@ export function MassShiftEditor({
               marginTop: "4px",
             }}
           >
-            Only fields you set below are applied — the rest stay as-is on every selected shift.
+            Only fields you set below are applied. The rest stay as-is on every selected shift.
           </p>
         </Card>
 

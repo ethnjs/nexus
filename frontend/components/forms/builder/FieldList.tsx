@@ -739,7 +739,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
           saving={saving}
           error={
             validation.hasErrors
-              ? `${validation.validationErrors.length} issue${validation.validationErrors.length !== 1 ? "s" : ""} — fix the highlighted question${validation.validationErrors.length !== 1 ? "s" : ""}.`
+              ? `${validation.validationErrors.length} issue${validation.validationErrors.length !== 1 ? "s" : ""}. Fix the highlighted question${validation.validationErrors.length !== 1 ? "s" : ""}.`
               : validation.saveError || undefined
           }
           errorDetails={validation.hasErrors ? undefined : validation.saveErrorDetails}

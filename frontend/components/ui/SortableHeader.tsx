@@ -27,7 +27,7 @@ export function SortableHeader({
   onClick,
 }: SortableHeaderProps) {
   const title = rule
-    ? `Sorted ${rule.direction === "asc" ? "ascending" : "descending"} — click to ${rule.direction === "asc" ? "reverse" : "remove"}`
+    ? `Sorted ${rule.direction === "asc" ? "ascending" : "descending"}. Click to ${rule.direction === "asc" ? "reverse" : "remove"}.`
     : `Sort by ${label.toLowerCase()}`;
   return (
     <Button

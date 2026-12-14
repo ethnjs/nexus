@@ -699,7 +699,7 @@ export function EventPanel({
             <SettingsRow
               last={simple}
               label="Season defaults"
-              helper="Saves this season's format, impound and self-schedule to the event."
+              helper="Saves this season's format, impound, and self-schedule to the event."
             >
               <Tooltip
                 variant={resetError || seasonEventsError ? "error" : "info"}
@@ -939,7 +939,7 @@ export function EventPanel({
                       onToggle={handleAttachShift}
                       isSelected={() => false}
                       width={280}
-                      emptyMessage="No shifts left on this event's tracks — create one above."
+                      emptyMessage="No shifts left on this event's tracks. Create one above."
                       // A new shift needs a track, and the form asks for
                       // one — but only from the tracks this event is
                       // already on, so creating a shift can't quietly move

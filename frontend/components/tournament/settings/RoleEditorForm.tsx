@@ -130,7 +130,7 @@ export function RoleEditorForm({
             label={onDiscard ? "Discard role" : "Delete role"}
             helper={
               onDiscard
-                ? "This role hasn't been created yet — discarding removes it right away."
+                ? "This role hasn't been created yet, so discarding removes it right away."
                 : memberCount > 0
                   ? `${memberCount} member${memberCount === 1 ? "" : "s"} will lose this role.`
                   : "No members currently hold this role."

@@ -326,7 +326,7 @@ export function MassRoleEditor({
               marginTop: "4px",
             }}
           >
-            Adding or removing a role only touches that role — every other role each member already
+            Adding or removing a role only touches that role. Every other role each member already
             holds is left as-is.
           </p>
         </Card>
@@ -399,7 +399,7 @@ export function MassRoleEditor({
                 marginTop: "8px",
               }}
             >
-              Changes above apply when you press Save — each member is updated independently, so one
+              Changes above apply when you press Save. Each member is updated independently, so one
               failing doesn&rsquo;t block the rest.
               {scopeTracks.length > 0 &&
                 " Removing from named tracks leaves a member who holds the role across the whole tournament untouched."}

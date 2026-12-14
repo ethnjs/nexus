@@ -915,7 +915,7 @@ export default function MembersPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onClear={() => setSearch("")}
-                placeholder="Search name, email or Discord"
+                placeholder="Search name, email, or Discord"
                 icon={<IconSearch size={14} />}
                 font="sans"
                 size="md"

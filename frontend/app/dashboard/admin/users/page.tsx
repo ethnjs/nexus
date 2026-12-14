@@ -542,7 +542,7 @@ export default function AdminUsersPage() {
       <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search name, email, phone or Discord"
+            placeholder="Search name, email, phone, or Discord"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}
@@ -686,7 +686,7 @@ export default function AdminUsersPage() {
           description={
             <>
               Make <strong>{userName(pending.user)}</strong> a platform admin? They&rsquo;ll be able
-              to see and act on every tournament, account and event on the platform, including this
+              to see and act on every tournament, account, and event on the platform, including this
               page.
             </>
           }

@@ -148,7 +148,7 @@ export function SeasonMassEditor({
               marginTop: "4px",
             }}
           >
-            Only fields you change below are applied — the rest are left as-is on every selected
+            Only fields you change below are applied. The rest are left as-is on every selected
             event.
           </p>
         </Card>

@@ -274,7 +274,7 @@ function CatalogView({
             description={
               isFiltered
                 ? "Try adjusting your search or filters."
-                : "Add the first event — tournaments pick from this catalog."
+                : "Add the first event. Tournaments pick from this catalog."
             }
           />
         </Card>
@@ -745,7 +745,7 @@ function SeasonView({
             description={
               search.trim()
                 ? "Try adjusting your search."
-                : "Add the events that run this season — tournaments load their defaults from this list."
+                : "Add the events that run this season. Tournaments load their defaults from this list."
             }
             action={
               search.trim() ? undefined : (
@@ -968,7 +968,7 @@ function SeasonView({
                 `${removeTargets.length} events`
               )}{" "}
               from {formatSeason(year)}? This drops every division they&rsquo;re in this season,
-              with their format, impound and self-schedule. The events stay in the catalog.
+              with their format, impound, and self-schedule. The events stay in the catalog.
             </>
           }
           onDelete={(event) =>

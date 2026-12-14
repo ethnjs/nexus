@@ -169,7 +169,7 @@ export function TrackFields({
   const defaultRoleHelper =
     "The role the assignments board grants when someone is placed on this track with no role picked yet.";
   const zoneRoleHelper = "The role someone gets when they're added to a zone on this track.";
-  const primaryHelper = "Has a date, venue and divisions. Only competition days can have shifts.";
+  const primaryHelper = "Has a date, venue, and divisions. Only competition days can have shifts.";
 
   return (
     <>

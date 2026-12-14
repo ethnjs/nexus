@@ -215,8 +215,8 @@ export function InviteEmailForm({
             color: "var(--color-warning)",
           }}
         >
-          Highlighted emails already belong to members of this tournament — they won&rsquo;t be sent
-          an invite.
+          Highlighted emails already belong to members of this tournament and won&rsquo;t be sent an
+          invite.
         </p>
       )}
 

@@ -84,7 +84,7 @@ export function NewEventModal({
               color: "var(--color-text-tertiary)",
             }}
           >
-            Add a category first — every event belongs to one.
+            Add a category first. Every event belongs to one.
           </p>
         )}
 

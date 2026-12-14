@@ -1,6 +1,6 @@
 import type { FormKind, FormStatus } from "@/lib/api";
 
-export const FORM_ARCHIVED_REASON = "This form is archived — restore it to draft to edit it.";
+export const FORM_ARCHIVED_REASON = "This form is archived. Restore it to draft to edit it.";
 
 export type FormStatusAction = "publish" | "unpublish" | "restore" | "archive" | "delete";
 
@@ -73,7 +73,9 @@ function statusMoves(form: StatusForm): FormActionOption[] {
       subtitle: "Permanently remove this form",
       danger: true,
       disabledReason:
-        form.response_count > 0 ? "Archive instead — this form already has responses" : undefined,
+        form.response_count > 0
+          ? "Archive instead, since this form already has responses"
+          : undefined,
     },
   ];
 }

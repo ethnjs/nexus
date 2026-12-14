@@ -3,7 +3,7 @@
 import { useTournament } from "@/lib/useTournament";
 
 /** Tooltip for every control an archived tournament locks — one wording everywhere. */
-export const ARCHIVED_REASON = "This tournament is archived — nothing can be changed.";
+export const ARCHIVED_REASON = "This tournament is archived, so nothing can be changed.";
 
 /** Archive lock for pages under the tournament layout. Permissions still hide
  *  what you could never do; archiving only locks, so the control stays visible

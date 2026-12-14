@@ -23,7 +23,7 @@ import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 // Two panes need more room than the builder's 800px column.
 const RESPONSES_MAX_WIDTH = 1100;
 
-const FORM_ARCHIVED_REASON = "This form is archived — unarchive it to delete responses.";
+const FORM_ARCHIVED_REASON = "This form is archived. Unarchive it to delete responses.";
 
 export default function FormResponsesPage({ params }: { params: Promise<{ formId: string }> }) {
   const { formId } = use(params);
