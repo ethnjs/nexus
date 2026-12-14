@@ -166,6 +166,8 @@ interface EventOptionsPickerModalProps {
       field — filtered out of the browsable list entirely (see the file
       comment above the filtering below for why not just disabled). */
   existingEventIds: Set<number>;
+  /** The part of existingEventIds that only archived options use. */
+  archivedEventIds: Set<number>;
   onClose: () => void;
   onConfirm: (newOptions: EditableOption[]) => void;
   timeZone: string;
@@ -179,6 +181,7 @@ interface EventOptionsPickerModalProps {
 export function EventOptionsPickerModal({
   events,
   existingEventIds,
+  archivedEventIds,
   timeZone,
   onClose,
   onConfirm,
@@ -200,6 +203,7 @@ export function EventOptionsPickerModal({
     [events, existingEventIds],
   );
   const hiddenCount = events.length - browsableEvents.length;
+  const archivedHiddenCount = events.filter((e) => archivedEventIds.has(e.id)).length;
 
   // The events table's fields, every track counting.
   const filterFields = useMemo(
@@ -335,7 +339,10 @@ export function EventOptionsPickerModal({
           }}
         >
           {hiddenCount} event{hiddenCount === 1 ? "" : "s"} already added{" "}
-          {hiddenCount === 1 ? "is" : "are"} hidden.
+          {hiddenCount === 1 ? "is" : "are"} hidden
+          {archivedHiddenCount > 0
+            ? `, including ${archivedHiddenCount} in ${archivedHiddenCount === 1 ? "an archived option" : "archived options"}. Unarchive ${archivedHiddenCount === 1 ? "it" : "them"} to offer ${archivedHiddenCount === 1 ? "it" : "them"} again.`
+            : "."}
         </p>
       )}
 

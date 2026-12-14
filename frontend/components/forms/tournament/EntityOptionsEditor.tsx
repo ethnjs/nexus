@@ -166,6 +166,10 @@ export function EntityOptionsEditor({
       ),
     [fieldKey, options],
   );
+  const archivedEventIds = useMemo(
+    () => new Set(options.filter((option) => option.is_archived).flatMap(shiftIdsFor)),
+    [options],
+  );
 
   const trackName =
     trackId !== null ? tracks.find((track) => track.id === trackId)?.name : undefined;
@@ -253,10 +257,15 @@ export function EntityOptionsEditor({
 
   function removeOffTrackPicks() {
     onChange(
-      options.map((option) => {
+      options.flatMap((option) => {
         const ids = shiftIdsFor(option);
         const kept = ids.filter((id) => !offTrackIds.has(id));
-        return kept.length === ids.length ? option : withEntityIds(option, kept);
+        if (kept.length === ids.length) return [option];
+        // An empty event option would still be named after the event it no longer offers.
+        if (fieldKey === "event_preference" && kept.length === 0) {
+          return allowArchive ? [{ ...withEntityIds(option, kept), is_archived: true }] : [];
+        }
+        return [withEntityIds(option, kept)];
       }),
     );
   }
@@ -376,6 +385,7 @@ export function EntityOptionsEditor({
           timeZone={tournament.timezone}
           events={(loaded as TournamentEvent[]).filter((event) => !offTrackReason(event))}
           existingEventIds={existingEventIds}
+          archivedEventIds={archivedEventIds}
           onClose={() => setShowPicker(false)}
           onConfirm={(newOptions) => {
             const [first, ...rest] = options;
