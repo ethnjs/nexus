@@ -2,7 +2,7 @@
 affected Discord servers in its own transaction. Two built servers: Day 1 (the primary track) and
 Day 2."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import event as sa_event
@@ -747,6 +747,19 @@ class TestAccounts:
         login(client, "vol@test.com", "pass1234")
         res = client.post("/users/me/deactivate/", json={"password": "pass1234"})
         assert res.status_code == 200
+        assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
+
+    @pytest.mark.parametrize("saved", [None, date(1990, 1, 1)], ids=["deleted", "locked"])
+    def test_an_under_13_birth_date_marks_the_account(
+        self, db, client, td_tournament, links, volunteer, day1, saved
+    ):
+        grant_role(db, td_tournament, volunteer, "Volunteer", track_id=day1)
+        volunteer.date_of_birth = saved
+        db.commit()
+        _clear(db)
+        login(client, "vol@test.com", "pass1234")
+        born = (date.today() - timedelta(days=365 * 10)).isoformat()
+        assert client.patch("/users/me/", json={"date_of_birth": born}).status_code == 403
         assert _marks(db, links) == {("day1", "member", VOL_DISCORD)}
 
     def test_a_name_change_marks_the_account_when_the_nickname_changes(

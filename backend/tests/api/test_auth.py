@@ -699,6 +699,7 @@ class TestRegister:
         assert res.json()["id"] == user.id
         db.refresh(user)
         assert (user.status, user.email_verified, user.first_name) == ("active", True, first_name)
+        assert user.terms_version == TERMS_VERSION
         assert db.query(User).filter_by(email=user.email).count() == 1
         client.post("/auth/logout/")
         assert login(client, user.email, VALID_PASSWORD).status_code == 200

@@ -26,6 +26,9 @@ const AuthContext = createContext<AuthState>({
 // (e.g. '/') a 401 just means "not logged in," which is expected.
 const PROTECTED_PREFIXES = ["/dashboard"];
 
+// Onboarding and the terms gate ask the user to agree to these, so neither may block them.
+const LEGAL_ROUTES = ["/terms", "/privacy"];
+
 // Routes reachable without a completed onboarding — public/pre-session pages
 // plus onboarding itself. '/' and '/sign-in' aren't here — proxy.ts's
 // AUTH_ROUTES already redirects an authenticated visit to those server-side.
@@ -42,10 +45,8 @@ const ONBOARDING_EXEMPT_ROUTES = [
   "/revert-email-change",
   "/onboarding",
   "/join",
+  ...LEGAL_ROUTES,
 ];
-
-// The terms gate stays out of the way of the documents it asks the user to accept.
-const TERMS_GATE_EXEMPT_ROUTES = ["/terms", "/privacy"];
 
 // -------------------------------------------------------------------------
 // Provider — wrap the dashboard layout with this
@@ -103,7 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{ user, loading, logout }}>
       {children}
-      {user?.needs_terms_acceptance && !TERMS_GATE_EXEMPT_ROUTES.includes(pathname) && (
+      {user?.needs_terms_acceptance && !LEGAL_ROUTES.includes(pathname) && (
         <TermsGate
           needsParentConsent={user.needs_parent_consent}
           onAccepted={setUser}
