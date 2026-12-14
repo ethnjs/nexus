@@ -9,7 +9,7 @@ paths:
   - "backend/docs/**"
 ---
 
-# Releases, docs and PRs
+# Releases and docs
 
 ## Releases
 
@@ -28,12 +28,3 @@ paths:
 ## Developer docs
 
 `backend/docs/` holds design notes for subsystems that are hard to infer from code. Keep each note's facts in one place and link instead of repeating them across notes, so a behavior change updates one file. Write one line per paragraph or bullet, with no hard wraps. When a code change makes a note wrong, update the note in the same PR.
-
-## PR descriptions
-
-Follow `.github/pull_request_template.md`:
-
-- Summary, then What changed (backend before frontend), Out of scope, and Test plan.
-- One line per bullet, with no hard-wrapped lines.
-- Describe migrations by their effect on data, with the revision hash in trailing parens. Start any bullet that drops rows or columns with **Destroys data:**.
-- Delete empty sections rather than writing "N/A".

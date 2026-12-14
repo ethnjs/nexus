@@ -10,6 +10,8 @@ without it, and then one clause.
 Any section past ~8 bullets gets grouped: `####` subheadings under Frontend, bold
 lead-in labels inside an existing `####`. A flat list of 20 bullets is as unreadable
 as the paragraph it replaced.
+
+Delete any section or subheading that would be empty rather than writing "N/A".
 -->
 
 ## Summary

@@ -1,8 +1,8 @@
 # Frontend
 
-Run from `frontend/`: `pnpm dev`, `pnpm build`, `pnpm check` (Biome lint and format check), `pnpm fix` (applies its formatting, import sorting and safe fixes), `pnpm format`, `pnpm lint:react` (React Compiler rules), `pnpm typecheck`. CI runs `check`, `lint:react` and `typecheck`; the pre-commit hook runs only Biome, on staged files.
+Run from `frontend/`. Before pushing, run `pnpm check`, `pnpm lint:react` and `pnpm typecheck` (CI runs these; the pre-commit hook runs only Biome).
 
-Biome is the linter and formatter (`biome.jsonc`). ESLint runs only the React Compiler rules Biome lacks (`eslint.config.mjs`). Suppress a Biome rule with `// biome-ignore lint/<group>/<rule>: <reason>`; inside JSX children that has to be `{/* biome-ignore … */}`, since `//` there renders as text. Prefer fixing React Compiler findings to suppressing them: an `eslint-disable` for a `react-hooks` rule makes the compiler rules skip the whole component.
+Suppress a Biome rule with `// biome-ignore lint/<group>/<rule>: <reason>`; inside JSX children that has to be `{/* biome-ignore … */}`, since `//` there renders as text. Prefer fixing React Compiler findings to suppressing them: an `eslint-disable` for a `react-hooks` rule makes the compiler rules skip the whole component.
 
 There's no test suite. UI changes are verified by using them in a browser against the local backend, so say so when you haven't. Judge performance on a production build (`pnpm build && pnpm start -p 3001`), not `next dev`.
 
@@ -15,7 +15,7 @@ There's no test suite. UI changes are verified by using them in a browser agains
 
 ## UI kit (`components/ui/`)
 
-- Build with the kit (`Button`, `Input`, `Textarea`, `Dropdown`, `Combobox`, `Checkbox`, `Switch`, `ButtonGroup`, `Modal`, `ConfirmModal`, `Popover`, `Tooltip`, `Banner`, `PageHeader`, `EmptyState`, …) instead of raw HTML controls. Check the folder before writing a new primitive.
+- Build with the kit instead of raw HTML controls. Check the folder before writing a new primitive.
 - Prop names are shared across the kit: `variant` for color scheme, `locked` for the app's read-only state (native `disabled` only where there's no separate locked concept), and `size` with the same heights everywhere (`xs` 26px, `sm` 28px, `md` 36px, `lg` 48px). New components follow the same names.
 - Icons live in `Icons.tsx`; don't inline SVGs.
 
@@ -27,18 +27,9 @@ There's no test suite. UI changes are verified by using them in a browser agains
 - `--color-accent` is near-black. Don't use it for hover, drag-over or highlight borders; use `--color-border-strong` with an `--color-accent-subtle` fill.
 - Fonts: serif (Georgia) for titles, sans (Geist) for UI, mono (Geist Mono) for data and inputs.
 
-## Structure
+## State
 
-- `app/` routes:
-  - `(auth)/` holds the signed-out flows.
-  - `dashboard/tournaments/[id]/<tab>` is the staff app: `overview`, `members`, `events`, `shifts`, `buildings`, `zones`, `forms`, `assignments`, and `settings/{general,roles,invites,discord,audit-log}`.
-  - `dashboard/admin/` is the site admin area.
-  - `forms/[formId]/{edit,preview,view,responses}` holds the form builder and respondent views.
-  - `tournaments/[id]/onboarding`, `join`, `profile/[id]` and `settings/` are member-facing.
-- `components/` holds the UI kit and feature folders (`tournament/`, `forms/`, `profile/`, …).
-- `lib/` holds the API client, hooks and helpers, with feature folders `forms/`, `assignments/`, `roles/` and `exports/`.
-- Shared state is React Context through `useX` hook + `XProvider` pairs in `lib/` (`useAuth`, `useTournament`, `useMyMembership`, …). There's no Redux, Zustand or react-query.
-- Import from the `frontend/` root with the `@/` alias.
+Shared state is React Context through `useX` hook + `XProvider` pairs in `lib/` (`useAuth`, `useTournament`, `useMyMembership`, …). There's no Redux, Zustand or react-query.
 
 ## Shift times
 
