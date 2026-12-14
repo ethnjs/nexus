@@ -46,7 +46,7 @@ class MembershipPersonWrite(BaseModel):
     major: str | None = Field(default=None, max_length=255)
     graduation_year: int | None = Field(default=None, ge=1900, le=2100)
     shirt_size: str | None = Field(default=None, max_length=16)
-    dietary_restriction: str | None = Field(default=None, max_length=255)
+    dietary_restriction: str | None = Field(default=None, max_length=500)
     competition_experience: str | None = None
     volunteer_experience: str | None = None
 

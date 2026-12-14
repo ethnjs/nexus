@@ -343,7 +343,7 @@ def _profile(
     problems: list[str],
 ) -> dict[str, Any]:
     profile: dict[str, Any] = {}
-    for key, limit in (("pronouns", 100), ("major", 255), ("dietary_restriction", 255)):
+    for key, limit in (("pronouns", 100), ("major", 255), ("dietary_restriction", 500)):
         value = text(getattr(identity, key))
         if value:
             profile[key] = value[:limit]

@@ -1148,6 +1148,23 @@ class TestUpdateMe:
         login(client, "td@test.com", "tdpass")
         assert client.patch("/users/me/", json={"phone": "notaphone"}).status_code == 422
 
+    @pytest.mark.parametrize(
+        ("field", "limit"),
+        [
+            ("first_name", 100),
+            ("last_name", 100),
+            ("pronouns", 100),
+            ("major", 255),
+            ("employer", 255),
+            ("shirt_size", 16),
+            ("dietary_restriction", 500),
+        ],
+    )
+    def test_text_fields_capped_at_column_length(self, client, td_user, field, limit):
+        login(client, "td@test.com", "tdpass")
+        assert client.patch("/users/me/", json={field: "a" * limit}).status_code == 200
+        assert client.patch("/users/me/", json={field: "a" * (limit + 1)}).status_code == 422
+
     def test_unauthenticated_forbidden(self, client):
         assert client.patch("/users/me/", json={"first_name": "X"}).status_code == 401
 

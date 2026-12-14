@@ -257,6 +257,9 @@ export function ShirtSizeField({ value, onChange, label }: ShirtSizeFieldProps) 
 // -------------------------------------------------------------------------
 // Dietary restriction text
 // -------------------------------------------------------------------------
+// Matches the column and schema limit on the backend.
+const DIETARY_RESTRICTION_MAX_LENGTH = 500;
+
 interface DietaryRestrictionFieldProps {
   label?: string;
   value: string | undefined;
@@ -270,13 +273,30 @@ export function DietaryRestrictionField({
   error,
   label,
 }: DietaryRestrictionFieldProps) {
+  const length = value?.length ?? 0;
   return (
-    <Textarea
-      value={value ?? ""}
-      onChange={(e) => onChange(e.target.value)}
-      error={error}
-      label={label}
-      font="sans"
-    />
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <Textarea
+        value={value ?? ""}
+        onChange={(e) => onChange(e.target.value)}
+        error={error}
+        label={label}
+        font="sans"
+        maxLength={DIETARY_RESTRICTION_MAX_LENGTH}
+      />
+      {length >= DIETARY_RESTRICTION_MAX_LENGTH * 0.8 && (
+        <p
+          aria-live="polite"
+          style={{
+            alignSelf: "flex-end",
+            fontFamily: "var(--font-sans)",
+            fontSize: "13px",
+            color: "var(--color-text-tertiary)",
+          }}
+        >
+          {length} / {DIETARY_RESTRICTION_MAX_LENGTH}
+        </p>
+      )}
+    </div>
   );
 }

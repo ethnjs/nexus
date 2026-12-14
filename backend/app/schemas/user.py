@@ -17,25 +17,25 @@ STUDENT_STATUS = Literal["Undergraduate", "Graduate", "Non-Student"]
 class UserUpdate(BaseModel):
     """Partial update — all fields optional."""
 
-    first_name: str | None = None
-    last_name: str | None = None
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
     phone: str | None = None
     date_of_birth: date | None = None
-    pronouns: str | None = None
+    pronouns: str | None = Field(default=None, max_length=100)
 
     student_status: STUDENT_STATUS | None = None
     university_id: int | None = None
-    major: str | None = None
+    major: str | None = Field(default=None, max_length=255)
     year_level: int | None = None
     graduation_year: int | None = None
 
-    employer: str | None = None
+    employer: str | None = Field(default=None, max_length=255)
 
     has_competition_experience: bool | None = None
     has_volunteer_experience: bool | None = None
 
-    shirt_size: str | None = None
-    dietary_restriction: str | None = None
+    shirt_size: str | None = Field(default=None, max_length=16)
+    dietary_restriction: str | None = Field(default=None, max_length=500)
 
     @field_validator("first_name", "last_name", "phone")
     @classmethod
