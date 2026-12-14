@@ -192,14 +192,20 @@ export default function AccountSettingsPage() {
           <Input
             fullWidth
             value={draft.first_name}
-            onChange={(e) => setDraft((d) => (d ? { ...d, first_name: e.target.value } : d))}
+            onChange={(e) =>
+              setDraft((d) => (d ? { ...d, first_name: e.target.value.slice(0, 100) } : d))
+            }
+            maxLength={100}
           />
         </SettingsRow>
         <SettingsRow label="Last name">
           <Input
             fullWidth
             value={draft.last_name}
-            onChange={(e) => setDraft((d) => (d ? { ...d, last_name: e.target.value } : d))}
+            onChange={(e) =>
+              setDraft((d) => (d ? { ...d, last_name: e.target.value.slice(0, 100) } : d))
+            }
+            maxLength={100}
           />
         </SettingsRow>
         <SettingsRow
