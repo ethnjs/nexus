@@ -248,7 +248,7 @@ def update_track(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail=(
-                    f"'{track.name}' has {shift_count} shift(s) — move or delete them "
+                    f"'{track.name}' has {shift_count} shift(s). Move or delete them "
                     "before clearing its dates"
                 ),
             )
