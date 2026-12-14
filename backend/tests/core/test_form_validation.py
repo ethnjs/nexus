@@ -650,6 +650,19 @@ class TestValidateEventPreferenceOptions:
         with pytest.raises(FormFieldValidationError, match="more than one option"):
             validate_event_preference_options(db, td_tournament.id, "multi_select_checkbox", config)
 
+    def test_off_track_events_named_in_the_error(self, db, td_user, td_tournament):
+        track = TournamentTrack(tournament_id=td_tournament.id, name="Test Writing")
+        db.add(track)
+        event = _make_event(db, td_tournament, "Anatomy", "C")
+        db.flush()
+        config = {"options": [{"value": [event.id], "label": "Anatomy"}]}
+        with pytest.raises(
+            FormFieldValidationError, match="^Anatomy C is not on Test Writing. Remove it"
+        ):
+            validate_event_preference_options(
+                db, td_tournament.id, "ranked_choice", config, track.id
+            )
+
 
 # ---------------------------------------------------------------------------
 # validate_track_status_options

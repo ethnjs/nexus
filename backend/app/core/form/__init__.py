@@ -9,6 +9,7 @@ from app.core.form.validation import (
     AVAILABILITY_FIELD_KEY_PATTERN,
     EVENT_PREFERENCE_FIELD_KEY_PATTERN,
     TRACK_STATUS_FIELD_KEY_PATTERN,
+    event_preference_field_track_id,
     option_shift_ids,
     track_status_assignments,
 )
@@ -219,6 +220,35 @@ def remove_shift_from_options(db: Session, tournament_id: int, shift_id: int) ->
             elif isinstance(value, list):
                 option["value"] = [i for i in value if i != shift_id]
         flag_modified(field, "config")
+
+
+def remove_event_from_options(
+    db: Session, tournament_id: int, event_id: int, track_ids: set[int] | None = None
+) -> None:
+    """Drops `event_id` from every option, live or archived, of the tournament's event-preference
+    questions on `track_ids` (every track when None). An option left with no events is archived
+    rather than kept as an empty choice still named after the event."""
+    fields = (
+        db.query(FormField)
+        .join(Form, Form.id == FormField.form_id)
+        .filter(Form.tournament_id == tournament_id)
+        .all()
+    )
+    for field in fields:
+        track_id = event_preference_field_track_id(field.field_key)
+        if track_id is None or (track_ids is not None and track_id not in track_ids):
+            continue
+        options = (field.config or {}).get("options", [])
+        changed = False
+        for option in options:
+            value = option.get("value")
+            if isinstance(value, list) and event_id in value:
+                option["value"] = [i for i in value if i != event_id]
+                if not option["value"]:
+                    option["is_archived"] = True
+                changed = True
+        if changed:
+            flag_modified(field, "config")
 
 
 def apply_option_archiving(old_config: dict | None, new_config: dict) -> tuple[dict, list[str]]:

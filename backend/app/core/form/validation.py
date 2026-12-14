@@ -346,7 +346,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
         try:
             normalized_config = validate_field_config(field.question_type, field.config)
         except FormFieldValidationError as e:
-            errors.append(f"field '{field.field_key}': {e}")
+            errors.append(f"{field.label!r}: {e}")
             continue
 
         for check in (
@@ -375,7 +375,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
             try:
                 check()
             except FormFieldValidationError as e:
-                errors.append(f"field '{field.field_key}': {e}")
+                errors.append(f"{field.label!r}: {e}")
 
         if AVAILABILITY_FIELD_KEY_PATTERN.match(field.field_key):
             try:
@@ -386,7 +386,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
                     availability_field_track_id(field.field_key),
                 )
             except FormFieldValidationError as e:
-                errors.append(f"field '{field.field_key}': {e}")
+                errors.append(f"{field.label!r}: {e}")
 
         if EVENT_PREFERENCE_FIELD_KEY_PATTERN.match(field.field_key):
             try:
@@ -398,7 +398,7 @@ def collect_active_field_errors(db: Session, form: Form) -> list[str]:
                     event_preference_field_track_id(field.field_key),
                 )
             except FormFieldValidationError as e:
-                errors.append(f"field '{field.field_key}': {e}")
+                errors.append(f"{field.label!r}: {e}")
 
     return errors
 
@@ -598,11 +598,18 @@ def validate_event_preference_options(
     # assigned to. Membership comes from the explicit event<->track bridge,
     # not from shifts: Test Writing has no shifts and still has events.
     if field_track_id is not None:
+        from app.core.discord.layout import event_name_with_division
         from app.core.tournament.tracks import track_event_ids
 
-        off_track = sorted(event_ids - track_event_ids(db, field_track_id))
-        _require(
-            not off_track,
-            f"event_preference option value(s) reference events that do not run on this "
-            f"question's track ({field_track_id}): {off_track}",
-        )
+        off_track = event_ids - track_event_ids(db, field_track_id)
+        if off_track:
+            names = sorted(
+                event_name_with_division(event)
+                for event in db.query(TournamentEvent).filter(TournamentEvent.id.in_(off_track))
+            )
+            track = db.get(TournamentTrack, field_track_id)
+            raise FormFieldValidationError(
+                f"{', '.join(names)} {'is' if len(names) == 1 else 'are'} not on "
+                f"{track.name if track else 'this track'}. Remove "
+                f"{'it' if len(names) == 1 else 'them'} from this question."
+            )

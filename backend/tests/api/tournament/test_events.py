@@ -711,6 +711,73 @@ def test_delete_event_not_found(client, td_user, td_tournament):
     assert client.delete(f"/tournaments/{td_tournament.id}/events/9999/").status_code == 404
 
 
+def _preference_options(db, track_id):
+    from app.models.models import FormField
+
+    field = db.query(FormField).filter(FormField.field_key == f"event_preference_{track_id}").one()
+    return {o["option_id"]: (o["value"], o["is_archived"]) for o in field.config["options"]}
+
+
+def test_dropping_a_track_takes_the_event_out_of_that_tracks_preference_question(
+    client, db, td_user, td_tournament
+):
+    """A stale option would fail validation on every later save of the form."""
+    on_track, kept_track = (
+        _pref_track(db, td_tournament, "AntSO"),
+        _pref_track(db, td_tournament, "Test Writing"),
+    )
+    login(client, "td@test.com", "tdpass")
+    both = [{"track_id": on_track}, {"track_id": kept_track}]
+    solo, grouped, partner = (
+        _make_event(client, td_tournament.id, name=name, track_details=both).json()["id"]
+        for name in ("Anatomy", "Astronomy", "Botany")
+    )
+    for track_id in (on_track, kept_track):
+        _add_event_preference_field(
+            db,
+            td_tournament.id,
+            td_user.id,
+            track_id,
+            [
+                ("opt_solo", "Anatomy", [solo], False),
+                ("opt_group", "Space", [grouped, partner], False),
+            ],
+        )
+
+    for event_id in (solo, grouped):
+        res = client.patch(
+            f"/tournaments/{td_tournament.id}/events/{event_id}/",
+            json={"track_details": [{"track_id": kept_track}]},
+        )
+        assert res.status_code == 200
+
+    # An option left with no events is archived, not kept as an empty choice named after it.
+    assert _preference_options(db, on_track) == {
+        "opt_solo": ([], True),
+        "opt_group": ([partner], False),
+    }
+    assert _preference_options(db, kept_track) == {
+        "opt_solo": ([solo], False),
+        "opt_group": ([grouped, partner], False),
+    }
+
+
+def test_delete_event_takes_it_out_of_every_preference_question(client, db, td_user, td_tournament):
+    track_id = _pref_track(db, td_tournament, "AntSO")
+    login(client, "td@test.com", "tdpass")
+    # Off the question's track, as an option left stale before cleanup existed would be.
+    doomed = _make_event(client, td_tournament.id, name="Anatomy").json()["id"]
+    kept = _make_event(
+        client, td_tournament.id, name="Astronomy", track_details=[{"track_id": track_id}]
+    ).json()["id"]
+    _add_event_preference_field(
+        db, td_tournament.id, td_user.id, track_id, [("opt_1", "Life", [doomed, kept], False)]
+    )
+
+    assert client.delete(f"/tournaments/{td_tournament.id}/events/{doomed}/").status_code == 204
+    assert _preference_options(db, track_id) == {"opt_1": ([kept], False)}
+
+
 # ---------------------------------------------------------------------------
 # Membership event preferences — grouped read on members/me/ and
 # members/{id}/. See app/schemas/tournament/membership.py's

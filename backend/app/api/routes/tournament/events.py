@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.discord.marks import mark_event_staff, mark_memberships, mark_servers, row_scope
 from app.core.field_selection import validate_requested
+from app.core.form import remove_event_from_options
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.assignments import detach_shifts_from_assignments
 from app.core.tournament.event_fields import dump_exclude, field_selection, loader_options
@@ -501,6 +502,8 @@ def update_event(
         tracks_after = {detail.track_id for detail in event.track_details}
         relaid = any(field in update_data for field in ("name", "division", "event_id", "format"))
         dropped = tracks_before - tracks_after
+        if dropped:
+            remove_event_from_options(db, tournament_id, event.id, dropped)
         # Member marks before structure marks, as every writer takes them, so two can't deadlock.
         mark_memberships(db, tournament_id, [s for s in staff_before if s[1] in dropped])
         # Shifts can add tracks too, so compare the sets rather than check for track_details.
@@ -534,6 +537,7 @@ def delete_event(
     # Before the cascade removes the rows that say who staffed it.
     mark_event_staff(db, tournament_id, event.id)
     mark_servers(db, tournament_id, "structure")
+    remove_event_from_options(db, tournament_id, event.id)
     db.delete(event)
     db.commit()
 
