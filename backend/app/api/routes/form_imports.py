@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
-from app.core.email_outbox import OutboxAudit, queue_email
 from app.core.form import slugify
 from app.core.form.import_inference import field_keys, infer_fields
 from app.core.form.import_sources import (
@@ -31,15 +30,15 @@ from app.core.form.permissions import (
     require_form_not_archived,
 )
 from app.core.form.validation import FormFieldValidationError, validate_field_config
-from app.core.tournament import get_tournament, require_not_archived, tournament_display_name
+from app.core.tournament import get_tournament, require_not_archived
 from app.core.tournament.audit import (
     ACCOUNT_CREATED,
     FORM_IMPORTED,
-    IMPORT_EMAIL_SENT,
     MEMBER_ADDED,
     log_action,
 )
 from app.core.tournament.display_config import MEMBERS_PANEL
+from app.core.tournament.invitations import queue_invitation
 from app.core.tournament.permissions import (
     MANAGE_FORMS,
     MANAGE_MEMBERS,
@@ -56,7 +55,6 @@ from app.schemas.form_import import (
     ImportSettingsUpdate,
     ImportSource,
 )
-from app.services.email_service import invitation_email
 from app.services.google_import import (
     GoogleImportClient,
     parse_form_url,
@@ -490,7 +488,6 @@ def import_rows(
     # One entry per person as well, so an admin can trace how someone came to have an account
     # or a membership.
     sign_up = set(result.sign_up_emails)
-    tournament_name = tournament_display_name(form.tournament)
     for person in report.people:
         person_data = {
             "email": person.email,
@@ -525,24 +522,17 @@ def import_rows(
                 continue
             assert person.email is not None
             if send_emails:
-                # sign_up for an unclaimed account, sign_in for an active one.
-                kind = "sign_up" if person.email in sign_up else "sign_in"
-                redirect = f"/forms/{form.id}/view"
-                audit = OutboxAudit(
-                    tournament_id=form.tournament_id,
-                    actor_id=current_user.id,
-                    action=IMPORT_EMAIL_SENT,
-                    target_type="membership",
-                    target_id=membership_id,
-                    extra_data={
-                        "email": person.email,
-                        "name": person.name,
-                        "kind": kind,
-                        "form_id": form.id,
-                        "form_name": form.name,
-                    },
+                queue_invitation(
+                    db,
+                    form.tournament,
+                    current_user.id,
+                    membership_id,
+                    email=person.email,
+                    name=person.name,
+                    # sign_up for an unclaimed account, sign_in for an active one.
+                    kind="sign_up" if person.email in sign_up else "sign_in",
+                    source="import",
+                    form=(form.id, form.name),
                 )
-                email = invitation_email(person.email, tournament_name, redirect, kind)
-                queue_email(db, person.email, email, audit=audit)
     db.commit()
     return report

@@ -556,7 +556,7 @@ def test_import_skips_addresses_that_complained(
     )
 
     mock_send_email.assert_not_called()
-    entry = db.query(AuditLogEntry).filter_by(action="import_email_sent").one()
+    entry = db.query(AuditLogEntry).filter_by(action="member_invite_sent").one()
     assert entry.extra_data["status"] == "failed"
 
 
@@ -681,13 +681,13 @@ def test_imported_answers_show_on_members_and_claim_emails(
         files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
     )
     assert (res.json()["sign_up_emails"], res.json()["sign_in_emails"]) == (1, 1)
-    # A new account is invited to sign up and an active one to sign in, each linked to their
-    # response; td@test.com was already in the tournament, so hears nothing.
+    # A new account is invited to sign up and an active one to sign in, each linked to the
+    # tournament dashboard; td@test.com was already in the tournament, so hears nothing.
     sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
     assert sent.keys() == {"ann@example.com", "other@test.com"}
     assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
     assert (
-        f"redirect=%2Fforms%2F{form.id}%2Fview#linked_email=other%40test.com"
+        f"redirect=%2Fdashboard%2Ftournaments%2F{td_tournament.id}%2Foverview#linked_email=other%40test.com"
         in sent["other@test.com"]
     )
 
@@ -706,8 +706,8 @@ def test_imported_answers_show_on_members_and_claim_emails(
         ("account_created", "user", ann.id, None, None),
         ("member_added", "membership", membership.id, None, None),
         ("member_added", "membership", other_membership.id, None, None),
-        ("import_email_sent", "membership", membership.id, "sign_up", "sent"),
-        ("import_email_sent", "membership", other_membership.id, "sign_in", "failed"),
+        ("member_invite_sent", "membership", membership.id, "sign_up", "sent"),
+        ("member_invite_sent", "membership", other_membership.id, "sign_in", "failed"),
     }
     custom = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()[
         "custom_responses"

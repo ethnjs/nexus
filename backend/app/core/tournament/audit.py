@@ -41,7 +41,7 @@ MEMBERSHIP_ACCEPTED = "membership_accepted"
 MEMBERSHIP_DECLINED = "membership_declined"
 MEMBER_DETAILS_UPDATED = "member_details_updated"
 MEMBER_SWITCHED = "member_switched"
-IMPORT_EMAIL_SENT = "import_email_sent"
+MEMBER_INVITE_SENT = "member_invite_sent"
 DATA_EXPORTED = "data_exported"
 
 ALL_ACTIONS: list[str] = [
@@ -70,7 +70,7 @@ ALL_ACTIONS: list[str] = [
     MEMBERSHIP_DECLINED,
     MEMBER_DETAILS_UPDATED,
     MEMBER_SWITCHED,
-    IMPORT_EMAIL_SENT,
+    MEMBER_INVITE_SENT,
     DATA_EXPORTED,
 ]
 

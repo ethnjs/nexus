@@ -29,7 +29,7 @@ export const ALL_AUDIT_ACTIONS = [
   "membership_declined",
   "member_details_updated",
   "member_switched",
-  "import_email_sent",
+  "member_invite_sent",
   "data_exported",
 ] as const;
 
@@ -58,7 +58,7 @@ export const ACTION_LABELS: Record<string, string> = {
   membership_declined: "Membership declined",
   member_details_updated: "Member details edited",
   member_switched: "Member switched",
-  import_email_sent: "Import email sent",
+  member_invite_sent: "Member invite sent",
   data_exported: "Data exported",
 };
 
@@ -648,9 +648,23 @@ const DESCRIBERS: Record<
     summary: "Declined the invitation to join and left the tournament",
   }),
 
-  import_email_sent: (e) => ({
-    summary: `Emailed ${personOf(e)} to ${e.kind === "sign_up" ? "sign up" : "sign in"} after importing ${e.form_name as string}${e.status === "failed" ? " (failed)" : ""}`,
-  }),
+  member_invite_sent: (e) => {
+    const ask =
+      e.kind === "sign_up"
+        ? " to sign up"
+        : e.kind === "sign_in"
+          ? " to sign in"
+          : " an invitation";
+    const after =
+      e.source === "import"
+        ? ` after importing ${e.form_name as string}`
+        : e.source === "switch"
+          ? " after switching them from a guest"
+          : "";
+    return {
+      summary: `Emailed ${personOf(e)}${ask}${after}${e.status === "failed" ? " (failed)" : ""}`,
+    };
+  },
 
   data_exported: (e) => {
     const fields = (e.fields as MembershipField[]).map((f) => EXPORT_FIELD_LABELS[f] ?? f);
