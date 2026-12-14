@@ -295,12 +295,19 @@ export function TimeRangePicker({
           transition: "border-color 150ms ease",
         }}
       >
-        <span style={{ display: "flex", color: "var(--color-text-tertiary)", flexShrink: 0 }}>
-          <IconClock size={14} />
-        </span>
         {halfInput("start")}
         <span style={{ color: "var(--color-text-tertiary)", fontSize: sizing.fontSize }}>–</span>
         {halfInput("end")}
+        <span
+          style={{
+            display: "flex",
+            marginLeft: "auto",
+            color: "var(--color-text-tertiary)",
+            flexShrink: 0,
+          }}
+        >
+          <IconClock size={14} />
+        </span>
       </div>
 
       {editing && (
