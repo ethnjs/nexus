@@ -81,6 +81,15 @@ const STATE = {
 
 const NO_EXPERIENCE_ROWS = "Add at least one entry, or skip this question.";
 
+// Top to bottom, for scrolling to the first field a submit flags.
+const SUBMIT_CHECKED_FIELDS = [
+  "name",
+  "phone",
+  "date_of_birth",
+  "university",
+  "dietary_restriction",
+] as const;
+
 interface ProfileDraft {
   date_of_birth?: string;
   pronouns?: string;
@@ -305,10 +314,12 @@ function OnboardingContent() {
 
     if (Object.keys(ers).length > 0) {
       setErrors((er) => ({ ...er, ...ers }));
-      if (ers.first_name || ers.last_name) setState(STATE.NAME);
-      else if (ers.phone) setState(STATE.PHONE);
-      else if (ers.date_of_birth) setState(STATE.DATE_OF_BIRTH);
-      else if (ers.university) setState(STATE.UNIVERSITY);
+      const firstError = SUBMIT_CHECKED_FIELDS.find((field) =>
+        field === "name" ? ers.first_name || ers.last_name : ers[field],
+      );
+      e.currentTarget
+        .querySelector(`[data-field="${firstError}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
       return;
     }
 
@@ -427,7 +438,10 @@ function OnboardingContent() {
                 }}
                 isActive={state === STATE.NAME}
               >
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div
+                  data-field="name"
+                  style={{ display: "flex", flexDirection: "column", gap: "10px" }}
+                >
                   <Input
                     label="First Name"
                     type="text"
@@ -475,18 +489,20 @@ function OnboardingContent() {
                   }}
                   isActive={state === STATE.PHONE}
                 >
-                  <Input
-                    type="tel"
-                    font="sans"
-                    value={formatPhone(phone)}
-                    onChange={(e) => {
-                      handlePhoneChange(e);
-                      setErrors((er) => ({ ...er, phone: undefined }));
-                    }}
-                    autoComplete="tel"
-                    error={errors.phone}
-                    fullWidth
-                  />
+                  <div data-field="phone">
+                    <Input
+                      type="tel"
+                      font="sans"
+                      value={formatPhone(phone)}
+                      onChange={(e) => {
+                        handlePhoneChange(e);
+                        setErrors((er) => ({ ...er, phone: undefined }));
+                      }}
+                      autoComplete="tel"
+                      error={errors.phone}
+                      fullWidth
+                    />
+                  </div>
                 </ProfileQuestion>
               </ProfileCard>
             )}
@@ -520,18 +536,20 @@ function OnboardingContent() {
                   }}
                   isActive={state === STATE.DATE_OF_BIRTH}
                 >
-                  <DatePicker
-                    required
-                    aria-label="Date of birth"
-                    value={profileData.date_of_birth ?? ""}
-                    max={todayLocalDateString()}
-                    onChange={(v) => {
-                      setProfileData((d) => ({ ...d, date_of_birth: v }));
-                      setErrors((er) => ({ ...er, date_of_birth: undefined }));
-                    }}
-                    error={errors.date_of_birth}
-                    fullWidth
-                  />
+                  <div data-field="date_of_birth">
+                    <DatePicker
+                      required
+                      aria-label="Date of birth"
+                      value={profileData.date_of_birth ?? ""}
+                      max={todayLocalDateString()}
+                      onChange={(v) => {
+                        setProfileData((d) => ({ ...d, date_of_birth: v }));
+                        setErrors((er) => ({ ...er, date_of_birth: undefined }));
+                      }}
+                      error={errors.date_of_birth}
+                      fullWidth
+                    />
+                  </div>
                 </ProfileQuestion>
               </ProfileCard>
             )}
@@ -578,19 +596,21 @@ function OnboardingContent() {
                     profileData.student_status === "Graduate") && (
                     <>
                       <ProfileQuestion question="What university do you attend?" required>
-                        <UniversityField
-                          universities={universities}
-                          value={profileData.university_name ?? ""}
-                          error={errors.university}
-                          onChange={(text, universityId) => {
-                            setProfileData((d) => ({
-                              ...d,
-                              university_name: text,
-                              university_id: universityId ?? undefined,
-                            }));
-                            setErrors((er) => ({ ...er, university: undefined }));
-                          }}
-                        />
+                        <div data-field="university">
+                          <UniversityField
+                            universities={universities}
+                            value={profileData.university_name ?? ""}
+                            error={errors.university}
+                            onChange={(text, universityId) => {
+                              setProfileData((d) => ({
+                                ...d,
+                                university_name: text,
+                                university_id: universityId ?? undefined,
+                              }));
+                              setErrors((er) => ({ ...er, university: undefined }));
+                            }}
+                          />
+                        </div>
                       </ProfileQuestion>
                       <ProfileQuestion question="What is your major?" required>
                         <MajorField
@@ -883,14 +903,16 @@ function OnboardingContent() {
                     }}
                     isActive={state === STATE.DIETARY_TEXT}
                   >
-                    <DietaryRestrictionField
-                      value={profileData.dietary_restriction}
-                      error={errors.dietary_restriction}
-                      onChange={(v) => {
-                        setProfileData((d) => ({ ...d, dietary_restriction: v }));
-                        setErrors((er) => ({ ...er, dietary_restriction: undefined }));
-                      }}
-                    />
+                    <div data-field="dietary_restriction">
+                      <DietaryRestrictionField
+                        value={profileData.dietary_restriction}
+                        error={errors.dietary_restriction}
+                        onChange={(v) => {
+                          setProfileData((d) => ({ ...d, dietary_restriction: v }));
+                          setErrors((er) => ({ ...er, dietary_restriction: undefined }));
+                        }}
+                      />
+                    </div>
                   </ProfileQuestion>
                 )}
               </ProfileCard>
