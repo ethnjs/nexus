@@ -13,6 +13,7 @@ import { IconCopy, IconGripVertical, IconTrash } from "@/components/ui/Icons";
 import { RichTextInput } from "@/components/ui/RichTextInput";
 import { Switch } from "@/components/ui/Switch";
 import type { FormQuestionType } from "@/lib/api";
+import { gripRevealProps, splitDragListeners } from "@/lib/dnd";
 import { backwardBranchTargetIds, branchTargetsFor } from "@/lib/forms/branching";
 import { useFieldExtension, useFormBuilderAddon, useOptionLabel } from "@/lib/forms/builderAddon";
 import { type EditableField, switchQuestionType } from "@/lib/forms/editableField";
@@ -272,9 +273,10 @@ export function FieldCard({
   };
   // The grip lives inside the collapsed Card, which has its own onClick to
   // expand — grabbing the grip shouldn't also trigger that.
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   const gripProps = {
     ...attributes,
-    ...listeners,
+    ...gripListeners,
     onClick: (e: ReactMouseEvent) => e.stopPropagation(),
   };
 
@@ -335,7 +337,7 @@ export function FieldCard({
     // card's resting offsetTop/offsetHeight — sortable transform/opacity apply
     // one level in rather than on this node directly.
     <div ref={rootRef} data-field-card={field.clientKey} style={{ position: "relative" }}>
-      <div ref={setNodeRef} style={sortableStyle}>
+      <div ref={setNodeRef} {...rowListeners} style={sortableStyle}>
         {isDragging ? (
           <FieldCardDragPreview field={field} />
         ) : expanded ? (
@@ -483,8 +485,7 @@ export function FieldCard({
               position: "relative",
             }}
             onClick={locked ? undefined : handleCollapsedClick}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
+            {...gripRevealProps(setHovered)}
           >
             <div
               {...gripProps}

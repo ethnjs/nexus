@@ -523,7 +523,10 @@ const RoleNavRow = memo(function RoleNavRow({
   onSelect,
 }: RoleNavRowProps) {
   const locked = lockReason !== null;
-  const { setGripRef, gripProps, setDropRef, dragStyle } = useRoleRowDrag(role.id, locked);
+  const { setGripRef, gripProps, rowProps, setDropRef, dragStyle } = useRoleRowDrag(
+    role.id,
+    locked,
+  );
 
   const indicatorStyle: React.CSSProperties = dropIndicator
     ? {
@@ -542,6 +545,7 @@ const RoleNavRow = memo(function RoleNavRow({
         setDropRef(node);
       }}
       {...(locked ? {} : gripProps)}
+      {...rowProps}
       type="button"
       onClick={() => onSelect(role.id)}
       style={{

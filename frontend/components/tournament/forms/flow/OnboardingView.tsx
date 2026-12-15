@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -24,7 +17,7 @@ import { IconForms, IconGripVertical, IconPlus, IconX } from "@/components/ui/Ic
 import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type FormListItem, tournamentOnboardingApi } from "@/lib/api";
-import { DropCursorOverlay, withinReach } from "@/lib/dnd";
+import { DropCursorOverlay, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import { prerequisiteSummary } from "@/lib/forms/prerequisites";
 
 const collisionDetection = withinReach(closestCenter);
@@ -63,7 +56,7 @@ export function OnboardingView({
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   const addable = forms.filter((f) => f.status !== "archived" && !stepIds.includes(f.id));
 
   function handleDragEnd(event: DragEndEvent) {
@@ -221,10 +214,12 @@ function StepRow({
     id: form.id,
     disabled: locked,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
 
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
         transform: isDragging ? undefined : CSS.Translate.toString(transform),
         transition,
@@ -240,7 +235,7 @@ function StepRow({
         type="button"
         aria-label={`Move ${form.name}`}
         {...attributes}
-        {...listeners}
+        {...gripListeners}
         style={{
           display: "flex",
           padding: "2px",

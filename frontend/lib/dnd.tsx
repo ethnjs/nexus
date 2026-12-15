@@ -1,11 +1,47 @@
 import {
   type CollisionDetection,
+  type DraggableSyntheticListeners,
   DragOverlay,
   type DragOverlayProps,
+  MouseSensor,
+  TouchSensor,
   useDndContext,
   useDndMonitor,
+  useSensor,
+  useSensors,
 } from "@dnd-kit/core";
-import { useEffect, useState } from "react";
+import { type PointerEvent, type TouchEventHandler, useEffect, useState } from "react";
+
+/**
+ * Mouse drags after 4px of travel. Touch drags after a 200ms press: a 4px threshold can't tell a
+ * drag from the start of a scroll, so a flick scrolls and a hold drags.
+ */
+export function useListSensors() {
+  return useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
+  );
+}
+
+/**
+ * Touch can press and hold anywhere on a row, since a tap stays a tap. Mouse and keyboard stay on
+ * the grip, where a press-and-drag can't be mistaken for selecting text in the row's inputs.
+ */
+export function splitDragListeners(listeners: DraggableSyntheticListeners) {
+  const { onTouchStart, ...gripListeners } = listeners ?? {};
+  const rowListeners: { onTouchStart?: TouchEventHandler } = onTouchStart
+    ? { onTouchStart: onTouchStart as TouchEventHandler }
+    : {};
+  return { rowListeners, gripListeners };
+}
+
+/** Hover handlers for a row that reveals its grip on hover. Touch is ignored: a tap would leave the grip showing, and touch drags by holding the row. */
+export function gripRevealProps(setHovered: (hovered: boolean) => void) {
+  return {
+    onPointerEnter: (e: PointerEvent) => setHovered(e.pointerType !== "touch"),
+    onPointerLeave: () => setHovered(false),
+  };
+}
 
 const DROP_REACH = 48;
 

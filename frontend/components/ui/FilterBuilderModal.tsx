@@ -5,10 +5,7 @@ import {
   DndContext,
   type DragEndEvent,
   type DragOverEvent,
-  PointerSensor,
   useDroppable,
-  useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import {
   arrayMove,
@@ -37,7 +34,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { SplitButton } from "@/components/ui/SplitButton";
 import { ApiError, type FilterCondition, type FilterGroup, type SavedFilter } from "@/lib/api";
-import { DragGhost, withinReach } from "@/lib/dnd";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import {
   conditionProblem,
   type FilterField,
@@ -347,10 +344,11 @@ function useSortableItem(id: string) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   const grip = (
     <span
       {...attributes}
-      {...listeners}
+      {...gripListeners}
       title="Drag to move"
       style={{
         display: "flex",
@@ -364,6 +362,7 @@ function useSortableItem(id: string) {
   );
   return {
     setNodeRef,
+    rowListeners,
     grip,
     // Translate, not Transform: rows differ in height, and the scale dnd-kit
     // derives from that would squash the one being dragged.
@@ -376,9 +375,9 @@ function useSortableItem(id: string) {
 }
 
 function SortableRow({ id, render }: { id: string; render: (grip: ReactNode) => ReactNode }) {
-  const { setNodeRef, grip, style } = useSortableItem(id);
+  const { setNodeRef, rowListeners, grip, style } = useSortableItem(id);
   return (
-    <div ref={setNodeRef} style={style}>
+    <div ref={setNodeRef} {...rowListeners} style={style}>
       {render(grip)}
     </div>
   );
@@ -429,13 +428,14 @@ function SortableGroup({
     inGroup?: boolean,
   ) => ReactNode;
 }) {
-  const { setNodeRef, grip, style } = useSortableItem(group.id);
+  const { setNodeRef, rowListeners, grip, style } = useSortableItem(group.id);
   // Lets a row be dropped into the group, empty or not.
   const { setNodeRef: setInsideRef, isOver } = useDroppable({ id: `${INSIDE}${group.id}` });
 
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       className={styles.group}
       style={{ ...style, display: "flex", gap: "8px", alignItems: "flex-start" }}
     >
@@ -563,7 +563,7 @@ export function FilterBuilderModal<Row>({
   const allFields = fields as FilterField<never>[];
   const byKey = useMemo(() => fieldMap(allFields), [allFields]);
   const fieldItems = useMemo(() => fieldPickerItems(allFields), [allFields]);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   const [draft, setDraft] = useState<Draft>(() => toDraft(filter));
   const [loadedId, setLoadedId] = useState<number | undefined>(

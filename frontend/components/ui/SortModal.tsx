@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  MouseSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -25,7 +17,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconGripVertical, IconX } from "@/components/ui/Icons";
 import { Modal } from "@/components/ui/Modal";
 import { PillMenu } from "@/components/ui/PillMenu";
-import { DragGhost, withinReach } from "@/lib/dnd";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import type { SortDirection, SortRule } from "@/lib/sorting";
 
 const collisionDetection = withinReach(closestCenter);
@@ -128,9 +120,11 @@ function SortRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
@@ -148,7 +142,7 @@ function SortRow({
       {children(
         <span
           {...attributes}
-          {...listeners}
+          {...gripListeners}
           title="Drag to reorder"
           style={{
             display: "flex",
@@ -183,13 +177,7 @@ export function SortModal({
   onClose,
 }: SortModalProps) {
   const [draft, setDraft] = useState<SortRule[]>(rules);
-
-  // Same split as RankedList's: a 4px pointer threshold is indistinguishable
-  // from the start of a scroll on a phone, so touch waits for a press.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-  );
+  const sensors = useListSensors();
 
   // Pills sit on the picker's line, so a surface that has them gets the room;
   // a plain one (events, shifts) keeps the narrow modal.

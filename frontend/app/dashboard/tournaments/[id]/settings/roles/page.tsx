@@ -25,7 +25,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type Role, type RoleWithMemberCount, rolesApi } from "@/lib/api";
-import { DragGhost } from "@/lib/dnd";
+import { DragGhost, gripRevealProps } from "@/lib/dnd";
 import { groupByRank } from "@/lib/roles/roleReorder";
 import { useRoleLock } from "@/lib/roles/useRoleLock";
 import { useRoleReorder, useRoleRowDrag } from "@/lib/roles/useRoleReorder";
@@ -334,7 +334,10 @@ const RoleRow = memo(function RoleRow({
 }: RoleRowProps) {
   const router = useRouter();
   const locked = lockReason !== null;
-  const { setGripRef, gripProps, setDropRef, dragStyle } = useRoleRowDrag(role.id, locked);
+  const { setGripRef, gripProps, rowProps, setDropRef, dragStyle } = useRoleRowDrag(
+    role.id,
+    locked,
+  );
   const [hovered, setHovered] = useState(false);
 
   const indicatorStyle: React.CSSProperties = dropIndicator
@@ -353,7 +356,7 @@ const RoleRow = memo(function RoleRow({
     // Negative margin + matching padding pulls the box's left edge out into
     // the gutter where the grip floats, so that space is part of this
     // element's own hit-test box — hovering toward the grip no longer
-    // crosses a "dead zone" that would fire onMouseLeave before it arrives.
+    // crosses a "dead zone" that would fire pointerleave before it arrives.
     <div
       style={{
         position: "relative",
@@ -361,8 +364,7 @@ const RoleRow = memo(function RoleRow({
         paddingLeft: "31px",
         boxSizing: "border-box",
       }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      {...gripRevealProps(setHovered)}
     >
       {!locked && (
         <span
@@ -394,6 +396,7 @@ const RoleRow = memo(function RoleRow({
 
       <div
         ref={setDropRef}
+        {...rowProps}
         style={{
           ...dragStyle,
           display: "grid",

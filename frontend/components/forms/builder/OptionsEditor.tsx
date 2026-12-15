@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -23,7 +16,13 @@ import { IconGripVertical, IconPlus, IconRestore, IconX } from "@/components/ui/
 import { Input } from "@/components/ui/Input";
 import { RadioCircle } from "@/components/ui/RadioCircle";
 import type { FormFieldOption, FormQuestionType } from "@/lib/api";
-import { DragGhost, withinReach } from "@/lib/dnd";
+import {
+  DragGhost,
+  gripRevealProps,
+  splitDragListeners,
+  useListSensors,
+  withinReach,
+} from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { useSuspendCardScroll } from "@/lib/forms/cardScroll";
 import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
@@ -237,7 +236,7 @@ export function OptionsEditor({
   const otherOptions = options.filter((o) => !o.is_archived && o.is_other);
   const archivedOptions = options.filter((o) => o.is_archived);
   const canAddOther = allowOther && !options.some((o) => o.is_other);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   const bulletType = bulletOverride ?? bulletTypeFor(questionType);
   const Noun = noun[0].toUpperCase() + noun.slice(1);
 
@@ -637,6 +636,7 @@ function OptionRow({
     id: option.clientKey,
     disabled: pinned,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   const [hovered, setHovered] = useState(false);
   // Translate, not Transform — CSS.Transform also emits the scaleX/scaleY
   // dnd-kit derives from the hovered row's rect, which squishes the dragged
@@ -664,8 +664,8 @@ function OptionRow({
   return (
     <div
       ref={setNodeRef}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      {...rowListeners}
+      {...gripRevealProps(setHovered)}
       // Pairs with the read-only preview's data-option-value: clicking an
       // option on a collapsed card focuses this row's Input (see FieldCard).
       data-option-value={option.option_id}
@@ -684,7 +684,7 @@ function OptionRow({
             question label Input above them instead of shifting right. */}
         <span
           {...attributes}
-          {...listeners}
+          {...gripListeners}
           style={{
             position: "absolute",
             left: "-16px",

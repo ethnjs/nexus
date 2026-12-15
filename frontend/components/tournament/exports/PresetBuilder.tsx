@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -31,7 +24,7 @@ import type {
   ExportPresetColumn,
   ExportRowType,
 } from "@/lib/api";
-import { DragGhost, withinReach } from "@/lib/dnd";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import { columnMode, type ExportColumn, type ExportColumnGroup } from "@/lib/exports/columns";
 
 const collisionDetection = withinReach(closestCenter);
@@ -96,7 +89,7 @@ export function PresetBuilder({
   onTrackChange,
 }: PresetBuilderProps) {
   const selected = new Set(draft.columns.map((c) => c.key));
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   function changeRowType(rowType: ExportRowType) {
     if (rowType === draft.row_type) return;
@@ -266,6 +259,7 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: column.key,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   // Closed hand from pointer-down, not from when the drag starts 4px later —
   // an open hand in that gap reads as a handle that ignored the click.
   const [pressed, setPressed] = useState(false);
@@ -283,6 +277,7 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
         display: "flex",
         alignItems: "center",
@@ -299,11 +294,8 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
     >
       <span
         {...attributes}
-        {...listeners}
-        onPointerDown={(e) => {
-          setPressed(true);
-          listeners?.onPointerDown?.(e);
-        }}
+        {...gripListeners}
+        onPointerDown={() => setPressed(true)}
         title="Drag to reorder"
         style={{
           display: "flex",

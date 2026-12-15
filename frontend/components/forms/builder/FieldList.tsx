@@ -6,9 +6,6 @@ import {
   type DragEndEvent,
   type DragStartEvent,
   MeasuringStrategy,
-  PointerSensor,
-  useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -29,7 +26,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconForms, IconPlus } from "@/components/ui/Icons";
 import { ApiError, type Form, type FormField, formsApi } from "@/lib/api";
-import { DropCursorOverlay, withinReach } from "@/lib/dnd";
+import { DropCursorOverlay, useListSensors, withinReach } from "@/lib/dnd";
 import { deriveBranchingEnabled } from "@/lib/forms/branching";
 import {
   CORE_ONLY,
@@ -558,7 +555,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
     validation.clearAll();
   }
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   // The dragged card, shown as a compact preview in the overlay. The real card stays mounted
   // (invisible) so its slot keeps the layout space dnd-kit measured at drag start.
   const [draggingKey, setDraggingKey] = useState<string | null>(null);

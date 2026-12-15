@@ -5,11 +5,8 @@ import {
   type DndContext,
   type DragEndEvent,
   type DragMoveEvent,
-  PointerSensor,
   useDraggable,
   useDroppable,
-  useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import {
   type ComponentProps,
@@ -20,7 +17,7 @@ import {
   useState,
 } from "react";
 import { ApiError, type Role, rolesApi } from "@/lib/api";
-import { withinReach } from "@/lib/dnd";
+import { splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import { applyDrop, type DropZoneKind, groupByRank, rankChanges } from "@/lib/roles/roleReorder";
 
 const collisionDetection = withinReach(closestCenter);
@@ -127,7 +124,7 @@ export function useRoleReorder({
   lockedRef.current = isLocked;
   dropZoneRef.current = dropZone;
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   // Wired to onDragMove as well as onDragOver: dnd-kit only fires onDragOver
   // when over.id *changes*, which sampled the zone once per row crossing — so
@@ -283,9 +280,12 @@ export function useRoleRowDrag(roleId: number, locked: boolean) {
   // The row stays put as a placeholder; DragGhost draws the copy that follows the cursor.
   const dragStyle: CSSProperties = isDragging ? { opacity: 0.5 } : {};
 
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
+
   return {
     setGripRef: setActivatorNodeRef,
-    gripProps: { ...attributes, ...listeners },
+    gripProps: { ...attributes, ...gripListeners },
+    rowProps: rowListeners,
     setDropRef: (node: HTMLElement | null) => {
       setNodeRef(node);
       setDroppableRef(node);

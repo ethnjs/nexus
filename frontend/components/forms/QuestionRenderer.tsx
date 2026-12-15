@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
 import { type ReactNode, useState } from "react";
 import { type EditableOption, OptionsEditor } from "@/components/forms/builder/OptionsEditor";
@@ -32,6 +25,7 @@ import type {
   ImportMapping,
   ResolvedShiftOption,
 } from "@/lib/api";
+import { useListSensors } from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { type ExtendableField, useFieldExtension } from "@/lib/forms/builderAddon";
 import {
@@ -938,7 +932,7 @@ function GridEditBody({
     { key: "rows", noun: "row", title: "Rows", bullet: "number" },
     { key: "columns", noun: "column", title: "Columns", bullet: multiple ? "checkbox" : "radio" },
   ] as const;
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   // One drag context over both lists, so a row can become a column and back. A list keeps at
   // least one entry, and archived entries stay where they are.
