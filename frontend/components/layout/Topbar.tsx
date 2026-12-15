@@ -23,10 +23,10 @@ interface TopbarProps {
   showWordmark?: boolean | "mobile-only";
   showDropdown?: boolean;
   /**
-   * `"logout-only"` shows the avatar but limits its menu to Sign out — for
-   * onboarding, where Profile and Settings both redirect straight back.
+   * `"onboarding"` limits the avatar's menu to Sign out and Delete account, since Profile and
+   * Settings redirect back to onboarding until it's complete.
    */
-  showAvatar?: boolean | "logout-only";
+  showAvatar?: boolean | "onboarding";
   tournamentId?: string | number;
   /**
    * Render the mobile nav drawer's toggle as the bar's first item. Needs a
@@ -111,7 +111,7 @@ export function Topbar({
         <TopbarCrumb />
       </div>
 
-      {showAvatar && <UserAvatar logoutOnly={showAvatar === "logout-only"} />}
+      {showAvatar && <UserAvatar onboarding={showAvatar === "onboarding"} />}
     </header>
   );
 }

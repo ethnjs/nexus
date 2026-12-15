@@ -471,7 +471,7 @@ function OnboardingContent() {
 
   return (
     <div className={shell.standalone}>
-      <Topbar showWordmark showAvatar="logout-only" />
+      <Topbar showWordmark showAvatar="onboarding" />
       <div className={`${shell.standaloneScroll} ${styles.page}`}>
         <div className={styles.container}>
           <PageHeader heading="Complete Your Profile" />

@@ -2,25 +2,25 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { DeleteAccountModal } from "@/components/settings/DeleteAccountModal";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
-import { IconLogout, IconSettings, IconUser } from "@/components/ui/Icons";
+import { IconLogout, IconSettings, IconTrash, IconUser } from "@/components/ui/Icons";
 import { useAuth } from "@/lib/useAuth";
 import { useUnsavedChanges } from "@/lib/useUnsavedChanges";
 
 interface UserAvatarProps {
   /**
-   * Drops Profile and Settings from the menu, leaving only Sign out. For
-   * onboarding, where useAuth redirects any incomplete account straight back
-   * here — so both links are dead ends — but the person still needs a way out
-   * of the account they're signed in to.
+   * Replaces Profile and Settings, which useAuth redirects back to onboarding until it's
+   * complete, with Delete account, which is otherwise only in Settings.
    */
-  logoutOnly?: boolean;
+  onboarding?: boolean;
 }
 
-export function UserAvatar({ logoutOnly = false }: UserAvatarProps) {
+export function UserAvatar({ onboarding = false }: UserAvatarProps) {
   const { user, logout } = useAuth();
   const { guard } = useUnsavedChanges();
   const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -104,7 +104,7 @@ export function UserAvatar({ logoutOnly = false }: UserAvatarProps) {
               </span>
             </div>
           </div>
-          {!logoutOnly && (
+          {!onboarding && (
             <>
               <Link
                 href={`/profile/${user.id}`}
@@ -192,8 +192,43 @@ export function UserAvatar({ logoutOnly = false }: UserAvatarProps) {
             <IconLogout />
             Sign out
           </button>
+          {onboarding && (
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setDeleting(true);
+              }}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                width: "100%",
+                padding: "11px 16px",
+                border: "none",
+                borderTop: "1px solid var(--color-border)",
+                background: "transparent",
+                fontFamily: "var(--font-sans)",
+                fontSize: "13px",
+                fontWeight: 500,
+                color: "var(--color-danger)",
+                cursor: "pointer",
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.background = "var(--color-danger-subtle)";
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.background = "transparent";
+              }}
+            >
+              <IconTrash size={16} />
+              Delete account
+            </button>
+          )}
         </div>
       )}
+
+      {deleting && <DeleteAccountModal onClose={() => setDeleting(false)} />}
     </div>
   );
 }
