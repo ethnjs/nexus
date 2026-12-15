@@ -1,6 +1,6 @@
 # NEXUS Terms of Service
 
-**Last updated:** November 21, 2026
+**Last updated:** December 15, 2026
 
 These Terms of Service ("Terms") govern your use of NEXUS, a volunteer management tool available at nexus.socalscioly.org (the "Service"). NEXUS is operated by Southern California Science Olympiad, a California nonprofit public benefit corporation and 501(c)(3) tax-exempt organization ("we", "us"). By creating an account or using the Service, you agree to these Terms and to our [Privacy Policy](/privacy). If you do not agree, do not use the Service.
 
@@ -15,12 +15,16 @@ You must be at least 13 years old to use NEXUS. If you are under 18, your parent
 - Give accurate information when you sign up and keep it up to date.
 - Keep your password secure. You are responsible for activity on your account.
 - Tell us promptly at [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org) if you believe your account has been accessed without your permission.
-- One person per account. Do not share accounts or create accounts for others without their permission.
+- One person per account. Do not share accounts or create accounts for others without their permission. Organizers may add and invite people to their tournaments under [Section 3](#3-organizers-and-volunteer-information), which can create an invited account that only the invited person may claim.
 
 ## 3. Organizers and volunteer information
 
-Tournament directors and tournament staff ("Organizers") use NEXUS to run their own tournaments. Organizers can view volunteers' information and export it from NEXUS (for example, by downloading or copying a spreadsheet). These rules apply to all volunteer information you access as an Organizer, including any copy you export. If you are an Organizer, you agree that you will:
+Tournament directors and tournament staff ("Organizers") use NEXUS to run their own tournaments. Organizers can view volunteers' information, add or import it into NEXUS, and export it from NEXUS (for example, by downloading or copying a spreadsheet). These rules apply to all volunteer information you access, add, or import as an Organizer, including any copy you export. In this section, "volunteers" includes guests and people you invite, even if they don't have an account. If you are an Organizer, you agree that you will:
 
+- add or import only information that you have the right to share with us and that your tournament needs;
+- not add, import, or invite anyone under 13. NEXUS does not check anyone's age when you add them, so this is your responsibility. People you invite must enter their date of birth when they sign up, and if it shows that they are under 13, we delete their account, which removes them from your tournament. Guests are never asked for their date of birth;
+- invite only people who have volunteered for your tournament, or whom you have a genuine reason to ask to help run it;
+- promptly correct or remove the details of a guest or invited person when they or we ask you to;
 - use volunteers' information only to run your tournament;
 - comply with all privacy and data protection laws that apply to the information you view or export, and with any policies of your school, organization, or tournament;
 - ask only for information you genuinely need, and never use forms to ask for passwords or for sensitive information such as Social Security or other government ID numbers, bank or credit card details, or health records beyond what is needed for an event (such as dietary restrictions);
@@ -30,7 +34,7 @@ Tournament directors and tournament staff ("Organizers") use NEXUS to run their 
 - not sell volunteers' information, use it for marketing, or share it with anyone not involved in running your tournament; and
 - tell us promptly at [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org) if exported information is lost, stolen, or accessed by someone not authorized to see it.
 
-Exports are recorded in the tournament's audit log, including who exported and when. We may suspend or remove your Organizer access if you break these rules.
+Imports, invitations, and exports are recorded in the tournament's audit log, including who made them and when. We may suspend or remove your Organizer access if you break these rules.
 
 We do not run tournaments and are not responsible for how Organizers conduct their events, their staffing decisions, or their communications with volunteers.
 
@@ -38,7 +42,16 @@ We do not run tournaments and are not responsible for how Organizers conduct the
 
 Organizers are responsible for the content they create on NEXUS, including forms, tournament descriptions, messages, and links, and for the information they collect. We do not write, review, or approve this content and have no obligation to monitor it, but we may remove content or restrict access when we believe it violates these Terms. We are not responsible for a form's content, what it asks for, or how the Organizer uses your answers. If a form seems inappropriate or suspicious, don't fill it out, and report it to us at [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org).
 
-Some Organizers also collect information outside NEXUS, for example with other form or spreadsheet tools. We are not responsible for information collected or shared outside the Service. The Service may also link to websites we don't control, and we are not responsible for their content or privacy practices.
+Some Organizers also collect information outside NEXUS, for example with other form or spreadsheet tools. We are not responsible for information collected or shared outside the Service, including before an Organizer imports it into NEXUS. The Service may also link to websites we don't control, and we are not responsible for their content or privacy practices.
+
+Some tournaments connect a Discord server to lobot, our Discord bot. Organizers run those servers and are responsible for them, including who can join and what is posted there. We do not moderate them.
+
+You can use two third-party services with NEXUS, and your use of each is governed by its own terms:
+
+- **Discord**, if you link your Discord account or use a tournament's Discord server; and
+- **Google**, if you sign in with Google or import from Google Sheets or Google Forms.
+
+We also rely on Vercel (website hosting and analytics), Railway (backend hosting and database), and Resend and Amazon Web Services (sending email) to run NEXUS. The [Privacy Policy](/privacy#who-can-see-your-information) explains what these services handle.
 
 **Never enter passwords** (including your NEXUS password), Social Security numbers, other government ID numbers, bank or credit card details, or other sensitive personal information into a form, even if the form asks for it.
 
@@ -53,7 +66,9 @@ You agree not to:
 - probe, scan, or test the Service for vulnerabilities without our written permission;
 - disrupt the Service, including by overloading it, introducing malware, or scraping it with automated tools;
 - collect other users' contact information to build mailing lists, or for any purpose other than running a tournament; or
-- use the Service to send spam or unsolicited messages.
+- use the Service to send spam or unsolicited messages, including invitations to people with no connection to your tournament.
+
+### Reporting security problems
 
 If you find a security problem, please report it to [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org) and don't access or change other people's information.
 
@@ -63,7 +78,7 @@ You keep ownership of the information and content you submit to NEXUS ("Your Con
 
 For security and compliance purposes, we keep tournament audit log entries after your account is deleted, and these entries may include your name and email address.
 
-Deleting your account removes Your Content from NEXUS, but not copies that Organizers exported before then. To have those copies deleted too, email [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org). We will forward your request to the Organizers of the tournaments you were part of, who must delete your information under [Section 3](#3-organizers-and-volunteer-information).
+Deleting your account removes Your Content from NEXUS as described in the [Privacy Policy](/privacy#keeping-and-deleting-your-information), but not what has been posted in Discord, or copies that Organizers exported before then. To have exported copies deleted too, email [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org). We will forward your request to the Organizers of the tournaments you were part of, who must delete your information under [Section 3](#3-organizers-and-volunteer-information).
 
 ## 7. The NEXUS name and software
 
