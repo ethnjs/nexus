@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AccountBadges } from "@/components/admin/AccountBadges";
+import { AccountBadges, EmailVerifiedIcon } from "@/components/admin/AccountBadges";
+import { AccountSection } from "@/components/admin/AccountSection";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileCard } from "@/components/profile/ProfileCard";
 import { CompetitionExperienceSection } from "@/components/profile/sections/CompetitionExperienceSection";
@@ -114,11 +115,18 @@ export function AdminUserPanel({
           {/* Account state rides in the header beside the name — it's the
               reason an admin opened this rather than /profile/[id], and the
               shared profile sections don't carry any of it. */}
-          <ProfileHeader user={user} badges={<AccountBadges user={user} />} />
+          <ProfileHeader
+            user={user}
+            badges={<AccountBadges user={user} />}
+            emailIcon={<EmailVerifiedIcon verified={user.email_verified} />}
+          />
 
           {/* One ProfileCard per section, same as /profile/[id] and MemberPanel —
               the sections render their heading and content only, and rely on a
               card around them for separation. */}
+          <ProfileCard>
+            <AccountSection user={user} />
+          </ProfileCard>
           <ProfileCard>
             <EducationCareerSection user={user} />
           </ProfileCard>

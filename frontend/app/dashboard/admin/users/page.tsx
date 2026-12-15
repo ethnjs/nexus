@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { STATUS_VARIANT } from "@/components/admin/AccountBadges";
+import { EmailVerifiedIcon, STATUS_VARIANT, TermsIcon } from "@/components/admin/AccountBadges";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import {
   adminUserFilterFields,
@@ -19,7 +19,6 @@ import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
 import { HoverCard } from "@/components/ui/HoverCard";
 import {
-  IconCheckCircle,
   IconDotsVertical,
   IconEdit,
   IconKey,
@@ -31,7 +30,6 @@ import {
   IconTrash,
   IconUser,
   IconUserShield,
-  IconXCircle,
 } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -97,6 +95,7 @@ const COLUMNS = [
   "112px", // year level — "Not a student", the widest value
   "minmax(92px, 0.6fr)", // role — one badge
   "minmax(104px, 0.7fr)", // status — one badge
+  "56px", // terms — one icon
   "minmax(96px, 0.7fr)", // joined
   // Sized to exactly what it holds: three sm iconOnly buttons are 28px square
   // (Button's sm height) with 4px gaps — 3*28 + 2*4. At that width "centred"
@@ -106,7 +105,7 @@ const COLUMNS = [
   "92px", // actions — 3 * 28px buttons + 2 * 4px gaps
 ].join(" ");
 
-const MIN_TABLE_WIDTH = 1350;
+const MIN_TABLE_WIDTH = 1420;
 
 const ADMIN_USERS_SURFACE = "admin_users";
 
@@ -190,16 +189,7 @@ function UserRow({
         <span style={TEXT_CELL} title={user.email}>
           {user.email}
         </span>
-        <span
-          style={{
-            display: "flex",
-            flexShrink: 0,
-            color: user.email_verified ? "var(--color-success)" : "var(--color-warning)",
-          }}
-          title={user.email_verified ? "Email verified" : "Email not verified"}
-        >
-          {user.email_verified ? <IconCheckCircle size={13} /> : <IconXCircle size={13} />}
-        </span>
+        <EmailVerifiedIcon verified={user.email_verified} />
       </span>
 
       <span style={{ ...NUM_CELL, textAlign: "left" }}>
@@ -237,6 +227,8 @@ function UserRow({
           {user.age_locked_at ? "under 13" : user.status}
         </Badge>
       </span>
+
+      <TermsIcon user={user} />
 
       <HoverCard
         width="fit"
@@ -623,6 +615,7 @@ export default function AdminUsersPage() {
               <span style={{ textAlign: "center" }}>Year Level</span>
               <span style={{ textAlign: "center" }}>Role</span>
               <span style={{ textAlign: "center" }}>Status</span>
+              <span style={{ textAlign: "center" }}>Terms</span>
               <span style={{ textAlign: "center" }}>Joined</span>
               <span style={{ textAlign: "center" }}>Actions</span>
             </div>

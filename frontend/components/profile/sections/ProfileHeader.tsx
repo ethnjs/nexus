@@ -18,21 +18,36 @@ interface ProfileHeaderUser {
 interface ProfileHeaderProps {
   user: ProfileHeaderUser;
   showEditButton?: boolean;
-  /**
-   * Badges set below the contact line — account state an admin needs beside
-   * the name (role, status, email verification). A slot rather than fields on
-   * this component: /profile/[id] and MemberPanel show the same header to
-   * people with no business seeing any of it.
-   */
+  // Slots rather than fields on `user`, because this header is also shown to people who
+  // shouldn't see account state.
+  /** Set below the contact line. */
   badges?: ReactNode;
+  /** Set right after the email. */
+  emailIcon?: ReactNode;
 }
 
-export function ProfileHeader({ user, showEditButton = false, badges }: ProfileHeaderProps) {
+export function ProfileHeader({
+  user,
+  showEditButton = false,
+  badges,
+  emailIcon,
+}: ProfileHeaderProps) {
   const fullName =
     user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : (user.email ?? "");
   const contact: { key: string; node: ReactNode }[] = [];
   if (user.email)
-    contact.push({ key: "email", node: <span className={styles.contactItem}>{user.email}</span> });
+    contact.push({
+      key: "email",
+      node: (
+        <span
+          className={styles.contactItem}
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+        >
+          {user.email}
+          {emailIcon}
+        </span>
+      ),
+    });
   if (user.phone)
     contact.push({
       key: "phone",

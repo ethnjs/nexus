@@ -3,8 +3,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    EmailStr,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
+from app.core.legal import TERMS_VERSION
 from app.core.phone import normalize_phone as _normalize_phone
 from app.schemas.university import UniversityResponse
 from app.schemas.user_experience import CompetitionExperienceResponse, VolunteerExperienceResponse
@@ -82,6 +91,12 @@ class AdminUserSlimResponse(UserSlimResponse):
     parent_consent_at: datetime | None = None
     age_locked_at: datetime | None = None
 
+    @computed_field
+    @property
+    def needs_terms_acceptance(self) -> bool:
+        """True until the user accepts the current terms, including after new terms come out."""
+        return self.terms_version != TERMS_VERSION
+
 
 class AdminUserListResponse(AdminUserSlimResponse):
     """The admin users table's row: account fields plus what its affiliation,
@@ -105,7 +120,6 @@ class AdminUserListResponse(AdminUserSlimResponse):
 class UserMeSlimResponse(AdminUserSlimResponse):
     is_profile_complete: bool = False
     is_onboarding_complete: bool = False
-    needs_terms_acceptance: bool = False
     needs_parent_consent: bool = False
 
 

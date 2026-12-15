@@ -1,5 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
-import type { ROLE, USER_STATUS } from "@/lib/api";
+import { HoverCard } from "@/components/ui/HoverCard";
+import { IconCheckCircle, IconClock, IconXCircle } from "@/components/ui/Icons";
+import type { AdminUserSlim, ROLE, USER_STATUS } from "@/lib/api";
 import { formatDate } from "@/lib/timeFormat";
 
 /**
@@ -15,14 +17,67 @@ export const STATUS_VARIANT: Record<USER_STATUS, "confirmed" | "pending" | "remo
     locked: "declined",
   };
 
+type TermsUser = Pick<AdminUserSlim, "terms_accepted_at" | "needs_terms_acceptance">;
+
+export type TermsStatus = "current" | "outdated" | "not_accepted";
+
+export function termsStatus(user: TermsUser): TermsStatus {
+  if (!user.terms_accepted_at) return "not_accepted";
+  return user.needs_terms_acceptance ? "outdated" : "current";
+}
+
+function termsLabel(user: TermsUser): string {
+  if (!user.terms_accepted_at) return "Terms not accepted";
+  const date = formatDate(user.terms_accepted_at);
+  return user.needs_terms_acceptance
+    ? `Accepted an older version of the terms on ${date}`
+    : `Accepted terms on ${date}`;
+}
+
+export const TERMS_ICON: Record<TermsStatus, { Icon: typeof IconCheckCircle; color: string }> = {
+  current: { Icon: IconCheckCircle, color: "var(--color-success)" },
+  outdated: { Icon: IconClock, color: "var(--color-warning)" },
+  not_accepted: { Icon: IconXCircle, color: "var(--color-danger)" },
+};
+
+export function TermsIcon({ user }: { user: TermsUser }) {
+  const { Icon, color } = TERMS_ICON[termsStatus(user)];
+  return (
+    <HoverCard
+      width="fit"
+      style={{ justifyContent: "center", width: "100%" }}
+      content={
+        <span style={{ fontFamily: "var(--font-sans)", fontSize: "12px", whiteSpace: "nowrap" }}>
+          {termsLabel(user)}
+        </span>
+      }
+    >
+      <span role="img" aria-label={termsLabel(user)} style={{ display: "flex", color }}>
+        <Icon size={14} />
+      </span>
+    </HoverCard>
+  );
+}
+
+/** Sits beside an email. Admin-only, like AccountBadges. */
+export function EmailVerifiedIcon({ verified }: { verified: boolean }) {
+  return (
+    <span
+      style={{
+        display: "flex",
+        flexShrink: 0,
+        color: verified ? "var(--color-success)" : "var(--color-warning)",
+      }}
+      title={verified ? "Email verified" : "Email not verified"}
+    >
+      {verified ? <IconCheckCircle size={13} /> : <IconXCircle size={13} />}
+    </span>
+  );
+}
+
 /**
- * Role, status, email verification and terms acceptance as one strip — the account state an
- * admin needs beside a name. Rendered into ProfileHeader's `badges` slot by
- * both the admin panel and /profile/[id].
- *
- * Admin-only by convention, enforced by the callers: every one of these is
- * account-internal, and /profile/[id] shows the same header to any signed-in
- * viewer.
+ * Role and status, for ProfileHeader's `badges` slot. Admin-only, enforced by the callers:
+ * /profile/[id] shows the same header to any signed-in viewer.
  */
 export function AccountBadges({
   user,
@@ -30,9 +85,6 @@ export function AccountBadges({
   user: {
     role: ROLE;
     status: USER_STATUS;
-    email_verified: boolean;
-    terms_version: string | null;
-    terms_accepted_at: string | null;
     age_locked_at?: string | null;
   };
 }) {
@@ -44,19 +96,6 @@ export function AccountBadges({
       <Badge variant={STATUS_VARIANT[user.status]}>{user.status}</Badge>
       {user.age_locked_at && (
         <Badge variant="declined">Under 13, locked {formatDate(user.age_locked_at)}</Badge>
-      )}
-      <Badge variant={user.email_verified ? "confirmed" : "warning"}>
-        {user.email_verified ? "Email verified" : "Email unverified"}
-      </Badge>
-      {user.terms_version && user.terms_accepted_at ? (
-        <Badge
-          variant="confirmed"
-          title={`Accepted ${new Date(user.terms_accepted_at).toLocaleString("en-US")}`}
-        >
-          Terms {user.terms_version}
-        </Badge>
-      ) : (
-        <Badge variant="warning">Terms not accepted</Badge>
       )}
     </>
   );

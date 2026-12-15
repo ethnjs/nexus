@@ -1,3 +1,4 @@
+import { type TermsStatus, termsStatus } from "@/components/admin/AccountBadges";
 import type { AdminUserListItem, FilterOptionItem } from "@/lib/api";
 import type { FilterField } from "@/lib/filters/model";
 import {
@@ -21,6 +22,12 @@ const STATUS_OPTIONS: FilterOptionItem[] = [
 const VERIFIED_OPTIONS: FilterOptionItem[] = [
   { value: "verified", label: "Verified" },
   { value: "unverified", label: "Not verified" },
+];
+
+const TERMS_OPTIONS: (FilterOptionItem & { value: TermsStatus })[] = [
+  { value: "current", label: "Accepted" },
+  { value: "outdated", label: "Older version" },
+  { value: "not_accepted", label: "Not accepted" },
 ];
 
 const DISCORD_OPTIONS: FilterOptionItem[] = [
@@ -90,6 +97,15 @@ export function adminUserFilterFields(
       control: "buttons",
       options: VERIFIED_OPTIONS,
       rowValues: (user) => [user.email_verified ? "verified" : "unverified"],
+    },
+    {
+      key: "terms",
+      label: "Terms",
+      section: "Account",
+      ops: ["any_of", "none_of"],
+      control: "buttons",
+      options: TERMS_OPTIONS,
+      rowValues: (user) => [termsStatus(user)],
     },
     {
       key: "profile",

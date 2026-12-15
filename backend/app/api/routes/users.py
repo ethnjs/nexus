@@ -23,7 +23,6 @@ from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
     needs_parent_consent,
-    needs_terms_acceptance,
     record_terms_acceptance,
     require_parent_consent,
 )
@@ -430,7 +429,6 @@ def _me_slim(user: User, db: Session) -> UserMeSlimResponse:
     response = UserMeSlimResponse.model_validate(user)
     response.is_profile_complete = is_profile_complete(user, db=db)
     response.is_onboarding_complete = is_onboarding_complete(user, db=db)
-    response.needs_terms_acceptance = needs_terms_acceptance(user)
     response.needs_parent_consent = needs_parent_consent(user)
     return response
 

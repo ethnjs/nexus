@@ -241,6 +241,8 @@ export interface AdminUserSlim extends UserSlim {
   status: USER_STATUS;
   terms_version: string | null;
   terms_accepted_at: string | null;
+  // True until they accept the current terms, including after new terms come out.
+  needs_terms_acceptance: boolean;
   parent_consent_at: string | null;
   // Set while the account is locked for an under-13 date of birth.
   age_locked_at: string | null;
@@ -260,7 +262,6 @@ export interface AdminUserListItem
 export interface UserMeSlim extends AdminUserSlim {
   is_profile_complete: boolean;
   is_onboarding_complete: boolean;
-  needs_terms_acceptance: boolean;
   needs_parent_consent: boolean;
 }
 

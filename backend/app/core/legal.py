@@ -23,10 +23,6 @@ def record_terms_acceptance(user: User) -> None:
     user.terms_accepted_at = utcnow()
 
 
-def needs_terms_acceptance(user: User) -> bool:
-    return user.terms_version != TERMS_VERSION
-
-
 def is_under_minimum_age(birth_date: date) -> bool:
     return calculate_age(birth_date, date.today()) < MINIMUM_AGE
 
