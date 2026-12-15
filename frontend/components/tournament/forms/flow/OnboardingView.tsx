@@ -25,6 +25,7 @@ import { IconForms, IconGripVertical, IconPlus, IconX } from "@/components/ui/Ic
 import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type FormListItem, tournamentOnboardingApi } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import { prerequisiteSummary } from "@/lib/forms/prerequisites";
 
 /** The onboarding sequence: add, remove and reorder steps, saved together. */
@@ -157,6 +158,7 @@ export function OnboardingView({
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}
+          modifiers={verticalListModifiers}
           onDragStart={(e) => setActiveId(String(e.active.id))}
           onDragEnd={handleDragEnd}
           onDragCancel={() => setActiveId(null)}

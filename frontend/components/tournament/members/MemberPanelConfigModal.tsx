@@ -34,6 +34,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import type { DisplayConfigSection, DisplayConfigSectionCatalogItem } from "@/lib/api";
 import { MEMBERS_PANEL } from "@/lib/displayConfigSurfaces";
+import { verticalListModifiers } from "@/lib/dnd";
 import {
   CUSTOM_SECTION_PREFIX,
   DEFAULT_CUSTOM_SECTION_TITLE,
@@ -275,6 +276,7 @@ export function MemberPanelConfigModal({
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
+            modifiers={verticalListModifiers}
             onDragEnd={handleDragEnd}
           >
             <SortableContext

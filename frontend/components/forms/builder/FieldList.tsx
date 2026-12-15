@@ -30,6 +30,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconForms, IconPlus } from "@/components/ui/Icons";
 import { ApiError, type Form, type FormField, formsApi } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import { deriveBranchingEnabled } from "@/lib/forms/branching";
 import {
   CORE_ONLY,
@@ -640,6 +641,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
+            modifiers={verticalListModifiers}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragCancel={() => setDraggingKey(null)}

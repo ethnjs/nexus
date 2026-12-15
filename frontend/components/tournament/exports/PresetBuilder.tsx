@@ -31,6 +31,7 @@ import type {
   ExportPresetColumn,
   ExportRowType,
 } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import { columnMode, type ExportColumn, type ExportColumnGroup } from "@/lib/exports/columns";
 
 /** A custom preset being edited. row_type starts null: there's no default,
@@ -179,6 +180,7 @@ export function PresetBuilder({
               <DndContext
                 sensors={sensors}
                 collisionDetection={closestCenter}
+                modifiers={verticalListModifiers}
                 onDragEnd={handleDragEnd}
               >
                 <SortableContext

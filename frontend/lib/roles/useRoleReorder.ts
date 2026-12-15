@@ -21,15 +21,20 @@ import {
   useState,
 } from "react";
 import { ApiError, type Role, rolesApi } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import { applyDrop, type DropZoneKind, groupByRank, rankChanges } from "@/lib/roles/roleReorder";
 
 export type DividerState = "success" | "noop" | null;
 
-// The DndContext props the hook owns — spread onto a <DndContext> anywhere the
-// role list is rendered (settings index, future role left-nav).
 type DndProps = Pick<
   ComponentProps<typeof DndContext>,
-  "sensors" | "collisionDetection" | "onDragMove" | "onDragOver" | "onDragEnd" | "onDragCancel"
+  | "sensors"
+  | "collisionDetection"
+  | "modifiers"
+  | "onDragMove"
+  | "onDragOver"
+  | "onDragEnd"
+  | "onDragCancel"
 >;
 
 interface UseRoleReorderOptions {
@@ -182,6 +187,7 @@ export function useRoleReorder({
     () => ({
       sensors,
       collisionDetection: closestCenter,
+      modifiers: verticalListModifiers,
       onDragMove: handleDragOver,
       onDragOver: handleDragOver,
       onDragEnd: handleDragEnd,

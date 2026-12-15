@@ -23,6 +23,7 @@ import { IconGripVertical, IconPlus, IconRestore, IconX } from "@/components/ui/
 import { Input } from "@/components/ui/Input";
 import { RadioCircle } from "@/components/ui/RadioCircle";
 import type { FormFieldOption, FormQuestionType } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { useSuspendCardScroll } from "@/lib/forms/cardScroll";
 import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
@@ -409,7 +410,12 @@ export function OptionsEditor({
       {sharedDnd ? (
         rows
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={verticalListModifiers}
+          onDragEnd={handleDragEnd}
+        >
           {rows}
         </DndContext>
       )}

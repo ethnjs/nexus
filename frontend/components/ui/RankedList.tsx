@@ -24,6 +24,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { IconX } from "@/components/ui/Icons";
+import { verticalListModifiers } from "@/lib/dnd";
 
 export interface RankedListOption {
   value: string;
@@ -136,6 +137,7 @@ export function RankedList({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
+        modifiers={verticalListModifiers}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveId(null)}

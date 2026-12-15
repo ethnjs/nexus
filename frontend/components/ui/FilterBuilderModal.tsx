@@ -37,6 +37,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { SplitButton } from "@/components/ui/SplitButton";
 import { ApiError, type FilterCondition, type FilterGroup, type SavedFilter } from "@/lib/api";
+import { verticalListModifiers } from "@/lib/dnd";
 import {
   conditionProblem,
   type FilterField,
@@ -804,6 +805,7 @@ export function FilterBuilderModal<Row>({
           <DndContext
             sensors={sensors}
             collisionDetection={closestCorners}
+            modifiers={verticalListModifiers}
             onDragOver={onDragOver}
             onDragEnd={onDragEnd}
           >

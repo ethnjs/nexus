@@ -25,6 +25,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconGripVertical, IconX } from "@/components/ui/Icons";
 import { Modal } from "@/components/ui/Modal";
 import { PillMenu } from "@/components/ui/PillMenu";
+import { verticalListModifiers } from "@/lib/dnd";
 import type { SortDirection, SortRule } from "@/lib/sorting";
 
 export interface SortFieldOption {
@@ -218,6 +219,7 @@ export function SortModal({
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
+            modifiers={verticalListModifiers}
             onDragEnd={handleDragEnd}
           >
             <SortableContext
