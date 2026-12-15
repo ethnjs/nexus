@@ -1,8 +1,9 @@
-"""Scrub contact details and passwords from a database restored from prod.
+"""Scrub contact details, other sensitive fields and passwords from a database restored from prod.
 
-Every user gets a fake email and phone and the same known password; names and
-everything else stay, so the copy still reads like the real tournament. IDs are
-never touched, which is what keeps form field keys and JSON configs valid.
+Every user, guest and pending member gets fake or blank sensitive fields, and every
+user the same known password. Names and everything else stay, so the copy still reads
+like the real tournament. IDs are never touched, which keeps form field keys and JSON
+configs valid. docs/anonymize-users.md lists every column changed.
 
     python -m app.db.anonymize_users
     python -m app.db.anonymize_users --keep <your-email> --password test1234
@@ -14,9 +15,13 @@ Run from backend/ with the venv active and DATABASE_URL pointing at the copy.
 from __future__ import annotations
 
 import argparse
+import re
 import sys
+from collections.abc import Callable
+from datetime import date
+from typing import Any
 
-from sqlalchemy import String, case, cast, func, select, text, true, update
+from sqlalchemy import String, case, cast, func, or_, select, text, update
 from sqlalchemy.engine import CursorResult
 
 from app.core.config import get_settings
@@ -24,6 +29,68 @@ from app.core.config import get_settings
 # Same domain as the dev seed accounts. Unregistered, so mail to it bounces.
 # Not .test: EmailStr rejects special-use TLDs, 500ing every read.
 EMAIL_DOMAIN = "nexus.dev"
+EMAIL_PATTERN = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+
+# Filled in rather than cleared, because a blank one makes the profile incomplete.
+FAKE_DATE_OF_BIRTH = date(2000, 1, 1)
+FAKE_DIETARY_RESTRICTION = "None"
+
+# Member columns that audit log diffs and import answers also copy. Emails are replaced by pattern.
+COPIED_FIELDS = ("phone", "pronouns", "dietary_restriction")
+
+# Typed answers: a whole answer is replaced when its question asks for one of these. Matched on
+# the question's label or key, lowercased with punctuation and underscores as spaces.
+BIRTHDAY_QUESTION = re.compile(r"\b(birth\w*|dob)\b")
+PHONE_QUESTION = re.compile(r"\b(phone|cell|mobile)\b")
+NAME_QUESTION = re.compile(
+    r"\b(full|first|last|middle|legal|preferred|your|contact|parent|guardian|partner) (s )?names?\b"
+    r"|^names?\b(?! of)|\bemergency contact\b"
+)
+PHONE_PATTERN = re.compile(
+    r"(?<![\w-])(?:\+?\d{1,3}[ .-]?)?(?:\(\d{3}\) ?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}(?!\w)"
+)
+FAKE_PHONE = "555-0000000"
+FAKE_NAME = "Name removed"
+
+
+def fake_answer(label: str, key: str) -> str | None:
+    """What replaces a whole typed answer to this question, or None to keep the answer."""
+    questions = [re.sub(r"[\W_]+", " ", text).strip().lower() for text in (label, key)]
+    for pattern, fake in (
+        (BIRTHDAY_QUESTION, FAKE_DATE_OF_BIRTH.isoformat()),
+        (PHONE_QUESTION, FAKE_PHONE),
+        (NAME_QUESTION, FAKE_NAME),
+    ):
+        if any(pattern.search(question) for question in questions):
+            return fake
+    return None
+
+
+def scrub_typed(value: Any, scrub: Callable[[str], str]) -> Any:
+    """A copy of an answer with `scrub` applied to what the respondent typed: a text answer, or
+    an Other pick. Picked options are left alone."""
+    if isinstance(value, str):
+        return scrub(value)
+    if isinstance(value, list):
+        return [scrub_typed(item, scrub) if isinstance(item, dict) else item for item in value]
+    if isinstance(value, dict) and isinstance(value.get("text"), str):
+        typed = scrub(value["text"])
+        return {**value, "value": typed, "text": typed}
+    return value
+
+
+def scrub_json(value: Any, fake_email: Callable[[str], str]) -> Any:
+    """A copy of `value` with every email replaced and sensitive old/new diffs blanked."""
+    if isinstance(value, str):
+        return EMAIL_PATTERN.sub(lambda match: fake_email(match.group()), value)
+    if isinstance(value, list):
+        return [scrub_json(item, fake_email) for item in value]
+    if isinstance(value, dict):
+        scrubbed = {key: scrub_json(item, fake_email) for key, item in value.items()}
+        if value.get("field") in COPIED_FIELDS:
+            scrubbed.update({key: None for key in ("old", "new") if key in value})
+        return scrubbed
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -53,7 +120,15 @@ def main(argv: list[str] | None = None) -> int:
 
     from app.core.auth import hash_password
     from app.db.session import SessionLocal
-    from app.models.models import AuditLogEntry, User
+    from app.models.models import (
+        AuditLogEntry,
+        FormAnswer,
+        FormField,
+        FormResponse,
+        MembershipPerson,
+        TournamentMembership,
+        User,
+    )
 
     # "--keep a,b --keep c" and "--keep a --keep b,c" both mean [a, b, c].
     keep = [
@@ -78,16 +153,67 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(f"not found      : {email} - no account matches, nothing kept")
 
-        scrub = func.lower(User.email).notin_(keep) if keep else true()
+        kept_ids = set(found.values())
+        fake_emails = {
+            email.lower(): email if user_id in kept_ids else f"user{user_id}@{EMAIL_DOMAIN}"
+            for user_id, email in db.query(User.id, User.email)
+        }
+
+        def fake_email(email: str) -> str:
+            return fake_emails.get(email.lower(), f"unknown@{EMAIL_DOMAIN}")
+
+        # Before the users update, while a person's email still matches their account's.
+        people = (
+            db.query(MembershipPerson)
+            .join(TournamentMembership, TournamentMembership.id == MembershipPerson.membership_id)
+            .filter(
+                or_(
+                    TournamentMembership.user_id.is_(None),
+                    TournamentMembership.user_id.notin_(kept_ids),
+                )
+            )
+            .order_by(MembershipPerson.id)
+            .all()
+        )
+        for person in people:
+            if person.email is not None:
+                person.email = fake_emails.setdefault(
+                    person.email.lower(), f"guest{person.id}@{EMAIL_DOMAIN}"
+                )
+            if person.phone is not None:
+                person.phone = f"556-{person.id:07d}"
+            person.pronouns = None
+            if person.dietary_restriction is not None:
+                person.dietary_restriction = FAKE_DIETARY_RESTRICTION
+        db.flush()
+        print(f"guests/pending : {len(people)}")
+
+        result = db.execute(
+            update(TournamentMembership)
+            .where(TournamentMembership.notes.is_not(None))
+            .values(notes=None)
+            .execution_options(synchronize_session=False)
+        )
+        assert isinstance(result, CursorResult)
+        print(f"staff notes    : {result.rowcount}")
+
         result = db.execute(
             update(User)
-            .where(scrub)
+            .where(User.id.notin_(kept_ids))
             .values(
                 email=func.concat("user", User.id, "@", EMAIL_DOMAIN),
                 # NULL stays NULL so "no phone given" still renders as such.
                 phone=case(
                     (User.phone.is_(None), None),
                     else_=func.concat("555-", func.lpad(cast(User.id, String), 7, "0")),
+                ),
+                date_of_birth=case((User.date_of_birth.is_(None), None), else_=FAKE_DATE_OF_BIRTH),
+                # Both would still show who is a minor.
+                parent_consent_at=None,
+                age_locked_at=None,
+                pronouns=None,
+                dietary_restriction=case(
+                    (User.dietary_restriction.is_(None), None), else_=FAKE_DIETARY_RESTRICTION
                 ),
                 hashed_password=hashed,
             )
@@ -109,6 +235,61 @@ def main(argv: list[str] | None = None) -> int:
         )
         assert isinstance(result, CursorResult)
         print(f"audit entries  : {result.rowcount}")
+
+        details = 0
+        for entry in db.query(AuditLogEntry).filter(AuditLogEntry.extra_data.is_not(None)):
+            scrubbed = scrub_json(entry.extra_data, fake_email)
+            if scrubbed != entry.extra_data:
+                entry.extra_data = scrubbed
+                details += 1
+        print(f"audit details  : {details}")
+
+        full_names = {
+            rf"{re.escape(first.strip())}\s+{re.escape(last.strip())}"
+            for model in (User, MembershipPerson)
+            for first, last in db.query(model.first_name, model.last_name)
+            if first and first.strip() and last and last.strip()
+        }
+        name_pattern = (
+            re.compile(
+                rf"\b(?:{'|'.join(sorted(full_names, key=len, reverse=True))})\b", re.IGNORECASE
+            )
+            if full_names
+            else None
+        )
+
+        def scrub_text(value: str) -> str:
+            value = PHONE_PATTERN.sub(FAKE_PHONE, value)
+            return name_pattern.sub(FAKE_NAME, value) if name_pattern else value
+
+        # An import question's answers repeat the profile column it fills.
+        removed = replaced = 0
+        answers = (
+            db.query(FormAnswer, FormField.import_mapping, FormField.label, FormField.field_key)
+            .join(FormField, FormField.id == FormAnswer.field_id)
+            .join(FormResponse, FormResponse.id == FormAnswer.response_id)
+            .outerjoin(TournamentMembership, TournamentMembership.id == FormResponse.membership_id)
+            .filter(
+                func.coalesce(FormResponse.user_id, TournamentMembership.user_id, 0).notin_(
+                    kept_ids
+                )
+            )
+        )
+        for answer, mapping, label, key in answers.all():
+            if mapping and mapping.get("lands_in") in COPIED_FIELDS:
+                db.delete(answer)
+                removed += 1
+                continue
+            fake = fake_answer(label, key)
+            scrubbed = scrub_typed(
+                scrub_json(answer.value, fake_email),
+                scrub_text if fake is None else lambda _, fake=fake: fake,
+            )
+            if scrubbed != answer.value:
+                answer.value = scrubbed
+                replaced += 1
+        db.flush()
+        print(f"form answers   : {removed} removed, {replaced} scrubbed")
 
         # Prod sessions and pending codes/tokens mean nothing here, and a live
         # reset token would let someone set a password on the copy.
