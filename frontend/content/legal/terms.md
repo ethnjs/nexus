@@ -8,7 +8,7 @@ NEXUS is not operated or endorsed by Science Olympiad, Inc. "Science Olympiad" i
 
 ## 1. Eligibility
 
-You must be at least 13 years old to use NEXUS. If you are under 18, your parent or guardian must review and agree to these Terms on your behalf before you use NEXUS. A parent or guardian who allows a minor to use NEXUS agrees to these Terms and is responsible for the minor's use of the Service.
+You must be at least 13 years old to use NEXUS. If you are under 18, your parent or guardian must review and agree to these Terms and our [Privacy Policy](/privacy) on your behalf before you use NEXUS. A parent or guardian who allows a minor to use NEXUS agrees to these Terms and the Privacy Policy and is responsible for the minor's use of the Service.
 
 ## 2. Your account
 

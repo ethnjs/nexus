@@ -34,6 +34,16 @@ export function ParentConsentCheckbox({
           >
             Terms of Service
           </a>{" "}
+          and{" "}
+          <a
+            href="/privacy"
+            target="_blank"
+            rel="noopener"
+            className="link-subtle"
+            style={{ textDecoration: "underline" }}
+          >
+            Privacy Policy
+          </a>{" "}
           on my behalf.
         </span>
       </label>

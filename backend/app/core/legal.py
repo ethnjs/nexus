@@ -45,7 +45,8 @@ def require_parent_consent(user: User, consent: bool) -> None:
             status.HTTP_422_UNPROCESSABLE_CONTENT,
             {
                 "code": "parent_consent_required",
-                "message": "A parent or guardian must agree to the Terms of Service for you.",
+                "message": "A parent or guardian must agree to the Terms of Service and Privacy "
+                "Policy for you.",
             },
         )
     user.parent_consent_at = utcnow()
