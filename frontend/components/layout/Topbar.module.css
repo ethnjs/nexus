@@ -4,16 +4,22 @@
  * in lib/useIsMobile.ts — keep the two in sync.
  */
 
+/*
+ * Three columns: the bar's own controls, the folded page header's crumb, and
+ * the avatar. Equal side columns centre the crumb on the bar; each side's
+ * minimum is its content, so a crowded side pushes the crumb over instead of
+ * running under it. A side panel or a long tournament name can make the bar
+ * too narrow for any fixed breakpoint to predict.
+ */
 .topbar {
   height: 52px;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, auto) 1fr;
   align-items: center;
-  /* --sidebar-offset is set in Shell.module.css while the rail is hovered. */
-  padding-left: calc(16px + var(--sidebar-offset, 0px));
+  padding-left: 16px;
   padding-right: 20px;
-  transition: padding-left 0.2s ease;
   gap: 12px;
   position: sticky;
   top: 0;
@@ -30,10 +36,30 @@
   display: none;
 }
 
+.start {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* Set in Shell.module.css while the rail is widened. Only this side moves,
+     so the crumb stays centred unless the wider side needs its room. */
+  margin-left: var(--sidebar-offset, 0px);
+  transition: margin-left 0.2s ease;
+}
+
+.end {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
 @media (max-width: 640px), (hover: none) {
-  /* Ignores --sidebar-offset: tapping the drawer leaves it in :hover on touch. */
   .topbar {
     padding-left: 12px;
+  }
+
+  /* Ignores --sidebar-offset: tapping the drawer leaves it in :hover on touch. */
+  .start {
+    margin-left: 0;
   }
 
   .navToggle {
@@ -43,6 +69,13 @@
   /* The toggle already sets the bar's left inset. */
   .wordmark {
     padding-left: 0;
+  }
+}
+
+/* For a drawer that exists at phone width only, such as account settings' nav. */
+@media (min-width: 641px) {
+  .navToggle.navToggleMobileOnly {
+    display: none;
   }
 }
 
@@ -67,45 +100,42 @@
   display: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) and (max-width: 1024px) {
   .wordmarkMobileOnly {
     display: inline;
   }
 }
 
+@media (max-width: 640px) {
+  /* A phone has no room for both; the folded header's crumb takes its place. */
+  .topbar:has(.crumbSlot:not(:empty)) .wordmark {
+    display: none;
+  }
+}
+
 /*
- * The tournament switcher's desktop home. On mobile it renders inside the nav
- * drawer instead (see TournamentDropdown) — a 280px trigger doesn't fit beside
- * the drawer toggle and the avatar on a phone.
+ * The tournament switcher's desktop home. Wherever the drawer carries it
+ * instead (see .navHeader in Sidebar.module.css), the bar hides this copy.
  */
 .dropdownSlot {
   min-width: 0;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) and (max-width: 1024px) {
   .dropdownSlot {
     display: none;
   }
 }
 
 /*
- * Centres the folded page header on the bar. left/right 0 with auto margins
- * and a fit-content width, not left: 50% + translateX(-50%): a transform makes
- * this box the containing block for its position: fixed descendants, and the
- * crumb's tab Dropdown panel is one (see TopbarCrumb). The bar is sticky, so
- * it is the positioned ancestor this resolves against. Capped so a long title
- * can't run under the switcher or the avatar.
+ * Full height so the caret can hang off the bar's bottom edge. No transform
+ * here or above: it would become the containing block for the crumb's
+ * position: fixed tab Dropdown panel (see TopbarCrumb).
  */
 .crumbSlot {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  margin: 0 auto;
-  width: fit-content;
-  max-width: 40%;
+  align-self: stretch;
   display: flex;
+  min-width: 0;
 }
 
 /*
@@ -148,10 +178,26 @@
     color 120ms ease;
 }
 
-.topbar:hover .crumbCaret,
 .crumbCaret:focus-visible {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* Hover only where it's real: iOS Safari spends a tap on any hover that
+   reveals content, so the bar's buttons took two taps. Touch reveals it on a
+   tap of the bar instead (see Topbar). */
+@media (hover: hover) {
+  .topbar:hover .crumbCaret {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (hover: none) {
+  .caretShown .crumbCaret {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .crumbCaret:hover {

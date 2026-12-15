@@ -12,7 +12,7 @@ export default function SettingsLayout({ children }: { children: React.ReactNode
     <NavDrawerProvider>
       <UnsavedChangesProvider>
         <div className={shell.standalone}>
-          <Topbar showWordmark showAvatar showNavToggle />
+          <Topbar showWordmark showAvatar showNavToggle="mobile-only" />
           <div className={shell.standaloneScroll}>
             <div className={styles.container}>
               <SettingsNav />

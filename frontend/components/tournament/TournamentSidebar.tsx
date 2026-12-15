@@ -107,8 +107,6 @@ export function TournamentSidebar({ tournamentId }: TournamentSidebarProps) {
   return (
     <Sidebar
       items={items}
-      // Mobile only — the drawer is where the switcher goes when the Topbar
-      // is too narrow for it. Sidebar hides this slot on desktop.
       navHeader={<TournamentDropdown tournamentId={tournamentId} fullWidth />}
     />
   );

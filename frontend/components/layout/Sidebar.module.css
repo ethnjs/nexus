@@ -60,9 +60,9 @@
 }
 
 /*
- * Mobile-only slot under the wordmark for a control that has nowhere to go in
- * a phone-width Topbar — the tournament switcher. Hidden on desktop, where
- * the Topbar has room for it.
+ * Slot under the wordmark for the tournament switcher, where the Topbar is too
+ * narrow for it: phones, and touch tablets up to portrait width, where it
+ * crowded a folded page header's crumb. Hidden elsewhere.
  */
 .navHeader {
   display: none;
@@ -71,7 +71,7 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) and (max-width: 1024px) {
   .navHeader {
     display: block;
   }

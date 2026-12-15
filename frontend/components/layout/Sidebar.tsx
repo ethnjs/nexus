@@ -40,8 +40,8 @@ interface SidebarProps {
   /** Href for the wordmark. */
   homeHref?: string;
   /**
-   * Rendered under the wordmark, mobile only. For a control the phone-width
-   * Topbar has no room for — today, the tournament switcher.
+   * Rendered under the wordmark where the Topbar is too narrow for it (see
+   * .navHeader in Sidebar.module.css). Today, the tournament switcher.
    */
   navHeader?: ReactNode;
 }

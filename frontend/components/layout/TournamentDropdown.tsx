@@ -18,8 +18,8 @@ interface TournamentDropdownProps {
 
 /**
  * The tournament switcher. Lives in its own file because it renders in two
- * places: the Topbar on desktop, and inside the nav drawer on mobile, where
- * the Topbar has no room for it beside the drawer toggle and the avatar.
+ * places: the Topbar, and inside the nav drawer where the Topbar is too narrow
+ * for it (phones and portrait touch tablets).
  *
  * Both copies mount — CSS decides which is visible, so neither depends on a
  * viewport check that would only resolve after the first paint. useTournament()
