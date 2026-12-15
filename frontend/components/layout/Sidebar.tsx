@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import { IconChevronDown } from "@/components/ui/Icons";
+import { type MouseEvent, type ReactNode, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { IconChevronLeft, IconChevronRight } from "@/components/ui/Icons";
 import { useNavDrawer } from "@/lib/useNavDrawer";
 import styles from "./Sidebar.module.css";
 
 export interface SidebarSubitem {
   href: string;
   label: string;
+  icon: ReactNode;
 }
 
 export interface SidebarItem {
@@ -55,22 +57,23 @@ function cx(...names: (string | false | undefined)[]): string {
  *
  * One markup tree, two arrangements chosen by media query in Sidebar.module.css:
  *  - desktop: a collapsed rail that widens on hover and overlays the page.
- *  - mobile:  an off-canvas drawer behind a scrim, since hover-to-expand has
- *             no touch equivalent and the rail would otherwise be a dead 52px
- *             strip. The button that opens it belongs to the Topbar; this
- *             reads its state from NavDrawerProvider.
+ *  - phone or touch tablet: an off-canvas drawer behind a scrim, since
+ *    hover-to-expand has no touch equivalent. The button that opens it belongs
+ *    to the Topbar; this reads its state from NavDrawerProvider.
+ *
+ * A group (an item with subitems) drills down: its panel slides in over the
+ * main list. Every panel is always rendered, so the one the route opens is
+ * already in place in the server's HTML.
  *
  * The viewport switch is CSS, not a useIsMobile() branch, so the first painted
- * frame is already correct — see the note at the top of the stylesheet. The
- * only state here is interaction state (open drawer, open group), which can't
- * exist before hydration anyway.
+ * frame is already correct — see the note at the top of the stylesheet.
  */
 export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarProps) {
-  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const pathname = usePathname();
   // The toggle lives in the Topbar, so the open state is shared through a
   // context rather than held here. See lib/useNavDrawer.tsx.
   const { open: drawerOpen, setOpen: setDrawerOpen } = useNavDrawer();
+  const asideRef = useRef<HTMLElement>(null);
 
   function isActive(item: SidebarItem): boolean {
     const prefix = item.match ?? item.href;
@@ -79,9 +82,21 @@ export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarPr
     return pathname === prefix || pathname.startsWith(`${prefix}/`);
   }
 
-  // A group's own route locks the rail open rather than leaving its sub-nav
-  // labels readable only while the mouse stays parked on the rail.
-  const activeGroup = items.find((i) => i.subitems && isActive(i)) ?? null;
+  // Each navigation reopens the panel its route belongs to, so the current
+  // page is always visible; Back only closes it until the next one.
+  const routeGroup = items.find((i) => i.subitems && isActive(i))?.key ?? null;
+  const [panel, setPanel] = useState({ pathname, group: routeGroup });
+  if (panel.pathname !== pathname) setPanel({ pathname, group: routeGroup });
+  const openGroup = panel.group;
+
+  function swap(group: string | null, focusSelector: string, e: MouseEvent) {
+    flushSync(() => setPanel({ pathname, group }));
+    // A keyboard press clicks with detail 0. After a mouse click, Safari would otherwise
+    // treat this scripted focus as keyboard focus, which keeps the rail wide.
+    asideRef.current
+      ?.querySelector<HTMLElement>(focusSelector)
+      ?.focus({ focusVisible: e.detail === 0 } as FocusOptions);
+  }
 
   return (
     <>
@@ -90,13 +105,7 @@ export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarPr
         className={cx(styles.scrim, drawerOpen && styles.open)}
       />
 
-      <aside
-        className={cx(
-          styles.aside,
-          activeGroup !== null && styles.locked,
-          drawerOpen && styles.open,
-        )}
-      >
+      <aside ref={asideRef} className={cx(styles.aside, drawerOpen && styles.open)}>
         <div className={styles.header}>
           <Link href={homeHref} className={styles.homeLink}>
             <span className={cx(styles.wordmark, styles.wordmarkFull)}>NEXUS</span>
@@ -107,63 +116,80 @@ export function Sidebar({ items, homeHref = "/dashboard", navHeader }: SidebarPr
         {navHeader && <div className={styles.navHeader}>{navHeader}</div>}
 
         <nav className={styles.nav}>
-          {items.map((item) => {
-            const active = isActive(item);
-            const isGroup = !!item.subitems;
-            // Open on its own route, or when clicked. CSS hides the subitems
-            // while the rail is narrow, as it does the labels.
-            const showSub = isGroup && (active || openGroup === item.key);
+          <div
+            className={cx(styles.panel, openGroup !== null && styles.panelBehind)}
+            inert={openGroup !== null}
+          >
+            {items.map((item) => {
+              const active = isActive(item);
+              return item.subitems ? (
+                <button
+                  key={item.key}
+                  type="button"
+                  data-group={item.key}
+                  onClick={(e) => swap(item.key, `[data-back="${item.key}"]`, e)}
+                  title={item.label}
+                  className={cx(styles.row, active && styles.active)}
+                >
+                  {active && <div className={styles.activeBar} />}
+                  {item.icon}
+                  <span className={styles.label}>{item.label}</span>
+                  <IconChevronRight size={12} className={styles.chevron} />
+                </button>
+              ) : (
+                <Link
+                  key={item.key}
+                  href={item.href!}
+                  title={item.label}
+                  onClick={() => setDrawerOpen(false)}
+                  className={cx(styles.row, active && styles.active)}
+                >
+                  {active && <div className={styles.activeBar} />}
+                  {item.icon}
+                  <span className={styles.label}>{item.label}</span>
+                </Link>
+              );
+            })}
+          </div>
 
-            return (
-              <div key={item.key} style={{ display: "contents" }}>
-                {isGroup ? (
+          {items.map(
+            (item) =>
+              item.subitems && (
+                <div
+                  key={item.key}
+                  className={cx(styles.panel, openGroup !== item.key && styles.panelAhead)}
+                  inert={openGroup !== item.key}
+                >
                   <button
                     type="button"
-                    onClick={() => setOpenGroup((k) => (k === item.key ? null : item.key))}
-                    title={item.label}
-                    className={cx(styles.row, active && styles.active)}
+                    data-back={item.key}
+                    onClick={(e) => swap(null, `[data-group="${item.key}"]`, e)}
+                    title="Back"
+                    aria-label={`Back from ${item.label}`}
+                    className={cx(styles.row, styles.backRow)}
                   >
-                    {active && <div className={styles.activeBar} />}
-                    {item.icon}
+                    <IconChevronLeft size={18} />
                     <span className={styles.label}>{item.label}</span>
-                    <IconChevronDown
-                      size={12}
-                      className={cx(styles.chevron, showSub && styles.chevronOpen)}
-                    />
                   </button>
-                ) : (
-                  <Link
-                    href={item.href!}
-                    title={item.label}
-                    onClick={() => setDrawerOpen(false)}
-                    className={cx(styles.row, active && styles.active)}
-                  >
-                    {active && <div className={styles.activeBar} />}
-                    {item.icon}
-                    <span className={styles.label}>{item.label}</span>
-                  </Link>
-                )}
-
-                {showSub && (
-                  <div className={styles.subRows}>
-                    {item.subitems!.map(({ href, label }) => {
-                      const subActive = pathname === href || pathname.startsWith(`${href}/`);
-                      return (
-                        <Link
-                          key={href}
-                          href={href}
-                          onClick={() => setDrawerOpen(false)}
-                          className={cx(styles.subRow, subActive && styles.active)}
-                        >
-                          <span className={styles.subLabel}>{label}</span>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                  {item.subitems.map(({ href, label, icon }) => {
+                    const active = pathname === href || pathname.startsWith(`${href}/`);
+                    return (
+                      <Link
+                        key={href}
+                        href={href}
+                        title={label}
+                        onClick={() => setDrawerOpen(false)}
+                        className={cx(styles.row, active && styles.active)}
+                      >
+                        {active && <div className={styles.activeBar} />}
+                        {icon}
+                        <span className={styles.label}>{label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ),
+          )}
         </nav>
       </aside>
     </>

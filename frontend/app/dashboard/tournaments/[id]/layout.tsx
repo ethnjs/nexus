@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { type ReactNode, use, useEffect, useState } from "react";
 import { LayoutPanelSlot } from "@/components/layout/LayoutPanelSlot";
 import styles from "@/components/layout/Shell.module.css";
@@ -85,12 +85,7 @@ function TournamentShell({
   const { user } = useAuth();
   // The terms come first: answering these shares the user's details with the tournament.
   const termsAccepted = !!user && !user.needs_terms_acceptance;
-  const pathname = usePathname();
   const router = useRouter();
-  // Sidebar is locked open (not just hover-expanded) on settings routes —
-  // reserve its full width there instead of letting it overlay content. The
-  // mobile override (the drawer reserves nothing) is in Shell.module.css.
-  const onSettingsRoute = pathname.startsWith(`/dashboard/tournaments/${tournamentId}/settings`);
 
   useEffect(() => {
     // Switching tournaments quickly can land an older response last; drop it.
@@ -142,7 +137,7 @@ function TournamentShell({
   return (
     <div className={styles.shell}>
       <TournamentSidebar tournamentId={tournamentId} />
-      <div className={onSettingsRoute ? `${styles.column} ${styles.columnWide}` : styles.column}>
+      <div className={styles.column}>
         {/* The rail carries the wordmark on desktop, but it's an off-canvas
             drawer on mobile — so the bar takes over there, and the tournament
             switcher moves into the drawer for want of room. */}

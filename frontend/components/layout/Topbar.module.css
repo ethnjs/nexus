@@ -30,7 +30,7 @@
   display: none;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) {
   /* Ignores --sidebar-offset: tapping the drawer leaves it in :hover on touch. */
   .topbar {
     padding-left: 12px;

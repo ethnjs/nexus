@@ -1,22 +1,36 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Sidebar, type SidebarItem } from "@/components/layout/Sidebar";
 import { TournamentDropdown } from "@/components/layout/TournamentDropdown";
 import {
   IconAssignments,
   IconBuilding,
   IconCalendar,
+  IconDiscord,
   IconEvents,
   IconForms,
+  IconHistory,
   IconHome,
+  IconInvite,
   IconLocation,
   IconMembers,
   IconSettings,
+  IconSliders,
+  IconUserShield,
 } from "@/components/ui/Icons";
 import type { Permission } from "@/lib/api";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
-import { useSettingsPages } from "@/lib/useSettingsPages";
+import { type SettingsPageKey, useSettingsPages } from "@/lib/useSettingsPages";
+
+const SETTINGS_ICONS: Record<SettingsPageKey, ReactNode> = {
+  general: <IconSliders />,
+  roles: <IconUserShield />,
+  invites: <IconInvite size={18} />,
+  discord: <IconDiscord size={18} variant="current" />,
+  "audit-log": <IconHistory />,
+};
 
 interface TournamentSidebarProps {
   tournamentId: string | number;
@@ -82,7 +96,11 @@ export function TournamentSidebar({ tournamentId }: TournamentSidebarProps) {
       icon: <IconSettings size={18} />,
       label: "Settings",
       // Shared with the folded settings header's Topbar dropdown.
-      subitems: settingsPages.map((page) => ({ href: page.href, label: page.label })),
+      subitems: settingsPages.map((page) => ({
+        href: page.href,
+        label: page.label,
+        icon: SETTINGS_ICONS[page.key],
+      })),
     },
   ];
 

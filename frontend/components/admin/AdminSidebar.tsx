@@ -38,8 +38,8 @@ const ADMIN_ITEMS: SidebarItem[] = [
 
 /**
  * The dashboard rail: Home for everyone, plus the platform-admin areas for
- * admins only. Flat by design — every admin area is one top-level entry, so
- * there are no groups and the rail never locks itself open.
+ * admins only. Flat by design: every admin area is one top-level entry, with
+ * no groups to drill into.
  *
  * Hiding the entries is cosmetic; each admin page gates itself, and the
  * routes behind them are admin-only server-side.
