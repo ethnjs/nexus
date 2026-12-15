@@ -3,6 +3,7 @@ import {
   type DraggableSyntheticListeners,
   DragOverlay,
   type DragOverlayProps,
+  type Modifier,
   MouseSensor,
   TouchSensor,
   useDndContext,
@@ -25,12 +26,23 @@ export function useListSensors() {
 
 /**
  * Touch can press and hold anywhere on a row, since a tap stays a tap. Mouse and keyboard stay on
- * the grip, where a press-and-drag can't be mistaken for selecting text in the row's inputs.
+ * the grip, where a press-and-drag can't be mistaken for selecting text in the row's inputs. A hold
+ * inside the field being edited stays a text hold (select, move the caret, paste).
  */
 export function splitDragListeners(listeners: DraggableSyntheticListeners) {
   const { onTouchStart, ...gripListeners } = listeners ?? {};
   const rowListeners: { onTouchStart?: TouchEventHandler } = onTouchStart
-    ? { onTouchStart: onTouchStart as TouchEventHandler }
+    ? {
+        onTouchStart: (e) => {
+          const focused = document.activeElement;
+          if (
+            focused?.matches("input, textarea, [contenteditable]") &&
+            focused.contains(e.target as Node)
+          )
+            return;
+          onTouchStart(e);
+        },
+      }
     : {};
   return { rowListeners, gripListeners };
 }
@@ -69,6 +81,22 @@ export function withinReach(detect: CollisionDetection): CollisionDetection {
   };
 }
 
+/**
+ * With the keyboard open, iOS pans the visible area away from where fixed elements are placed, so the
+ * overlay would sit visualViewport.offsetTop above the finger.
+ */
+const keyboardOffset: Modifier = ({ transform }) => {
+  const viewport = window.visualViewport;
+  if (!viewport || !document.activeElement?.matches("input, textarea, [contenteditable]")) {
+    return transform;
+  }
+  return {
+    ...transform,
+    x: transform.x + viewport.offsetLeft,
+    y: transform.y + viewport.offsetTop,
+  };
+};
+
 /** A DragOverlay that also sets the page's cursor mid-drag: not-allowed where releasing would cancel. */
 export function DropCursorOverlay(props: DragOverlayProps) {
   const { active, over } = useDndContext();
@@ -80,7 +108,7 @@ export function DropCursorOverlay(props: DragOverlayProps) {
       delete document.documentElement.dataset.dragCursor;
     };
   }, [cursor]);
-  return <DragOverlay {...props} />;
+  return <DragOverlay modifiers={[keyboardOffset]} {...props} />;
 }
 
 /**
