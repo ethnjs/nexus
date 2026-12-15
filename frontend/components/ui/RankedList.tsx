@@ -4,7 +4,6 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  DragOverlay,
   type DragStartEvent,
   KeyboardSensor,
   MouseSensor,
@@ -24,7 +23,9 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { IconX } from "@/components/ui/Icons";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DropCursorOverlay, withinReach } from "@/lib/dnd";
+
+const collisionDetection = withinReach(closestCenter);
 
 export interface RankedListOption {
   value: string;
@@ -136,8 +137,7 @@ export function RankedList({
     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={verticalListModifiers}
+        collisionDetection={collisionDetection}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveId(null)}
@@ -161,7 +161,9 @@ export function RankedList({
             bug with translating the in-flow row itself to track the
             pointer, which the browser counts as scrollable overflow and
             keeps growing as you drag past the list's edges. */}
-        <DragOverlay>{activeId && <RowPill label={labelFor(activeId)} dragging />}</DragOverlay>
+        <DropCursorOverlay>
+          {activeId && <RowPill label={labelFor(activeId)} dragging />}
+        </DropCursorOverlay>
       </DndContext>
       {!locked && picked.length < ranks && (remainingOptions.length > 0 || error) && (
         <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>

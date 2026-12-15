@@ -34,7 +34,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import type { DisplayConfigSection, DisplayConfigSectionCatalogItem } from "@/lib/api";
 import { MEMBERS_PANEL } from "@/lib/displayConfigSurfaces";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DragGhost, withinReach } from "@/lib/dnd";
 import {
   CUSTOM_SECTION_PREFIX,
   DEFAULT_CUSTOM_SECTION_TITLE,
@@ -43,6 +43,8 @@ import {
 } from "@/lib/panelSections";
 import { randomId } from "@/lib/randomId";
 import { useDisplayConfigDraft } from "@/lib/useDisplayConfigDraft";
+
+const collisionDetection = withinReach(closestCenter);
 
 interface MemberPanelConfigModalProps {
   tournamentId: number;
@@ -275,8 +277,7 @@ export function MemberPanelConfigModal({
         <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: "4px" }}>
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
-            modifiers={verticalListModifiers}
+            collisionDetection={collisionDetection}
             onDragEnd={handleDragEnd}
           >
             <SortableContext
@@ -528,6 +529,7 @@ export function MemberPanelConfigModal({
                 );
               })}
             </SortableContext>
+            <DragGhost />
           </DndContext>
 
           <Button type="button" variant="secondary" size="sm" onClick={addCustomSection}>

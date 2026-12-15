@@ -4,7 +4,6 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  DragOverlay,
   type DragStartEvent,
   MeasuringStrategy,
   PointerSensor,
@@ -30,7 +29,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconForms, IconPlus } from "@/components/ui/Icons";
 import { ApiError, type Form, type FormField, formsApi } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DropCursorOverlay, withinReach } from "@/lib/dnd";
 import { deriveBranchingEnabled } from "@/lib/forms/branching";
 import {
   CORE_ONLY,
@@ -50,6 +49,8 @@ import { DISPLAY_STYLE_TYPES } from "@/lib/forms/fieldTypes";
 import { useFormValidation } from "@/lib/forms/useFormValidation";
 import { toPlainText } from "@/lib/markdown";
 import { randomId } from "@/lib/randomId";
+
+const collisionDetection = withinReach(closestCenter);
 
 // How long a scroll-into-view keeps following a card that's still growing
 // (see scrollCardIntoView) — long enough to cover an add-on's fetch on a
@@ -558,9 +559,8 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
   }
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
-  // The card currently under the cursor — drives the DragOverlay's compressed
-  // preview. The real card stays mounted (invisible) so its slot keeps the
-  // layout space dnd-kit measured at drag start.
+  // The dragged card, shown as a compact preview in the overlay. The real card stays mounted
+  // (invisible) so its slot keeps the layout space dnd-kit measured at drag start.
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   // Captured at drag start: by drag end, deciding whether to auto-expand the
   // dropped card needs its *pre-drag* state, which setExpandedKey below would
@@ -640,8 +640,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
-            modifiers={verticalListModifiers}
+            collisionDetection={collisionDetection}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragCancel={() => setDraggingKey(null)}
@@ -708,9 +707,9 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
             {/* dropAnimation off: the default animates the overlay into the
               drop slot's rect, which would stretch this compact preview back
               out to the full card height on release. */}
-            <DragOverlay dropAnimation={null}>
+            <DropCursorOverlay dropAnimation={null}>
               {draggingField ? <FieldCardDragPreview field={draggingField} /> : null}
-            </DragOverlay>
+            </DropCursorOverlay>
           </DndContext>
         )}
         {confirmingSave && (

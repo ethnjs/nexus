@@ -21,6 +21,7 @@ import {
   type RoleWithMemberCount,
   rolesApi,
 } from "@/lib/api";
+import { DragGhost } from "@/lib/dnd";
 import { EXTERNAL_ROLE_FIELDS } from "@/lib/exports/externalSystems";
 import {
   defaultNewRoleLabel,
@@ -425,6 +426,7 @@ export default function RoleEditorPage() {
                 />
               </Fragment>
             ))}
+            <DragGhost />
           </DndContext>
         </Card>
 

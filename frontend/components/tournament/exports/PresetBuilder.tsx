@@ -31,8 +31,10 @@ import type {
   ExportPresetColumn,
   ExportRowType,
 } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DragGhost, withinReach } from "@/lib/dnd";
 import { columnMode, type ExportColumn, type ExportColumnGroup } from "@/lib/exports/columns";
+
+const collisionDetection = withinReach(closestCenter);
 
 /** A custom preset being edited. row_type starts null: there's no default,
  *  the TD picks one before columns are offered. */
@@ -179,8 +181,7 @@ export function PresetBuilder({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <DndContext
                 sensors={sensors}
-                collisionDetection={closestCenter}
-                modifiers={verticalListModifiers}
+                collisionDetection={collisionDetection}
                 onDragEnd={handleDragEnd}
               >
                 <SortableContext
@@ -198,6 +199,7 @@ export function PresetBuilder({
                     />
                   ))}
                 </SortableContext>
+                <DragGhost />
               </DndContext>
               <Popover
                 trigger={

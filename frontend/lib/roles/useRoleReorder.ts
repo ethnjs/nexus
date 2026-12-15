@@ -11,7 +11,6 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { CSS } from "@dnd-kit/utilities";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -21,20 +20,16 @@ import {
   useState,
 } from "react";
 import { ApiError, type Role, rolesApi } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { withinReach } from "@/lib/dnd";
 import { applyDrop, type DropZoneKind, groupByRank, rankChanges } from "@/lib/roles/roleReorder";
+
+const collisionDetection = withinReach(closestCenter);
 
 export type DividerState = "success" | "noop" | null;
 
 type DndProps = Pick<
   ComponentProps<typeof DndContext>,
-  | "sensors"
-  | "collisionDetection"
-  | "modifiers"
-  | "onDragMove"
-  | "onDragOver"
-  | "onDragEnd"
-  | "onDragCancel"
+  "sensors" | "collisionDetection" | "onDragMove" | "onDragOver" | "onDragEnd" | "onDragCancel"
 >;
 
 interface UseRoleReorderOptions {
@@ -186,8 +181,7 @@ export function useRoleReorder({
   const dndProps = useMemo<DndProps>(
     () => ({
       sensors,
-      collisionDetection: closestCenter,
-      modifiers: verticalListModifiers,
+      collisionDetection,
       onDragMove: handleDragOver,
       onDragOver: handleDragOver,
       onDragEnd: handleDragEnd,
@@ -280,33 +274,22 @@ export function useRoleReorder({
 // Per-row drag/drop wiring. Kept separate because useDraggable/useDroppable
 // must run inside the row component itself, not the list that owns the state.
 export function useRoleRowDrag(roleId: number, locked: boolean) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef: setGripRef,
-    transform,
-    isDragging,
-  } = useDraggable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({
     id: roleId,
     disabled: locked,
   });
-  const { setNodeRef: setDropRef } = useDroppable({ id: roleId, disabled: locked });
+  const { setNodeRef: setDroppableRef } = useDroppable({ id: roleId, disabled: locked });
 
-  // Only the dragged row moves — siblings never shift to preview a reorder the
-  // way a sortable list would.
-  const dragStyle: CSSProperties = isDragging
-    ? {
-        transform: CSS.Translate.toString(transform),
-        opacity: 0.5,
-        position: "relative",
-        zIndex: 1,
-      }
-    : {};
+  // The row stays put as a placeholder; DragGhost draws the copy that follows the cursor.
+  const dragStyle: CSSProperties = isDragging ? { opacity: 0.5 } : {};
 
   return {
-    setGripRef,
+    setGripRef: setActivatorNodeRef,
     gripProps: { ...attributes, ...listeners },
-    setDropRef,
+    setDropRef: (node: HTMLElement | null) => {
+      setNodeRef(node);
+      setDroppableRef(node);
+    },
     dragStyle,
     isDragging,
   };

@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
@@ -37,7 +37,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { SplitButton } from "@/components/ui/SplitButton";
 import { ApiError, type FilterCondition, type FilterGroup, type SavedFilter } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DragGhost, withinReach } from "@/lib/dnd";
 import {
   conditionProblem,
   type FilterField,
@@ -49,6 +49,8 @@ import {
 import { suggestConditions } from "@/lib/filters/quickAdd";
 import type { SavedFilters } from "@/lib/filters/useSavedFilters";
 import styles from "./FilterBuilderModal.module.css";
+
+const collisionDetection = withinReach(closestCorners);
 
 type Join = FilterGroup["op"];
 
@@ -638,6 +640,13 @@ export function FilterBuilderModal<Row>({
     });
   }
 
+  // onDragOver moves rows between groups mid-drag, so a cancelled drag has to put them back.
+  const itemsAtDragStart = useRef<Draft["items"] | null>(null);
+  const restoreDragStart = () => {
+    const items = itemsAtDragStart.current;
+    if (items) setDraft((prev) => ({ ...prev, items }));
+  };
+
   // Moves a row between the top level and a group while it's dragged, so the
   // list it's entering opens a gap where it will land.
   function onDragOver({ active: dragged, over }: DragOverEvent) {
@@ -666,7 +675,10 @@ export function FilterBuilderModal<Row>({
   }
 
   function onDragEnd({ active: dragged, over }: DragEndEvent) {
-    if (!over) return;
+    if (!over) {
+      restoreDragStart();
+      return;
+    }
     const id = String(dragged.id);
     setDraft((prev) => {
       let overId = String(over.id);
@@ -804,10 +816,13 @@ export function FilterBuilderModal<Row>({
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
-            modifiers={verticalListModifiers}
+            collisionDetection={collisionDetection}
+            onDragStart={() => {
+              itemsAtDragStart.current = draft.items;
+            }}
             onDragOver={onDragOver}
             onDragEnd={onDragEnd}
+            onDragCancel={restoreDragStart}
           >
             <SortableContext
               items={draft.items.map((item) => item.id)}
@@ -838,6 +853,7 @@ export function FilterBuilderModal<Row>({
                 })}
               </div>
             </SortableContext>
+            <DragGhost />
           </DndContext>
         )}
         {/* Below the rows, so its list opens over the footer rather than over

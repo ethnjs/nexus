@@ -4,7 +4,6 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  DragOverlay,
   PointerSensor,
   useSensor,
   useSensors,
@@ -25,8 +24,10 @@ import { IconForms, IconGripVertical, IconPlus, IconX } from "@/components/ui/Ic
 import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type FormListItem, tournamentOnboardingApi } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DropCursorOverlay, withinReach } from "@/lib/dnd";
 import { prerequisiteSummary } from "@/lib/forms/prerequisites";
+
+const collisionDetection = withinReach(closestCenter);
 
 /** The onboarding sequence: add, remove and reorder steps, saved together. */
 export function OnboardingView({
@@ -157,8 +158,7 @@ export function OnboardingView({
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={verticalListModifiers}
+          collisionDetection={collisionDetection}
           onDragStart={(e) => setActiveId(String(e.active.id))}
           onDragEnd={handleDragEnd}
           onDragCancel={() => setActiveId(null)}
@@ -175,7 +175,7 @@ export function OnboardingView({
               />
             ))}
           </SortableContext>
-          <DragOverlay>
+          <DropCursorOverlay>
             {activeId && (
               <div
                 style={{
@@ -189,7 +189,7 @@ export function OnboardingView({
                 {steps.find((f) => f.id === activeId)?.name}
               </div>
             )}
-          </DragOverlay>
+          </DropCursorOverlay>
         </DndContext>
       )}
     </FlowPane>

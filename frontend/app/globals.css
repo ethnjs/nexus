@@ -422,3 +422,15 @@ a[href] {
     transition: none;
   }
 }
+
+/* Set by DropCursorOverlay mid-drag: one cursor everywhere, whatever is under the pointer. */
+html[data-drag-cursor] * {
+  /* biome-ignore lint/complexity/noImportantStyles: grips and buttons set their cursor inline */
+  cursor: inherit !important;
+}
+html[data-drag-cursor="drop"] {
+  cursor: grabbing;
+}
+html[data-drag-cursor="cancel"] {
+  cursor: not-allowed;
+}

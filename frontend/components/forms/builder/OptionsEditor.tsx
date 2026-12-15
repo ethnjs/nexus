@@ -23,11 +23,13 @@ import { IconGripVertical, IconPlus, IconRestore, IconX } from "@/components/ui/
 import { Input } from "@/components/ui/Input";
 import { RadioCircle } from "@/components/ui/RadioCircle";
 import type { FormFieldOption, FormQuestionType } from "@/lib/api";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DragGhost, withinReach } from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { useSuspendCardScroll } from "@/lib/forms/cardScroll";
 import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
 import { randomId } from "@/lib/randomId";
+
+const collisionDetection = withinReach(closestCenter);
 
 // Same option shape the backend expects, plus a client-only stable id for
 // React/dnd-kit — option_id itself is blank ("") for a not-yet-saved option
@@ -412,11 +414,11 @@ export function OptionsEditor({
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={verticalListModifiers}
+          collisionDetection={collisionDetection}
           onDragEnd={handleDragEnd}
         >
           {rows}
+          <DragGhost />
         </DndContext>
       )}
       {!labelsLockedReason && (

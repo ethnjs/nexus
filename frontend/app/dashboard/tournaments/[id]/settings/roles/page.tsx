@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type Role, type RoleWithMemberCount, rolesApi } from "@/lib/api";
+import { DragGhost } from "@/lib/dnd";
 import { groupByRank } from "@/lib/roles/roleReorder";
 import { useRoleLock } from "@/lib/roles/useRoleLock";
 import { useRoleReorder, useRoleRowDrag } from "@/lib/roles/useRoleReorder";
@@ -281,6 +282,7 @@ export default function RolesSettingsPage() {
                   />
                 </Fragment>
               ))}
+              <DragGhost />
             </DndContext>
           </Card>
         </>

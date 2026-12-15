@@ -25,8 +25,10 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconGripVertical, IconX } from "@/components/ui/Icons";
 import { Modal } from "@/components/ui/Modal";
 import { PillMenu } from "@/components/ui/PillMenu";
-import { verticalListModifiers } from "@/lib/dnd";
+import { DragGhost, withinReach } from "@/lib/dnd";
 import type { SortDirection, SortRule } from "@/lib/sorting";
+
+const collisionDetection = withinReach(closestCenter);
 
 export interface SortFieldOption {
   value: string;
@@ -218,8 +220,7 @@ export function SortModal({
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
-            modifiers={verticalListModifiers}
+            collisionDetection={collisionDetection}
             onDragEnd={handleDragEnd}
           >
             <SortableContext
@@ -361,6 +362,7 @@ export function SortModal({
                 );
               })}
             </SortableContext>
+            <DragGhost />
           </DndContext>
         )}
 
