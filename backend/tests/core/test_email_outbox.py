@@ -52,9 +52,12 @@ def _drain(db, interval: float = 0) -> EmailDrain:
     return EmailDrain(interval=interval, session_scope=lambda: nullcontext(db))
 
 
-def _ses_error(code: str, message: str = "test") -> ClientError:
+def _ses_error(code: str, message: str = "test", status: int = 400) -> ClientError:
     return ClientError(
-        {"Error": {"Code": code, "Message": message}},
+        {
+            "Error": {"Code": code, "Message": message},
+            "ResponseMetadata": {"HTTPStatusCode": status},
+        },
         "SendEmail",
     )
 
@@ -218,7 +221,11 @@ def test_transient_errors_are_retried(db, mock_send_email, error):
 @pytest.mark.parametrize(
     "error",
     [
-        _ses_error("MessageRejected", "Email address is not verified: a@example.com"),
+        _ses_error(
+            "MessageRejected",
+            "Email address is not verified. The following identities failed the check in"
+            " region US-WEST-2: a@example.com",
+        ),
         _ses_error("BadRequestException"),
     ],
 )
@@ -242,9 +249,20 @@ def test_rejected_email_fails_at_once(db, mock_send_email, error):
         _ses_error("TooManyRequestsException", "Daily message quota exceeded."),
         _ses_error("AccountSuspendedException"),
         _ses_error("SendingPausedException"),
-        _ses_error("NotFoundException"),
+        _ses_error("NotFoundException", status=404),
+        # Credential and permission errors, whatever their code.
+        _ses_error("AccessDeniedException", status=403),
+        _ses_error("SignatureDoesNotMatch", status=403),
+        # The sender address, under whichever code SES gives it.
         _ses_error(
-            "MessageRejected", "Email address is not verified: noreply@nexus.socalscioly.org"
+            "MessageRejected",
+            "Email address is not verified. The following identities failed the check in"
+            " region US-WEST-2: noreply@nexus.socalscioly.org",
+        ),
+        _ses_error(
+            "BadRequestException",
+            "Email address is not verified. The following identities failed the check in"
+            " region US-WEST-2: noreply@nexus.socalscioly.org, a@example.com",
         ),
     ],
 )

@@ -23,11 +23,11 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 
 ## Errors
 
-`classify()` sorts what `_send` raises after botocore's retries:
+`classify()` sorts what `_send` raises after botocore's retries, by the error codes in SES's [SendEmail reference](https://docs.aws.amazon.com/ses/latest/APIReference-V2/API_SendEmail.html) and [common errors](https://docs.aws.amazon.com/ses/latest/APIReference-V2/CommonErrors.html). SES documents two cases only by their message ([quota errors](https://docs.aws.amazon.com/ses/latest/dg/manage-sending-quotas-errors.html), [unverified addresses](https://docs.aws.amazon.com/ses/latest/dg/troubleshoot-error-messages.html)), and boto3 warns that messages can change; if one does, that error falls back to a retry.
 
 | Kind | Errors | What happens |
 |---|---|---|
-| Account | Exhausted daily quota, which SES reports as a throttling error whose message is `Daily message quota exceeded`, `AccountSuspendedException`, `SendingPausedException`, `MailFromDomainNotVerifiedException`, `NotFoundException` (missing configuration set or identity), credential errors, and `MessageRejected` naming the sender address | The row is released untouched and the drain stops sending for 15 minutes, logging an error. Rows keep their own expiry meanwhile. |
+| Account | An exhausted daily quota (a throttling error whose message is `Daily message quota exceeded`), `AccountSuspendedException`, `SendingPausedException`, `MailFromDomainNotVerifiedException`, `NotFoundException` (taken to mean a missing configuration set; SES doesn't document which error that gives), any 401 or 403 (credentials and permissions), and an `Email address is not verified` error that names the sender address | The row is released untouched and the drain stops sending for 15 minutes, logging an error. Rows keep their own expiry meanwhile. |
 | Rejected | `MessageRejected` (such as an unverified recipient in the sandbox), `BadRequestException` | The row fails at once. |
 | Transient | Throttling that outlasted botocore's retries (`Maximum sending rate exceeded`), `LimitExceededException` (a resource-count limit, not a sending quota), timeouts, connection errors, 5xx, anything else | The row backs off exponentially from 10 seconds up to an hour, and fails once its next try would come after it expires. |
 

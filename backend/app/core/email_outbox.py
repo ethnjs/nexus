@@ -373,19 +373,15 @@ def purge_finished(db: Session) -> int:
 # ---------------------------------------------------------------------------
 
 # Errors that would refuse every email, not just this one: the drain pauses instead of burning
-# every row's retries. SES documents an exhausted daily quota only by its message, on the same
-# throttling error as the per-second rate ("Maximum sending rate exceeded"), which is retried.
+# every row's retries. A 401 or 403 is a credential or permission error (SES v2's common errors).
+# SES documents an exhausted daily quota and an unverified address only by their messages: the
+# quota on the same throttling error as the per-second rate, which is retried.
 _ACCOUNT_ERRORS = {
     "AccountSuspendedException",
     "SendingPausedException",
     "MailFromDomainNotVerifiedException",
-    # The configuration set or sending identity is missing.
+    # Only the configuration set names a resource that could be missing.
     "NotFoundException",
-    "AccessDeniedException",
-    "UnrecognizedClientException",
-    "InvalidClientTokenId",
-    "SignatureDoesNotMatch",
-    "ExpiredTokenException",
 }
 _REJECTED = {"MessageRejected", "BadRequestException"}
 
@@ -401,12 +397,16 @@ def classify(exc: Exception) -> ErrorKind:
     error = exc.response.get("Error", {})
     code = error.get("Code", "")
     message = error.get("Message", "").lower()
-    if code in _ACCOUNT_ERRORS or "daily message quota" in message:
+    status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+    if code in _ACCOUNT_ERRORS or status in (401, 403) or "daily message quota" in message:
+        return "account"
+    # "Email address is not verified. The following identities failed the check ...": the sender
+    # fails every email; a recipient (in the sandbox) only this one.
+    sender = parseaddr(get_settings().email_from_address)[1].lower()
+    if "not verified" in message and sender and sender in message:
         return "account"
     if code in _REJECTED:
-        # An unverified sender fails every email; an unverified recipient (sandbox) only this one.
-        sender = parseaddr(get_settings().email_from_address)[1].lower()
-        return "account" if sender and sender in message else "rejected"
+        return "rejected"
     return "transient"
 
 
