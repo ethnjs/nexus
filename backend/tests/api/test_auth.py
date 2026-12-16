@@ -876,6 +876,27 @@ class TestRequestEmailChange:
         assert body["new_email"] == "tdnew@test.com"
         assert body["can_resend_at"] is not None
 
+    @pytest.mark.parametrize(("reason", "status_code"), [("bounce", 400), ("complaint", 200)])
+    def test_bounced_new_email_refused(
+        self, client, td_user, db, mock_send_email, reason, status_code
+    ):
+        """A bounce means the confirmation link could never arrive; a complaint doesn't block an
+        email the user asked for."""
+        db.add(EmailSuppression(email="tdnew@test.com", reason=reason))
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        mock_send_email.reset_mock()
+
+        res = client.post("/auth/email/request-change/", json={"new_email": "TDnew@test.com"})
+
+        assert res.status_code == status_code
+        if reason == "bounce":
+            assert "has bounced" in res.json()["detail"]
+            assert mock_send_email.call_count == 0
+            # Nothing was written, so another address isn't rate-limited.
+            res = client.post("/auth/email/request-change/", json={"new_email": "td2@test.com"})
+            assert res.status_code == 200
+
     def test_duplicate_email_rejected(self, client, td_user, other_user):
         login(client, "td@test.com", "tdpass")
         res = client.post("/auth/email/request-change/", json={"new_email": "other@test.com"})

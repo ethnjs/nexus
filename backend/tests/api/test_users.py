@@ -668,6 +668,19 @@ class TestAdminSendPasswordReset:
         assert to == alice.email
         assert subject == "Reset your password on NEXUS"
 
+    def test_bounced_address_refused(self, client, admin_user, db, mock_send_email):
+        alice = _db_user(db)
+        db.add(EmailSuppression(email=alice.email, reason="bounce"))
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        mock_send_email.reset_mock()
+
+        res = client.post(f"/admin/users/{alice.id}/password-reset/")
+
+        assert res.status_code == 409
+        assert "Allow email again" in res.json()["detail"]
+        assert mock_send_email.call_count == 0
+
     def test_deactivated_user_allowed(self, client, admin_user, db, mock_send_email):
         """Status isn't a gate — reset-then-reactivate is a real sequence."""
         alice = _db_user(db, status="deactivated")

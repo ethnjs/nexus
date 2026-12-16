@@ -40,6 +40,7 @@ from app.core.email_codes import (
     verify_challenge,
 )
 from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocks_email
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.users import (
     check_if_email_exists,
@@ -381,6 +382,7 @@ def get_pending_email_change_route(
     status_code=status.HTTP_200_OK,
     response_model=EmailPendingChangeResponse,
     responses={
+        400: {"description": "Email to the new address has bounced"},
         403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
         409: {"description": "Email already registered to another account"},
         429: {"description": "Email change requested too recently"},
@@ -398,6 +400,12 @@ def request_email_change(
     confirmed. Call again with the same new_email to resend.
     """
     check_if_email_exists(db, body.new_email, exclude_user_id=user.id)
+    if blocks_email(db, body.new_email):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Email to {body.new_email} has bounced, so a confirmation link can't reach it. "
+            "Use a different address.",
+        )
 
     # The undo link goes out now, not on confirm, so the owner can stop a change
     # they didn't make; once applied, /forgot-password would reach the new address.
