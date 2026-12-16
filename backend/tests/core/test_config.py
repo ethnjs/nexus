@@ -12,6 +12,7 @@ _PRODUCTION_EMAIL: dict[str, Any] = {
     "aws_secret_access_key": "secret",
     "ses_configuration_set": "nexus-events",
     "ses_sns_topic_arn": "arn:aws:sns:us-west-2:123:ses-events",
+    "email_from_address": "NEXUS <noreply@nexus.example>",
 }
 
 

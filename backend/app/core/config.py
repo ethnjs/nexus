@@ -67,6 +67,7 @@ class Settings(BaseSettings):
             "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
             "SES_CONFIGURATION_SET": self.ses_configuration_set,
             "SES_SNS_TOPIC_ARN": self.ses_sns_topic_arn,
+            "EMAIL_FROM_ADDRESS": self.email_from_address,
         }
         missing = [name for name, value in required.items() if not value]
         if self.app_env == "production" and missing:
