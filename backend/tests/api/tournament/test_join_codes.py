@@ -387,13 +387,21 @@ def test_invite_email_sends_to_each_and_logs_audit(
         "a@example.com",
         "b@example.com",
     ]
+    batch = entries[0].extra_data["batch"]
     assert entries[0].extra_data == {
         "join_code": "INVITE01",
         "label": "Join code",
+        "batch": batch,
+        "batch_size": 2,
         "recipients": [
             {"email": entries[0].extra_data["recipients"][0]["email"], "status": "sent"}
         ],
     }
+    # The audit log shows one request's entries as one row, grouped by batch.
+    assert {e.extra_data["batch"] for e in entries} == {batch}
+    client.post(_emails_url(td_tournament.id, join_code.id), json={"emails": ["c@example.com"]})
+    later = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).all()
+    assert len({e.extra_data["batch"] for e in later}) == 2
 
 
 def test_invite_email_rejected_by_ses_is_logged_failed(

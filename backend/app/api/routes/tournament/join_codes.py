@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
@@ -327,7 +328,13 @@ def send_invite_email(
         action=INVITE_EMAIL_SENT,
         target_type="join_code",
         target_id=join_code.id,
-        extra_data={"join_code": join_code.code, "label": join_code.label},
+        # The audit log shows one request's entries as one row, grouped by batch.
+        extra_data={
+            "join_code": join_code.code,
+            "label": join_code.label,
+            "batch": uuid4().hex,
+            "batch_size": len(emails),
+        },
     )
     queued = [e for e in emails if queue_email(db, e, email, audit=audit)]
     db.commit()

@@ -524,17 +524,33 @@ const DESCRIBERS: Record<
   }),
 
   invite_email_sent: (e) => {
-    const recipients = (e.recipients as { email: string; status: "sent" | "failed" }[]) ?? [];
+    const recipients = (e.recipients as InviteRecipient[]) ?? [];
     const failed = recipients.filter((r) => r.status === "failed").length;
+    // Older entries have no batch_size: they list every address of their request.
+    const total = typeof e.batch_size === "number" ? e.batch_size : recipients.length;
+    const code = <CodeBadge code={e.join_code as string} />;
+    if (total === 1 && recipients.length === 1) {
+      return {
+        summary: (
+          <>
+            Emailed invite {code} to {recipients[0].email}
+            {failed > 0 ? " (failed)" : ""}
+          </>
+        ),
+      };
+    }
+    const count =
+      recipients.length < total
+        ? `${recipients.length} of ${total} people so far`
+        : `${total} people`;
     return {
       summary: (
         <>
-          Emailed invite <CodeBadge code={e.join_code as string} /> to {recipients.length}{" "}
-          {recipients.length === 1 ? "person" : "people"}
+          Emailed invite {code} to {count}
           {failed > 0 ? ` (${failed} failed)` : ""}
         </>
       ),
-      details: recipients.map((r) => (r.status === "failed" ? `✗ ${r.email} — failed` : r.email)),
+      details: recipients.map((r) => (r.status === "failed" ? `${r.email} (failed)` : r.email)),
     };
   },
 
@@ -677,6 +693,34 @@ function discordSettingValue(value: unknown): string {
 export function auditActorName(entry: AuditLogEntry): string {
   if (entry.actor.user_id === null && entry.actor_name) return entry.actor_name;
   return personName(entry.actor);
+}
+
+type InviteRecipient = { email: string; status: "sent" | "failed" };
+
+/**
+ * Merges invite_email_sent entries that share a batch (one request's emails) into one entry
+ * at the newest one's place. Expects entries newest first, as the audit log loads them.
+ */
+export function groupAuditEntries(entries: AuditLogEntry[]): AuditLogEntry[] {
+  const batches = new Map<string, InviteRecipient[]>();
+  const rows: AuditLogEntry[] = [];
+  for (const entry of entries) {
+    const batch = entry.action === "invite_email_sent" ? entry.extra_data?.batch : undefined;
+    const recipients = (entry.extra_data?.recipients as InviteRecipient[] | undefined) ?? [];
+    if (typeof batch !== "string") {
+      rows.push(entry);
+      continue;
+    }
+    const merged = batches.get(batch);
+    if (merged) {
+      merged.push(...recipients);
+      continue;
+    }
+    const own = [...recipients];
+    batches.set(batch, own);
+    rows.push({ ...entry, extra_data: { ...entry.extra_data, recipients: own } });
+  }
+  return rows;
 }
 
 export function describeAuditLogEntry(entry: AuditLogEntry): AuditLogDescription {
