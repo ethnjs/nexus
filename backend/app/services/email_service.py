@@ -287,8 +287,9 @@ async def _send(to: str, subject: str, text: str, html: str) -> None:
         else {}
     )
     await _rate_limiter.wait(1 / settings.ses_max_send_rate)
+    # The lambda builds the cached client in the thread too: creating one reads its model from disk.
     await asyncio.to_thread(
-        _ses_client().send_email,
+        lambda **kwargs: _ses_client().send_email(**kwargs),
         **configuration_set,
         FromEmailAddress=settings.email_from_address,
         Destination={"ToAddresses": [to]},
