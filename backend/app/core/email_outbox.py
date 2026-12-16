@@ -373,13 +373,12 @@ def purge_finished(db: Session) -> int:
 # ---------------------------------------------------------------------------
 
 # Errors that would refuse every email, not just this one: the drain pauses instead of burning
-# every row's retries. An exhausted daily quota is matched by its message too, since which code
-# SES v2 gives it isn't documented.
+# every row's retries. SES documents an exhausted daily quota only by its message, on the same
+# throttling error as the per-second rate ("Maximum sending rate exceeded"), which is retried.
 _ACCOUNT_ERRORS = {
     "AccountSuspendedException",
     "SendingPausedException",
     "MailFromDomainNotVerifiedException",
-    "LimitExceededException",
     # The configuration set or sending identity is missing.
     "NotFoundException",
     "AccessDeniedException",

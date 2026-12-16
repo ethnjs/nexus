@@ -27,9 +27,9 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 
 | Kind | Errors | What happens |
 |---|---|---|
-| Account | Exhausted daily quota (by its message), `LimitExceededException`, `AccountSuspendedException`, `SendingPausedException`, `MailFromDomainNotVerifiedException`, `NotFoundException` (missing configuration set or identity), credential errors, and `MessageRejected` naming the sender address | The row is released untouched and the drain stops sending for 15 minutes, logging an error. Rows keep their own expiry meanwhile. |
+| Account | Exhausted daily quota, which SES reports as a throttling error whose message is `Daily message quota exceeded`, `AccountSuspendedException`, `SendingPausedException`, `MailFromDomainNotVerifiedException`, `NotFoundException` (missing configuration set or identity), credential errors, and `MessageRejected` naming the sender address | The row is released untouched and the drain stops sending for 15 minutes, logging an error. Rows keep their own expiry meanwhile. |
 | Rejected | `MessageRejected` (such as an unverified recipient in the sandbox), `BadRequestException` | The row fails at once. |
-| Transient | Throttling that outlasted botocore's retries, timeouts, connection errors, 5xx, anything else | The row backs off exponentially from 10 seconds up to an hour, and fails once its next try would come after it expires. |
+| Transient | Throttling that outlasted botocore's retries (`Maximum sending rate exceeded`), `LimitExceededException` (a resource-count limit, not a sending quota), timeouts, connection errors, 5xx, anything else | The row backs off exponentially from 10 seconds up to an hour, and fails once its next try would come after it expires. |
 
 Every final failure logs a warning with the address, subject, and error, which stays in `last_error`.
 

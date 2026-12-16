@@ -196,10 +196,19 @@ def test_transient_failure_backs_off_then_fails_at_expiry(
     assert _invite_statuses(db) == ["failed"]
 
 
-def test_timeout_is_retried(db, mock_send_email):
+@pytest.mark.parametrize(
+    "error",
+    [
+        TimeoutError(),
+        _ses_error("ThrottlingException", "Maximum sending rate exceeded."),
+        # A resource-count limit, not a sending quota.
+        _ses_error("LimitExceededException"),
+    ],
+)
+def test_transient_errors_are_retried(db, mock_send_email, error):
     queue_email(db, "a@example.com", password_changed_notice())
     db.commit()
-    mock_send_email.side_effect = TimeoutError()
+    mock_send_email.side_effect = error
 
     deliver_emails(db)
 
@@ -229,8 +238,8 @@ def test_rejected_email_fails_at_once(db, mock_send_email, error):
 @pytest.mark.parametrize(
     "error",
     [
+        _ses_error("ThrottlingException", "Daily message quota exceeded"),
         _ses_error("TooManyRequestsException", "Daily message quota exceeded."),
-        _ses_error("LimitExceededException"),
         _ses_error("AccountSuspendedException"),
         _ses_error("SendingPausedException"),
         _ses_error("NotFoundException"),
