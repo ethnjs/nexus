@@ -3,7 +3,7 @@
 from datetime import date, timedelta
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, ReadTimeoutError
 
 import app.api.routes.users as users_routes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
@@ -885,9 +885,16 @@ class TestClearEmailSuppression:
         assert removed == ["alice@example.com"]
         assert db.query(EmailSuppression).count() == 0
 
-    def test_ses_failure_keeps_the_row(self, client, admin_user, db, monkeypatch):
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Delete"),
+            ReadTimeoutError(endpoint_url="https://email.us-west-2.amazonaws.com"),
+        ],
+    )
+    def test_ses_failure_keeps_the_row(self, client, admin_user, db, monkeypatch, error):
         def fail(email):
-            raise ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Delete")
+            raise error
 
         monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", fail)
         alice = _db_user(db)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload
@@ -332,7 +332,7 @@ def admin_clear_email_suppression(
 
     try:
         remove_from_ses_suppression_list(user.email)
-    except ClientError as e:
+    except (BotoCoreError, ClientError) as e:
         logger.exception("Couldn't remove %s from the SES suppression list", user.email)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
