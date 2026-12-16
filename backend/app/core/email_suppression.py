@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -54,7 +55,7 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
                 .on_conflict_do_update(index_elements=["email"], set_=row)
             )
         if emails:
-            db.query(User).filter(User.email.in_(emails)).update(
+            db.query(User).filter(func.lower(User.email).in_(emails)).update(
                 {"email_verified": False}, synchronize_session=False
             )
         logger.warning("SES permanent bounce, suppressing %s", ", ".join(emails))

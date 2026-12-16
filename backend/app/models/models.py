@@ -413,7 +413,7 @@ class User(Base):
     )
     email_suppression: Mapped["EmailSuppression | None"] = relationship(
         "EmailSuppression",
-        primaryjoin="foreign(EmailSuppression.email) == User.email",
+        primaryjoin="foreign(EmailSuppression.email) == func.lower(User.email)",
         viewonly=True,
         uselist=False,
     )

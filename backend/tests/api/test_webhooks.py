@@ -69,6 +69,8 @@ def _suppressions(db) -> dict[str, str]:
 
 
 def test_permanent_bounce_suppresses_and_unverifies(client, db, td_user):
+    # An email change can store a mixed-case address.
+    td_user.email = "TD@Test.com"
     td_user.email_verified = True
     db.commit()
 

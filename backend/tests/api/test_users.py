@@ -860,7 +860,9 @@ class TestClearEmailSuppression:
 
     def test_list_and_detail_show_suppression(self, client, admin_user, db):
         alice = _db_user(db)
-        self._suppress(db, alice.email)
+        # An email change can store a mixed-case address; suppressions are lowercase.
+        alice.email = alice.email.capitalize()
+        self._suppress(db, alice.email.lower())
         login(client, "admin@test.com", "adminpass")
 
         listed = next(u for u in client.get("/admin/users/").json() if u["id"] == alice.id)
