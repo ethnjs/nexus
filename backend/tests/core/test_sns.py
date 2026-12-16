@@ -1,6 +1,7 @@
 """Tests for app/core/sns.py, signing with a local key in place of SNS's certificate."""
 
 import base64
+import urllib.error
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -120,3 +121,14 @@ def test_missing_key_fails():
     del message["Timestamp"]
     with pytest.raises(sns.InvalidSNSMessage, match="Malformed"):
         sns.verify_sns_message(message)
+
+
+@pytest.mark.parametrize(("status", "refused"), [(404, True), (503, False)])
+def test_missing_certificate_is_refused_but_an_sns_outage_is_retried(monkeypatch, status, refused):
+    def unavailable(url: str):
+        raise urllib.error.HTTPError(url, status, "status", hdrs=None, fp=None)  # ty: ignore[invalid-argument-type]
+
+    monkeypatch.setattr(sns, "_signing_cert", unavailable)
+    expected = sns.InvalidSNSMessage if refused else urllib.error.HTTPError
+    with pytest.raises(expected):
+        sns.verify_sns_message(_signed(_notification()))

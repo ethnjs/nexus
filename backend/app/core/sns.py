@@ -2,6 +2,7 @@
 
 import base64
 import re
+import urllib.error
 import urllib.request
 from functools import lru_cache
 from typing import Any
@@ -74,7 +75,14 @@ def verify_sns_message(message: dict[str, Any]) -> None:
     except (KeyError, ValueError) as e:
         raise InvalidSNSMessage("Malformed SNS message") from e
 
-    public_key = _signing_cert(cert_url).public_key()
+    try:
+        public_key = _signing_cert(cert_url).public_key()
+    except urllib.error.HTTPError as e:
+        # A 4xx means the certificate doesn't exist, which no real SNS message points at; a
+        # 5xx propagates as a 500, so SNS retries.
+        if e.code >= 500:
+            raise
+        raise InvalidSNSMessage("SNS signing certificate not found") from e
     if not isinstance(public_key, rsa.RSAPublicKey):
         raise InvalidSNSMessage("SNS signing certificate is not RSA")
     try:
