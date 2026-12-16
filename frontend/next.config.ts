@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
     return [
       { source: "/forms/:formId", destination: "/forms/:formId/view", permanent: false },
       {
+        source: "/dashboard/tournaments/:id",
+        destination: "/dashboard/tournaments/:id/overview",
+        permanent: false,
+      },
+      {
         source: "/dashboard/tournaments/:id/settings",
         destination: "/dashboard/tournaments/:id/settings/general",
         permanent: false,
