@@ -14,13 +14,15 @@ def find_suppression(db: Session, email: str) -> EmailSuppression | None:
     return db.query(EmailSuppression).filter(EmailSuppression.email == email.lower()).first()
 
 
-def blocks_email(db: Session, email: str, *, unsolicited: bool = False) -> bool:
-    """Whether to skip an email to `email`. A complaint blocks only email the recipient didn't
-    ask for, since codes and resets are requested moments before they're sent."""
+def blocking_suppression(
+    db: Session, email: str, *, unsolicited: bool = False
+) -> EmailSuppression | None:
+    """The suppression that stops an email to `email`, or None. A complaint blocks only email the
+    recipient didn't ask for, since codes and resets are requested moments before they're sent."""
     suppression = find_suppression(db, email)
-    if suppression is None:
-        return False
-    return suppression.reason == "bounce" or unsolicited
+    if suppression is not None and (suppression.reason == "bounce" or unsolicited):
+        return suppression
+    return None
 
 
 def _recipients(entries: list[dict[str, Any]]) -> list[str]:

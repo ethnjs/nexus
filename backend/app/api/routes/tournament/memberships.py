@@ -12,7 +12,6 @@ from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
 from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocks_email
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
     get_scoped_or_404,
@@ -530,7 +529,6 @@ def update_membership(
                 extra_data={**audit_person(m), "changes": changes},
             )
     invite = None
-    emailed = False
     if payload.is_guest is not None and payload.is_guest != m.is_guest:
         if not (m.is_guest or m.is_pending):
             raise HTTPException(
@@ -541,13 +539,14 @@ def update_membership(
             make_guest(m)
         else:
             invite = make_pending(db, m)
-        emailed = (
-            invite is not None
-            and payload.send_email
-            and m.person is not None
-            and m.person.email is not None
-            and not blocks_email(db, m.person.email, unsolicited=True)
-        )
+        emailed = False
+        if invite is not None and payload.send_email:
+            # make_pending refuses a person without an email.
+            assert m.person is not None and m.person.email is not None
+            email = m.person.email
+            redirect = f"/dashboard/tournaments/{tournament_id}/overview"
+            name = tournament_display_name(tournament)
+            emailed = queue_email(db, email, invitation_email(email, name, redirect, invite))
         log_action(
             db,
             tournament_id,
@@ -561,12 +560,6 @@ def update_membership(
                 "emailed": emailed,
             },
         )
-    if emailed:
-        assert invite is not None and m.person is not None and m.person.email is not None
-        email = m.person.email
-        redirect = f"/dashboard/tournaments/{tournament_id}/overview"
-        name = tournament_display_name(tournament)
-        queue_email(db, email, invitation_email(email, name, redirect, invite))
     db.commit()
     return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
 

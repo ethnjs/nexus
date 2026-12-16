@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import _hash_token
 from app.core.config import get_settings
-from app.core.email_suppression import find_suppression
+from app.core.email_suppression import blocking_suppression
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import INVITE_EMAIL_SENT, log_action
 from app.models.models import EmailCode, JoinCode, OutboxEmail, VerificationToken
@@ -125,8 +125,8 @@ def queue_email(
     Pass the code's challenge or the link's raw token so the email is dropped once that's dead.
     Returns False without queuing when the address bounced (or complained, for an invite), and
     then writes `audit`'s entry as failed straight away."""
-    suppression = find_suppression(db, to)
-    if suppression is not None and (suppression.reason == "bounce" or email.unsolicited):
+    suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
+    if suppression is not None:
         log.warning("Not emailing %s: the address %s", to, _SUPPRESSED[suppression.reason])
         if audit is not None:
             _log_outcome(db, audit.tournament_id, audit.actor_id, _audit_json(audit), to, "failed")
@@ -231,8 +231,8 @@ def _dead(
     """Why a due row must not be sent, as (status, reason), or None to send it."""
     if row.expires_at <= now:
         return "failed", "Expired before it could be sent"
-    suppression = find_suppression(db, row.to_email)
-    if suppression is not None and (suppression.reason == "bounce" or row.unsolicited):
+    suppression = blocking_suppression(db, row.to_email, unsolicited=row.unsolicited)
+    if suppression is not None:
         return "skipped", f"The address {_SUPPRESSED[suppression.reason]} while the email waited"
     if row.email_code_id is not None:
         code = db.get(EmailCode, row.email_code_id)

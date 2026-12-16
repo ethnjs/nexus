@@ -40,7 +40,7 @@ from app.core.email_codes import (
     verify_challenge,
 )
 from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocks_email
+from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.users import (
     check_if_email_exists,
@@ -400,7 +400,7 @@ def request_email_change(
     confirmed. Call again with the same new_email to resend.
     """
     check_if_email_exists(db, body.new_email, exclude_user_id=user.id)
-    if blocks_email(db, body.new_email):
+    if blocking_suppression(db, body.new_email):
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Email to {body.new_email} has bounced, so a confirmation link can't reach it. "

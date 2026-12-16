@@ -21,7 +21,7 @@ from app.core.auth import (
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
 from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocks_email, find_suppression
+from app.core.email_suppression import blocking_suppression, find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
@@ -370,7 +370,7 @@ def admin_send_password_reset(
     of the reset-then-reactivate sequence.
     """
     user = find_user_by_id(db, user_id)
-    if blocks_email(db, user.email):
+    if blocking_suppression(db, user.email):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"Email to {user.email} has bounced, so no reset email was sent. Choose Allow email "
