@@ -840,7 +840,7 @@ class TestRosterFilters:
         writing = TournamentTrack(tournament_id=td_tournament.id, name="Writing")
         db.add(writing)
         db.flush()
-        day_one = td_tournament.tracks[0]
+        day_one = next(t for t in td_tournament.tracks if t.id != writing.id)
 
         alice = grant_role(
             db,
