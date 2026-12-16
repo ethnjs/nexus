@@ -215,7 +215,8 @@ def main(argv: list[str] | None = None) -> int:
                 dietary_restriction=case(
                     (User.dietary_restriction.is_(None), None), else_=FAKE_DIETARY_RESTRICTION
                 ),
-                hashed_password=hashed,
+                # An invited account with a password can be neither claimed nor signed in to.
+                hashed_password=case((User.status == "invited", None), else_=hashed),
             )
             .execution_options(synchronize_session=False)
         )

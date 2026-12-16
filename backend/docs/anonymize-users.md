@@ -21,7 +21,7 @@ It refuses to run unless `APP_ENV` is `development` or `preview`.
 | `users.parent_consent_at`, `users.age_locked_at` | `NULL`, since either would still show who is a minor. An account locked for being under 13 keeps its `locked` status. |
 | `users.pronouns` | `NULL` |
 | `users.dietary_restriction` | `None`, the answer for no restriction. Blank ones stay blank. |
-| `users.hashed_password` | the hash of `--password` (default `test1234`) |
+| `users.hashed_password` | the hash of `--password` (default `test1234`). `NULL` for invited accounts, which have no password until someone signs up. |
 | `membership_people` (guests and pending members) | `email` becomes the matching account's scrubbed email, or `guest<id>@nexus.dev` without one. `phone` becomes `556-<id, zero-padded to 7>`. `pronouns` and `dietary_restriction` change as on `users`. |
 | `tournament_memberships.notes` | `NULL`, for everyone, since these are staff's private notes |
 | `audit_log_entries.actor_email` | the actor's scrubbed email, or `NULL` if their account is gone |
@@ -47,7 +47,7 @@ Names on profiles, the rest of the profile, other form answers and every id are 
 | `--dry-run` | off | Print counts, then roll back |
 | `--force` | off | Run outside `development`/`preview`. There's no reason to use it. |
 
-Afterwards, log in as `user<id>@nexus.dev` / `test1234`.
+Afterwards, log in as `user<id>@nexus.dev` / `test1234`. For an invited account, sign up with its `user<id>@nexus.dev` email instead.
 
 ## Dump prod
 
