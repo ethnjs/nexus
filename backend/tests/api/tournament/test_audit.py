@@ -161,20 +161,22 @@ def test_list_audit_log_shows_an_invite_batch_once_with_every_recipient(
             extra_data={"batch": "b1", "recipients": [{"email": email, "status": "sent"}]},
         )
 
-    invite("a@example.com")
     older = _log(db, td_tournament.id, td_user.id)
+    invite("a@example.com")
     invite("b@example.com")
     newer = _log(db, td_tournament.id, td_user.id)
     newest_invite = invite("c@example.com")
     login(client, "td@test.com", "tdpass")
 
-    # Paged two at a time, the batch's entries land on three pages.
+    # Paged two at a time, the second page would hold only the batch's older entries.
     seen, cursor = [], None
     while True:
         url = f"/tournaments/{td_tournament.id}/audit-log/?limit=2"
         if cursor is not None:
             url += f"&before_id={cursor}"
         data = client.get(url).json()
+        # "Load more" must always add something while there's more to load.
+        assert data["items"] or data["next_before_id"] is None
         seen.extend(data["items"])
         cursor = data["next_before_id"]
         if cursor is None:

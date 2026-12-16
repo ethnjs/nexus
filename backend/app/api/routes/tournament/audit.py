@@ -91,10 +91,17 @@ def list_audit_log(
     if until is not None:
         query = query.filter(AuditLogEntry.created_at <= until)
 
-    page = query.filter(AuditLogEntry.id < before_id) if before_id is not None else query
-    items = page.order_by(AuditLogEntry.id.desc()).limit(limit).all()
-    next_before_id = items[-1].id if len(items) == limit else None
-    items, merged_extra = _merge_invite_batches(query, items)
+    next_before_id = before_id
+    while True:
+        # A page holding only a shown batch's older entries merges to nothing; skip past it.
+        page = (
+            query.filter(AuditLogEntry.id < next_before_id) if next_before_id is not None else query
+        )
+        items = page.order_by(AuditLogEntry.id.desc()).limit(limit).all()
+        next_before_id = items[-1].id if len(items) == limit else None
+        items, merged_extra = _merge_invite_batches(query, items)
+        if items or next_before_id is None:
+            break
 
     actors = resolve_person_refs(db, tournament_id, {entry.actor_id for entry in items})
 
