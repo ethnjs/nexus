@@ -11,7 +11,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 ## Layout
 
-- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The one exception is Discord's interactions endpoint, which Discord calls directly and which checks Discord's signature instead.
+- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The exceptions are Discord's interactions endpoint and the SES webhook (`/webhooks/ses/`), which Discord and Amazon SNS call directly and which check their signatures instead.
 - `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
 - `app/services/`: email (Amazon SES), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. `email_service` builds each email and holds `_send()`, the only call to SES, which only the outbox drain makes (`app/core/email_outbox.py`; see `docs/email-outbox.md`). The tests' autouse `mock_send_email` patches `_send`. Bounces and complaints are recorded from SNS; see `docs/email-bounces.md`.
 - `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `backend/docs/`).
