@@ -10,9 +10,10 @@
  *
  * 640px mirrors MOBILE_BREAKPOINT_PX in lib/useIsMobile.ts. Keep the two in
  * sync; a media query can't read a JS constant (or a CSS custom property).
+ * Touch tablets get the drawer at any width: they can't hover to widen the rail.
  */
 
-/* ─── Scrim (mobile only) ──────────────────────────────────────────────── */
+/* ─── Scrim (drawer only) ──────────────────────────────────────────────── */
 
 .scrim {
   display: none;
@@ -41,13 +42,9 @@
   transition: width 0.2s ease;
 }
 
-/*
- * `.locked` is set from the route (an open group's own page keeps the rail
- * wide), so it is known at render time on the server and never flashes.
- * Hover is the other half and is deliberately CSS-only.
- */
+/* Keyboard focus widens it too, so tabbing through the rail shows labels. */
 .aside:hover,
-.aside.locked {
+.aside:has(:focus-visible) {
   width: 192px;
 }
 
@@ -62,11 +59,7 @@
   padding-right: 0;
 }
 
-/*
- * Mobile-only slot under the wordmark for a control that has nowhere to go in
- * a phone-width Topbar — the tournament switcher. Hidden on desktop, where
- * the Topbar has room for it.
- */
+/* The tournament switcher's home where the Topbar is too narrow for it. */
 .navHeader {
   display: none;
   padding: 10px 10px;
@@ -74,21 +67,58 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) and (max-width: 1024px) {
   .navHeader {
     display: block;
   }
 }
 
 .nav {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+/* The main list and each group's list, stacked; the open one sits in view. */
+.panel {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1;
   padding: 10px 6px;
   align-items: stretch;
-  /* A long item set with a group open can outrun a phone's viewport. */
+  /* A long item set can outrun a phone's viewport. */
   overflow-y: auto;
+  transition:
+    transform 0.2s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.15s ease;
+}
+
+/* A short nudge under a crossfade; a full-width push reads as a page change. */
+.panelBehind,
+.panelAhead {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panelBehind {
+  transform: translateX(-24px);
+}
+
+.panelAhead {
+  transform: translateX(24px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    transition: opacity 0.15s ease;
+  }
+
+  .panelBehind,
+  .panelAhead {
+    transform: none;
+  }
 }
 
 /* ─── Wordmark ─────────────────────────────────────────────────────────── */
@@ -124,12 +154,12 @@
 }
 
 .aside:hover .wordmarkFull,
-.aside.locked .wordmarkFull {
+.aside:has(:focus-visible) .wordmarkFull {
   display: inline;
 }
 
 .aside:hover .wordmarkShort,
-.aside.locked .wordmarkShort {
+.aside:has(:focus-visible) .wordmarkShort {
   display: none;
 }
 
@@ -181,61 +211,6 @@
   border-radius: 0 3px 3px 0;
 }
 
-/*
- * Hidden while the rail is narrow, for the same reason as .label: an open
- * group survives the mouse leaving, and full-width sublabels inside a 52px
- * overflow-hidden rail render as sliced-off text.
- */
-.subRows {
-  display: none;
-  flex-direction: column;
-  gap: 2px;
-  padding-left: 20px;
-}
-
-.aside:hover .subRows,
-.aside.locked .subRows {
-  display: flex;
-}
-
-.subRow {
-  height: 32px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  padding-left: 10px;
-  padding-right: 10px;
-  color: var(--color-text-tertiary);
-  background: transparent;
-  text-decoration: none;
-  box-sizing: border-box;
-  flex-shrink: 0;
-  transition:
-    background var(--transition-fast),
-    color var(--transition-fast);
-}
-
-.subRow.active {
-  background: var(--color-accent-subtle);
-  color: var(--color-text-primary);
-}
-
-.subRow:not(.active):hover {
-  background: var(--color-accent-subtle);
-  color: var(--color-text-primary);
-}
-
-.subLabel {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.subRow.active .subLabel {
-  font-weight: 600;
-}
-
 /* ─── Labels ───────────────────────────────────────────────────────────── */
 
 /*
@@ -257,39 +232,43 @@
   text-align: left;
 }
 
-.row.active .label {
+.row.active .label,
+.row.backRow .label {
   font-weight: 600;
 }
 
+/* Centred on the whole row, not the space the chevron leaves. */
+.row.backRow .label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
 .chevron {
-  transition: transform 0.2s ease;
   flex-shrink: 0;
 }
 
-.aside:hover .label,
-.aside.locked .label {
+.aside:hover :is(.label, .chevron),
+.aside:has(:focus-visible) :is(.label, .chevron) {
   display: block;
 }
 
-.aside:hover .chevron,
-.aside.locked .chevron {
-  display: block;
+/* A group panel's Back row, set off from the subitems under it. */
+.backRow {
+  margin-bottom: 6px;
 }
 
-.chevronOpen {
-  transform: rotate(180deg);
-}
+/* ─── Mobile and touch: off-canvas drawer ──────────────────────────────── */
 
-/* ─── Mobile: off-canvas drawer ────────────────────────────────────────── */
-
-@media (max-width: 640px) {
+@media (max-width: 640px), (hover: none) {
   .scrim.open {
     display: block;
   }
 
   .aside,
   .aside:hover,
-  .aside.locked {
+  .aside:has(:focus-visible) {
     width: 240px; /* Wider than the desktop rail — labels beside 44px touch rows. */
     /* Offset past the shadow so it doesn't bleed onto the page when closed. */
     transform: translateX(-252px);
@@ -317,10 +296,6 @@
     display: block;
   }
 
-  .subRows {
-    display: flex;
-  }
-
   .wordmarkShort {
     display: none;
   }
@@ -328,9 +303,5 @@
   /* 38px is a fine mouse target but below the 44px touch minimum. */
   .row {
     height: 44px;
-  }
-
-  .subRow {
-    height: 40px;
   }
 }

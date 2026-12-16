@@ -46,21 +46,37 @@ export function TopbarCrumb() {
 
       {/* Plain text: the control that folds the header is the caret below,
           in one place, rather than a second one on the title. */}
-      <span style={{ fontWeight: 600, color: "var(--color-text-primary)", whiteSpace: "nowrap" }}>
+      <span
+        style={{
+          fontWeight: 600,
+          color: "var(--color-text-primary)",
+          whiteSpace: "nowrap",
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          // The tab says more than the page title, so the title gives way first.
+          flexShrink: 1000,
+        }}
+      >
         {crumb.title}
       </span>
 
       {tabs.length > 0 && crumb.activeKey !== undefined && (
         <>
-          <span style={{ color: "var(--color-text-tertiary)" }}>/</span>
-          <Dropdown
-            size="sm"
-            variant="transparent"
-            fitContent
-            value={crumb.activeKey}
-            options={tabs.map((tab) => ({ value: tab.key, label: tab.label }))}
-            onChange={(key) => crumb.onChange?.(key)}
-          />
+          <span style={{ color: "var(--color-text-tertiary)", flexShrink: 0 }}>/</span>
+          {/* fullWidth inside a shrinkable box: the trigger truncates its label
+              rather than running under the avatar when the bar is crowded. */}
+          <div style={{ minWidth: 0 }}>
+            <Dropdown
+              size="sm"
+              variant="transparent"
+              fitContent
+              fullWidth
+              value={crumb.activeKey}
+              options={tabs.map((tab) => ({ value: tab.key, label: tab.label }))}
+              onChange={(key) => crumb.onChange?.(key)}
+            />
+          </div>
         </>
       )}
 
