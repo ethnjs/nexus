@@ -186,3 +186,15 @@ def test_subscribe_url_off_sns_is_refused(client, monkeypatch):
 
 def test_non_json_body_is_rejected(client):
     assert client.post("/webhooks/ses/", content="not json").status_code == 400
+
+
+@pytest.mark.parametrize("message", ['"just text"', "[1, 2]", "not json"])
+def test_message_that_is_not_an_object_is_rejected(client, db, message):
+    """A 400, not a 500, so SNS doesn't retry it; the SNS console's Publish message sends text."""
+    body = {"Type": "Notification", "TopicArn": TOPIC, "Message": message}
+    res = client.post(
+        "/webhooks/ses/", content=json.dumps(body), headers={"Content-Type": "text/plain"}
+    )
+
+    assert res.status_code == 400
+    assert _suppressions(db) == {}

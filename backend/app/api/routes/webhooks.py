@@ -50,6 +50,8 @@ def ses_webhook(body: bytes = Depends(_raw_body), db: Session = Depends(get_db))
             event = json.loads(message["Message"])
         except (KeyError, ValueError):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Message is not JSON") from None
+        if not isinstance(event, dict):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Message is not an SES event")
         record_ses_event(db, event)
 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
