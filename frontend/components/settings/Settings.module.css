@@ -22,7 +22,9 @@
 
 .nav {
   width: 220px;
-  position: fixed;
+  /* Pinned to the frame, not the viewport, so it moves with the Topbar when iOS
+     bounces the page. */
+  position: absolute;
   /* Topbar height (52) + gap (16). */
   top: 68px;
   left: max(calc((100vw - 1000px) / 2), 16px);

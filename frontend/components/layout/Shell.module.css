@@ -42,6 +42,9 @@
 .main {
   flex: 1;
   overflow-y: auto;
+  /* A drag in the pane bounces the pane; one on the Topbar or rail still bounces the
+     page on iOS, which is where Safari's pull to refresh lives. */
+  overscroll-behavior-y: contain;
   padding: 22px 24px;
   /* Chrome only composites an opaque scroller on low-DPI screens, and the wide
      table header's ScrollTimeline lags a frame without it. */
@@ -52,6 +55,7 @@
    over the one pane that scrolls, so a trackpad bounce moves only the content.
    Code that scrolls the page programmatically scrolls this pane, not window. */
 .standalone {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100dvh;
@@ -62,6 +66,7 @@
 .standaloneScroll {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 @media (max-width: 640px), (hover: none) {
