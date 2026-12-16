@@ -2,7 +2,9 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
-import { ApiError, authApi, type UserMeSlim, usersApi } from "@/lib/api";
+import { TermsGate } from "@/components/auth/TermsGate";
+import { ApiError, apiErrorCode, authApi, type UserMeSlim, usersApi } from "@/lib/api";
+import { leaveForAgeRestriction } from "@/lib/auth";
 
 // -------------------------------------------------------------------------
 // Context
@@ -24,6 +26,9 @@ const AuthContext = createContext<AuthState>({
 // (e.g. '/') a 401 just means "not logged in," which is expected.
 const PROTECTED_PREFIXES = ["/dashboard"];
 
+// Onboarding and the terms gate ask the user to agree to these, so neither may block them.
+const LEGAL_ROUTES = ["/terms", "/privacy"];
+
 // Routes reachable without a completed onboarding — public/pre-session pages
 // plus onboarding itself. '/' and '/sign-in' aren't here — proxy.ts's
 // AUTH_ROUTES already redirects an authenticated visit to those server-side.
@@ -40,6 +45,7 @@ const ONBOARDING_EXEMPT_ROUTES = [
   "/revert-email-change",
   "/onboarding",
   "/join",
+  ...LEGAL_ROUTES,
 ];
 
 // -------------------------------------------------------------------------
@@ -58,6 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then(setUser)
       .catch((err: unknown) => {
         setUser(null);
+        if (apiErrorCode(err) === "under_minimum_age") {
+          leaveForAgeRestriction(true);
+          return;
+        }
         const onProtectedPage = PROTECTED_PREFIXES.some((p) =>
           window.location.pathname.startsWith(p),
         );
@@ -91,7 +101,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  return <AuthContext.Provider value={{ user, loading, logout }}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={{ user, loading, logout }}>
+      {children}
+      {user?.needs_terms_acceptance && !LEGAL_ROUTES.includes(pathname) && (
+        <TermsGate
+          needsParentConsent={user.needs_parent_consent}
+          onAccepted={setUser}
+          onSignOut={logout}
+        />
+      )}
+    </AuthContext.Provider>
+  );
 }
 
 // -------------------------------------------------------------------------

@@ -7,8 +7,13 @@ import { CodeEntry } from "@/components/auth/CodeEntry";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { ApiError, authApi, type CodeChallenge, onLocalClock } from "@/lib/api";
-import { safeRedirectPath, takeLinkedEmail, validateEmail } from "@/lib/auth";
+import { ApiError, apiErrorCode, authApi, type CodeChallenge, onLocalClock } from "@/lib/api";
+import {
+  leaveForAgeRestriction,
+  safeRedirectPath,
+  takeLinkedEmail,
+  validateEmail,
+} from "@/lib/auth";
 import { loadOpenChallenge, saveChallenge } from "@/lib/codeChallengeStore";
 import { useIsClient } from "@/lib/useIsClient";
 
@@ -105,6 +110,8 @@ function SignInContent() {
         error instanceof ApiError && error.status === 429 && loadOpenChallenge(storageKey);
       if (last) {
         setChallenge(last);
+      } else if (apiErrorCode(error) === "under_minimum_age") {
+        leaveForAgeRestriction(true);
       } else if (error instanceof ApiError) {
         setErrors({ form: error.message });
         if (error.status === 401) {

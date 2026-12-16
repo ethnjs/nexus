@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -22,6 +22,8 @@ interface CredentialsFormProps {
   formError?: string;
   /** The email came filled in, so the cursor starts on the password. */
   focusPassword?: boolean;
+  /** Rendered just above the submit button. */
+  children?: ReactNode;
 }
 
 export function CredentialsForm({
@@ -32,6 +34,7 @@ export function CredentialsForm({
   loading = false,
   formError,
   focusPassword = false,
+  children,
 }: CredentialsFormProps) {
   const showEmail = email !== undefined && !!onEmailChange;
 
@@ -122,6 +125,8 @@ export function CredentialsForm({
           <PasswordChecklist checks={checks} />
         </>
       )}
+
+      {children}
 
       {formError && (
         <p

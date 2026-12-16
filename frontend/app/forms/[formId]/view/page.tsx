@@ -342,7 +342,7 @@ export default function FormViewPage() {
           answers={existing.answers}
           timeZone={form.tournament_timezone}
         />
-        {pendingTournament && (
+        {pendingTournament && user && !user.needs_terms_acceptance && (
           <AcceptInvitationModal
             tournamentId={pendingTournament.id}
             tournament={pendingTournament}

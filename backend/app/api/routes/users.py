@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import (
@@ -18,6 +19,13 @@ from app.core.auth import (
 )
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
+from app.core.legal import (
+    AGE_LOCKED_MESSAGE,
+    is_under_minimum_age,
+    needs_parent_consent,
+    record_terms_acceptance,
+    require_parent_consent,
+)
 from app.core.profile_status import (
     compute_missing_profile_fields,
     is_onboarding_complete,
@@ -64,6 +72,7 @@ from app.schemas.user import (
     AdminUserListResponse,
     AdminUserSlimResponse,
     AdminUserUpdate,
+    TermsAcceptanceRequest,
     UserMeFullResponse,
     UserMeSlimResponse,
     UserUpdate,
@@ -169,6 +178,9 @@ def admin_update_user(
     user next signs in with a code sent to it, and codes and links sent to the old one stop
     working.
 
+    Reactivating an account locked for an under-13 date of birth also clears the date, so the
+    user enters it again at onboarding.
+
     Moving a user off status="active" revokes every session they hold. Losing
     access is meant to take effect now, not at their next sign-in — login
     already refuses any non-active status, so leaving live sessions alone
@@ -235,6 +247,10 @@ def admin_update_user(
 
     for field, value in updates.items():
         setattr(user, field, value)
+
+    if updates.get("status") == "active" and user.age_locked_at is not None:
+        user.date_of_birth = None
+        user.age_locked_at = None
 
     if "status" in updates and updates["status"] != "active":
         revoke_all_sessions(db, user.id)
@@ -360,12 +376,22 @@ def admin_create_sign_in_code(
 # GET /users/me/ — current user's own profile. ?full=true for full response
 # with experience lists eagerly loaded.
 # ---------------------------------------------------------------------------
-@router.get("/users/me/", response_model=None)
+@router.get(
+    "/users/me/",
+    response_model=None,
+    responses={
+        403: {"description": "date_of_birth under 13: the account was locked (detail.code)"}
+    },
+)
 def get_me(
     full: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """A user whose date_of_birth is under 13 is locked and signed out with a 403
+    (detail.code "under_minimum_age"), as when PATCH /users/me/ changes it to one."""
+    if current_user.date_of_birth is not None and is_under_minimum_age(current_user.date_of_birth):
+        return _lock_under_minimum_age(db, current_user, current_user.date_of_birth)
     if full:
         user = (
             db.query(User)
@@ -396,16 +422,53 @@ def get_me(
         response.missing_profile_fields = compute_missing_profile_fields(user)
         return response
 
-    response = UserMeSlimResponse.model_validate(current_user)
-    response.is_profile_complete = is_profile_complete(current_user, db=db)
-    response.is_onboarding_complete = is_onboarding_complete(current_user, db=db)
+    return _me_slim(current_user, db)
+
+
+def _me_slim(user: User, db: Session) -> UserMeSlimResponse:
+    response = UserMeSlimResponse.model_validate(user)
+    response.is_profile_complete = is_profile_complete(user, db=db)
+    response.is_onboarding_complete = is_onboarding_complete(user, db=db)
+    response.needs_parent_consent = needs_parent_consent(user)
     return response
+
+
+# ---------------------------------------------------------------------------
+# POST /users/me/accept-terms/ — accept the current Terms and Privacy Policy
+# ---------------------------------------------------------------------------
+@router.post(
+    "/users/me/accept-terms/",
+    response_model=UserMeSlimResponse,
+    responses={422: {"description": "Under 18 without parent_consent (detail.code)"}},
+)
+def accept_terms(
+    body: TermsAcceptanceRequest | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Records that the current user accepts the current Terms of Service and Privacy Policy.
+    A user under 18 who hasn't yet confirmed parent or guardian consent must send
+    parent_consent: true (see needs_parent_consent on GET /users/me/)."""
+    require_parent_consent(user, body is not None and body.parent_consent)
+    record_terms_acceptance(user)
+    db.commit()
+    db.refresh(user)
+    return _me_slim(user, db)
 
 
 # ---------------------------------------------------------------------------
 # PATCH /users/me/ — authenticated user updates their own profile
 # ---------------------------------------------------------------------------
-@router.patch("/users/me/", response_model=UserMeFullResponse)
+@router.patch(
+    "/users/me/",
+    response_model=UserMeFullResponse,
+    responses={
+        403: {
+            "description": "date_of_birth under 13: the account was deleted or locked (detail.code)"
+        },
+        422: {"description": "date_of_birth under 18 without parent_consent (detail.code)"},
+    },
+)
 def update_user_me(
     body: UserUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
@@ -414,16 +477,58 @@ def update_user_me(
     Omitted fields are left unchanged. Explicit null clears a field.
     Email changes must go through the verify-before-apply flow
     (POST /auth/email/request-change/ + GET /auth/email/confirm-change/).
+
+    A date_of_birth under 13 signs the user out with a 403 (detail.code "under_minimum_age").
+    A first date of birth deletes the account; changing an existing one locks the account
+    until an admin deletes or reactivates it, so a typo can be fixed. A date under 18 needs
+    parent_consent: true until the user has confirmed it once (422, detail.code
+    "parent_consent_required").
     """
-    updates = body.model_dump(exclude_unset=True)
+    updates = body.model_dump(exclude_unset=True, exclude={"parent_consent"})
+    birth_date = updates.get("date_of_birth")
+    if birth_date is not None and is_under_minimum_age(birth_date):
+        if user.date_of_birth is None:
+            return _delete_under_minimum_age(db, user)
+        return _lock_under_minimum_age(db, user, birth_date)
+
     mark_if_renamed(db, user, updates)
     for field, value in updates.items():
         setattr(user, field, value)
+    if "date_of_birth" in updates or body.parent_consent:
+        require_parent_consent(user, body.parent_consent)
     db.commit()
     db.refresh(user)
 
     response = UserMeFullResponse.model_validate(user, from_attributes=True)
     response.missing_profile_fields = compute_missing_profile_fields(user, db=db)
+    return response
+
+
+def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
+    require_not_last_admin(db, user)
+    mark_user_everywhere(db, user.id)
+    db.delete(user)
+    db.commit()
+    return _under_minimum_age_response("We can't create an account for you.")
+
+
+def _lock_under_minimum_age(db: Session, user: User, birth_date: date) -> JSONResponse:
+    require_not_last_admin(db, user)
+    user.date_of_birth = birth_date
+    user.status = "locked"
+    user.age_locked_at = datetime.now(UTC)
+    revoke_all_sessions(db, user.id)
+    mark_user_everywhere(db, user.id)
+    db.commit()
+    return _under_minimum_age_response(AGE_LOCKED_MESSAGE)
+
+
+def _under_minimum_age_response(message: str) -> JSONResponse:
+    response = JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={"detail": {"code": "under_minimum_age", "message": message}},
+    )
+    clear_auth_cookie(response)
     return response
 
 

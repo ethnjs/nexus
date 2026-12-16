@@ -15,6 +15,7 @@ import { IconWarning } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Spinner } from "@/components/ui/Spinner";
 import { ApiError, tournamentsApi } from "@/lib/api";
+import { useAuth } from "@/lib/useAuth";
 import { HeaderCollapseProvider } from "@/lib/useHeaderCollapse";
 import { LayoutPanelProvider } from "@/lib/useLayoutPanel";
 import { MyMembershipProvider, useMyMembership } from "@/lib/useMyMembership";
@@ -81,6 +82,9 @@ function TournamentShell({
   const [attempt, setAttempt] = useState(0);
   const { selectedTournament, setSelectedTournament } = useTournament();
   const { membership, setMembership, reload: reloadMembership } = useMyMembership();
+  const { user } = useAuth();
+  // The terms come first: answering these shares the user's details with the tournament.
+  const termsAccepted = !!user && !user.needs_terms_acceptance;
   const pathname = usePathname();
   const router = useRouter();
   // Sidebar is locked open (not just hover-expanded) on settings routes —
@@ -179,14 +183,14 @@ function TournamentShell({
       </div>
       <LayoutPanelSlot />
 
-      {membership?.needs_acceptance && (
+      {termsAccepted && membership?.needs_acceptance && (
         <AcceptInvitationModal
           tournamentId={Number(tournamentId)}
           tournament={selectedTournament}
           onResolved={setMembership}
         />
       )}
-      {membership?.needs_age_consent && (
+      {termsAccepted && membership?.needs_age_consent && (
         <AgeDisclosureModal
           tournamentId={Number(tournamentId)}
           tournament={selectedTournament}

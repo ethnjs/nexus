@@ -26,6 +26,13 @@ export class ApiError extends Error {
   }
 }
 
+/** The `code` of a structured `{code, message}` error detail, if any. */
+export function apiErrorCode(err: unknown): string | undefined {
+  if (!(err instanceof ApiError)) return undefined;
+  const code = (err.detail as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, headers = {}, keepalive } = options;
 
@@ -232,6 +239,13 @@ export interface AdminUserSlim extends UserSlim {
   email_verified: boolean;
   role: ROLE;
   status: USER_STATUS;
+  terms_version: string | null;
+  terms_accepted_at: string | null;
+  // True until they accept the current terms, including after new terms come out.
+  needs_terms_acceptance: boolean;
+  parent_consent_at: string | null;
+  // Set while the account is locked for an under-13 date of birth.
+  age_locked_at: string | null;
 }
 
 // GET /admin/users/ — matches AdminUserListResponse: what the users table reads.
@@ -248,6 +262,7 @@ export interface AdminUserListItem
 export interface UserMeSlim extends AdminUserSlim {
   is_profile_complete: boolean;
   is_onboarding_complete: boolean;
+  needs_parent_consent: boolean;
 }
 
 // Matches UserFullResponse — slim + profile fields. No account-internal
@@ -320,6 +335,8 @@ interface UserUpdate {
   has_volunteer_experience?: boolean | null;
   shirt_size?: SHIRT_SIZE | null;
   dietary_restriction?: string | null;
+  /** Required with a date of birth under 18 until the user has confirmed it once. */
+  parent_consent?: boolean;
 }
 
 // -------------------------------------------------------------------------
@@ -328,6 +345,7 @@ interface UserUpdate {
 export interface AuthRegister {
   email: string;
   password: string;
+  accepted_terms: boolean;
 }
 
 export interface EmailPendingChange {
@@ -455,6 +473,9 @@ export const usersApi = {
   updateSavedFilter: (id: number, body: Partial<Omit<SavedFilterInput, "surface">>) =>
     api.patch<SavedFilter>(`/users/me/saved-filters/${id}/`, body),
   deleteSavedFilter: (id: number) => api.delete<void>(`/users/me/saved-filters/${id}/`),
+  // POST /users/me/accept-terms/ — matches UserMeSlimResponse
+  acceptTerms: (parentConsent = false) =>
+    api.post<UserMeSlim>("/users/me/accept-terms/", { parent_consent: parentConsent }),
 
   addCompetitionExperience: (body: { event_id: number; school: string; notes?: string | null }) =>
     api.post<CompetitionExperience>("/users/me/competition-experience/", body),

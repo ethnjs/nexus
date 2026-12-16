@@ -219,10 +219,12 @@ app.include_router(tournament_saved_filters.router, prefix="", dependencies=[api
 app.include_router(users.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(user_experience.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(universities.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(chapter_core.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(chapter_admin.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(chapter_memberships.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(chapter_join_codes.router, prefix="", dependencies=[api_key_dependency])
+# Chapters aren't released, and the privacy policy doesn't cover them.
+if settings.app_env != "production":
+    app.include_router(chapter_core.router, prefix="", dependencies=[api_key_dependency])
+    app.include_router(chapter_admin.router, prefix="", dependencies=[api_key_dependency])
+    app.include_router(chapter_memberships.router, prefix="", dependencies=[api_key_dependency])
+    app.include_router(chapter_join_codes.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(forms.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(forms.admin_router, prefix="", dependencies=[api_key_dependency])
 app.include_router(form_imports.router, prefix="", dependencies=[api_key_dependency])

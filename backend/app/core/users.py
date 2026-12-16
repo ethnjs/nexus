@@ -108,6 +108,7 @@ USER_SURFACES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
                 "role",
                 "status",
                 "verified",
+                "terms",
                 "affiliation",
                 "year_level",
                 "tournament",

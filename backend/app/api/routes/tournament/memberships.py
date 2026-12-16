@@ -566,7 +566,7 @@ def update_membership(
             send_invitation_sign_up_email if invite == "sign_up" else send_invitation_sign_in_email,
             email,
             tournament_display_name(tournament),
-            f"/dashboard/tournaments/{tournament_id}",
+            f"/dashboard/tournaments/{tournament_id}/overview",
         )
     return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
 

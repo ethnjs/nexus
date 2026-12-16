@@ -3,8 +3,17 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    EmailStr,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
+from app.core.legal import TERMS_VERSION
 from app.core.phone import normalize_phone as _normalize_phone
 from app.schemas.university import UniversityResponse
 from app.schemas.user_experience import CompetitionExperienceResponse, VolunteerExperienceResponse
@@ -36,6 +45,9 @@ class UserUpdate(BaseModel):
 
     shirt_size: str | None = Field(default=None, max_length=16)
     dietary_restriction: str | None = Field(default=None, max_length=500)
+
+    # Required with a date_of_birth under 18 until the user has confirmed it once.
+    parent_consent: bool = False
 
     @field_validator("first_name", "last_name", "phone")
     @classmethod
@@ -74,6 +86,16 @@ class AdminUserSlimResponse(UserSlimResponse):
     email_verified: bool
     role: ROLE
     status: USER_STATUS
+    terms_version: str | None = None
+    terms_accepted_at: datetime | None = None
+    parent_consent_at: datetime | None = None
+    age_locked_at: datetime | None = None
+
+    @computed_field
+    @property
+    def needs_terms_acceptance(self) -> bool:
+        """True until the user accepts the current terms, including after new terms come out."""
+        return self.terms_version != TERMS_VERSION
 
 
 class AdminUserListResponse(AdminUserSlimResponse):
@@ -98,6 +120,11 @@ class AdminUserListResponse(AdminUserSlimResponse):
 class UserMeSlimResponse(AdminUserSlimResponse):
     is_profile_complete: bool = False
     is_onboarding_complete: bool = False
+    needs_parent_consent: bool = False
+
+
+class TermsAcceptanceRequest(BaseModel):
+    parent_consent: bool = False
 
 
 class TournamentMembershipAssignment(BaseModel):

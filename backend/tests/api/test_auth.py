@@ -12,6 +12,7 @@ import app.api.routes.auth as auth_routes
 import app.core.auth as auth_core
 import app.core.email_codes as email_codes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
+from app.core.legal import TERMS_VERSION
 from app.models.models import (
     EmailCode,
     TournamentMembership,
@@ -97,6 +98,15 @@ class TestLogin:
 
     def test_login_inactive_user(self, client, inactive_user):
         assert login(client, "inactive@test.com", "pass").status_code == 401
+
+    def test_login_age_locked_user(self, client, db, td_user):
+        td_user.status = "locked"
+        td_user.age_locked_at = datetime.now(UTC)
+        db.commit()
+        assert login(client, "td@test.com", "wrongpass").status_code == 401
+        res = login(client, "td@test.com", "tdpass")
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "under_minimum_age"
 
     def test_login_no_password_set(self, client, volunteer_no_password):
         assert login(client, "vol@test.com", "anything").status_code == 401
@@ -547,7 +557,10 @@ class TestPasswordRules:
     """validate_password_strength, through every route that sets a password."""
 
     def _register(self, client, password):
-        return client.post("/auth/register/", json={"email": "new@test.com", "password": password})
+        return client.post(
+            "/auth/register/",
+            json={"email": "new@test.com", "password": password, "accepted_terms": True},
+        )
 
     def test_max_length_accepted(self, client):
         password = VALID_PASSWORD + "a" * (128 - len(VALID_PASSWORD))
@@ -612,7 +625,25 @@ class TestPasswordRules:
 
 class TestRegister:
     def _register(self, client, email="new@test.com", password=VALID_PASSWORD):
-        return client.post("/auth/register/", json={"email": email, "password": password})
+        return client.post(
+            "/auth/register/", json={"email": email, "password": password, "accepted_terms": True}
+        )
+
+    def test_rejects_unaccepted_terms(self, client, db):
+        for body in (
+            {"email": "new@test.com", "password": VALID_PASSWORD},
+            {"email": "new@test.com", "password": VALID_PASSWORD, "accepted_terms": False},
+        ):
+            assert client.post("/auth/register/", json=body).status_code == 422
+        assert db.query(EmailCode).count() == 0
+
+    def test_code_records_terms_acceptance(self, client, db):
+        token = self._register(client).json()["challenge_token"]
+        res = _verify(client, token, emailed_code())
+        assert res.json()["terms_version"] == TERMS_VERSION
+        user = db.query(User).filter_by(email="new@test.com").one()
+        assert user.terms_version == TERMS_VERSION
+        assert user.terms_accepted_at is not None
 
     def test_register_sends_code_and_creates_no_user(self, client, db, mock_send_email):
         res = self._register(client)
@@ -668,6 +699,7 @@ class TestRegister:
         assert res.json()["id"] == user.id
         db.refresh(user)
         assert (user.status, user.email_verified, user.first_name) == ("active", True, first_name)
+        assert user.terms_version == TERMS_VERSION
         assert db.query(User).filter_by(email=user.email).count() == 1
         client.post("/auth/logout/")
         assert login(client, user.email, VALID_PASSWORD).status_code == 200
@@ -702,6 +734,7 @@ class TestRegister:
                 json={
                     "email": "td@test.com",
                     "password": VALID_PASSWORD,
+                    "accepted_terms": True,
                 },
             ).status_code
             == 409
@@ -714,6 +747,7 @@ class TestRegister:
                 json={
                     "email": "TD@TEST.COM",
                     "password": VALID_PASSWORD,
+                    "accepted_terms": True,
                 },
             ).status_code
             == 409
@@ -726,6 +760,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "Ab@1",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422
@@ -738,6 +773,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "secure@123",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422
@@ -750,6 +786,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "SECURE@123",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422
@@ -762,6 +799,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "Secure@abc",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422
@@ -774,6 +812,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "Secure1234",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422
@@ -787,6 +826,7 @@ class TestRegister:
                 json={
                     "email": "new@test.com",
                     "password": "Secure@1\x01",
+                    "accepted_terms": True,
                 },
             ).status_code
             == 422

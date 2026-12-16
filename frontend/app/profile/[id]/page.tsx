@@ -21,7 +21,8 @@ import { useAuth } from "@/lib/useAuth";
 
 type ProfileUser = Omit<AdminUserFull, "owned_tournaments" | "discord_username">;
 
-import { AccountBadges } from "@/components/admin/AccountBadges";
+import { AccountBadges, EmailVerifiedIcon } from "@/components/admin/AccountBadges";
+import { AccountSection } from "@/components/admin/AccountSection";
 import shell from "@/components/layout/Shell.module.css";
 import { Topbar } from "@/components/layout/Topbar";
 import type {
@@ -255,7 +256,15 @@ export default function ProfilePage() {
             user={profile}
             showEditButton={isOwnProfile}
             badges={isAdmin ? <AccountBadges user={profile} /> : undefined}
+            emailIcon={
+              isAdmin ? <EmailVerifiedIcon verified={profile.email_verified} /> : undefined
+            }
           />
+          {isAdmin && (
+            <ProfileCard>
+              <AccountSection user={profile} />
+            </ProfileCard>
+          )}
           <ProfileCard>
             <EducationCareerSection user={profile} />
           </ProfileCard>
