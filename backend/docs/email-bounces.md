@@ -48,7 +48,15 @@ Do this once per AWS account, in the region in `AWS_REGION`.
    aws sns subscribe --topic-arn <topic arn> --protocol https --notification-endpoint https://<backend host>/webhooks/ses/
    ```
 
-6. **IAM:** the keys in `AWS_ACCESS_KEY_ID` need `ses:SendEmail` and `ses:DeleteSuppressedDestination`.
+   Leave raw message delivery off, since the backend checks the signature in the SNS envelope.
+6. **Delivery retries:** by default SNS retries only 3 times, 20 seconds apart, so a deploy or database outage longer than a minute loses events. This policy retries for about 40 minutes. SNS retries only 5xx and 429 responses, and the webhook answers 5xx only for failures worth retrying.
+
+   ```bash
+   aws sns set-subscription-attributes --subscription-arn <subscription arn> --attribute-name DeliveryPolicy \
+     --attribute-value '{"healthyRetryPolicy": {"numRetries": 50, "numNoDelayRetries": 3, "numMinDelayRetries": 2, "numMaxDelayRetries": 35, "minDelayTarget": 1, "maxDelayTarget": 60, "backoffFunction": "exponential"}}'
+   ```
+
+7. **IAM:** the keys in `AWS_ACCESS_KEY_ID` need `ses:SendEmail` and `ses:DeleteSuppressedDestination`.
 
 ## Testing it
 
