@@ -6,9 +6,9 @@
  */
 
 .container {
-  max-width: 1000px;
+  /* 1000px inside 16px insets, matching the nav's `left` below at every width. */
+  max-width: 1032px;
   margin: 0 auto;
-  /* Matches the nav's minimum inset below, so the two line up at every width. */
   padding: 0 16px;
 }
 

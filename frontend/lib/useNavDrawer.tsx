@@ -21,7 +21,7 @@ export function useNavDrawer() {
 }
 
 /**
- * Holds the mobile nav drawer's open state for one shell.
+ * Holds the nav drawer's open state for one shell.
  *
  * A context because the toggle renders in the Topbar, the drawer's sibling. It stays in the
  * sticky bar's flow: a fixed toggle would detach from the bar during iOS overscroll.

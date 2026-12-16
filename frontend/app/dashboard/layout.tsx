@@ -48,9 +48,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
         <div className={styles.shell}>
           {showRail && <AdminSidebar />}
           <div className={showRail ? styles.column : `${styles.column} ${styles.columnBare}`}>
-            {/* With a rail, it carries the wordmark on desktop and the bar only
-                takes over on mobile, where the rail is an off-canvas drawer.
-                With no rail, the bar is the only thing carrying it. */}
+            {/* With no rail, the bar is the only thing carrying the wordmark. */}
             <Topbar
               showWordmark={showRail ? "mobile-only" : true}
               showAvatar

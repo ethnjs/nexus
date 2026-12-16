@@ -17,8 +17,7 @@ export const TOPBAR_HEIGHT = 52;
 interface TopbarProps {
   /**
    * `true` shows the wordmark at every width. `"mobile-only"` is for the app
-   * shells, where the rail carries it on desktop but is an off-canvas drawer
-   * on mobile — the bar takes over there.
+   * shells, where the rail carries it except where the rail is a drawer.
    */
   showWordmark?: boolean | "mobile-only";
   showDropdown?: boolean;
@@ -31,10 +30,10 @@ interface TopbarProps {
   /**
    * Render the nav drawer's toggle as the bar's first item. Needs a
    * NavDrawerProvider above this Topbar and the drawer it controls. `true`
-   * matches the app rail, a drawer on phones and touch tablets; `"mobile-only"`
+   * matches the app rail, a drawer on phones and touch tablets; `"phone-only"`
    * is for a drawer that exists at phone width only.
    */
-  showNavToggle?: boolean | "mobile-only";
+  showNavToggle?: boolean | "phone-only";
 }
 
 export function Topbar({
@@ -82,7 +81,9 @@ export function Topbar({
     <header
       ref={headerRef}
       className={caretShown ? `${styles.topbar} ${styles.caretShown}` : styles.topbar}
-      onClick={() => setCaretShown(true)}
+      onClick={(e) => {
+        if (!(e.target as Element).closest("button, a")) setCaretShown(true);
+      }}
     >
       <div className={styles.start}>
         {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
@@ -91,7 +92,7 @@ export function Topbar({
           <span
             className={[
               styles.navToggle,
-              showNavToggle === "mobile-only" && styles.navToggleMobileOnly,
+              showNavToggle === "phone-only" && styles.navTogglePhoneOnly,
             ]
               .filter(Boolean)
               .join(" ")}

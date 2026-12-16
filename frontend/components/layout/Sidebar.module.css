@@ -13,7 +13,7 @@
  * Touch tablets get the drawer at any width: they can't hover to widen the rail.
  */
 
-/* ─── Scrim (mobile only) ──────────────────────────────────────────────── */
+/* ─── Scrim (drawer only) ──────────────────────────────────────────────── */
 
 .scrim {
   display: none;
@@ -59,11 +59,7 @@
   padding-right: 0;
 }
 
-/*
- * Slot under the wordmark for the tournament switcher, where the Topbar is too
- * narrow for it: phones, and touch tablets up to portrait width, where it
- * crowded a folded page header's crumb. Hidden elsewhere.
- */
+/* The tournament switcher's home where the Topbar is too narrow for it. */
 .navHeader {
   display: none;
   padding: 10px 10px;

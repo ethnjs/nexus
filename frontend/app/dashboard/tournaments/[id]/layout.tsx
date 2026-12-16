@@ -138,9 +138,6 @@ function TournamentShell({
     <div className={styles.shell}>
       <TournamentSidebar tournamentId={tournamentId} />
       <div className={styles.column}>
-        {/* The rail carries the wordmark on desktop, but it's an off-canvas
-            drawer on mobile — so the bar takes over there, and the tournament
-            switcher moves into the drawer for want of room. */}
         <Topbar
           showWordmark="mobile-only"
           showDropdown

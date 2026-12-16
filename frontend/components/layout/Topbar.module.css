@@ -4,13 +4,8 @@
  * in lib/useIsMobile.ts — keep the two in sync.
  */
 
-/*
- * Three columns: the bar's own controls, the folded page header's crumb, and
- * the avatar. Equal side columns centre the crumb on the bar; each side's
- * minimum is its content, so a crowded side pushes the crumb over instead of
- * running under it. A side panel or a long tournament name can make the bar
- * too narrow for any fixed breakpoint to predict.
- */
+/* Equal side columns centre the crumb; a crowded side pushes it over instead of
+   running under it, at widths no breakpoint can predict (side panels, long names). */
 .topbar {
   height: 52px;
   background: var(--color-surface);
@@ -72,9 +67,8 @@
   }
 }
 
-/* For a drawer that exists at phone width only, such as account settings' nav. */
 @media (min-width: 641px) {
-  .navToggle.navToggleMobileOnly {
+  .navToggle.navTogglePhoneOnly {
     display: none;
   }
 }
@@ -91,16 +85,12 @@
   white-space: nowrap;
 }
 
-/*
- * On the app shells the rail carries the wordmark, so the bar doesn't repeat
- * it — but the rail is an off-canvas drawer on mobile and shows nothing until
- * it's opened, so the bar takes over there.
- */
+/* The rail carries the wordmark, except where it's a closed drawer (Sidebar.module.css). */
 .wordmarkMobileOnly {
   display: none;
 }
 
-@media (max-width: 640px), (hover: none) and (max-width: 1024px) {
+@media (max-width: 640px), (hover: none) {
   .wordmarkMobileOnly {
     display: inline;
   }
@@ -183,9 +173,8 @@
   pointer-events: auto;
 }
 
-/* Hover only where it's real: iOS Safari spends a tap on any hover that
-   reveals content, so the bar's buttons took two taps. Touch reveals it on a
-   tap of the bar instead (see Topbar). */
+/* iOS Safari spends a tap on any hover that reveals content, so touch reveals
+   it on a tap of the bar instead (see Topbar). */
 @media (hover: hover) {
   .topbar:hover .crumbCaret {
     opacity: 1;
