@@ -16,7 +16,6 @@ import {
   ALL_AUDIT_ACTIONS,
   auditActorName,
   describeAuditLogEntry,
-  groupAuditEntries,
 } from "@/lib/auditLog";
 import { personName } from "@/lib/personDisplay";
 import { formatRelativeTime } from "@/lib/timeFormat";
@@ -294,8 +293,8 @@ export default function AuditLogSettingsPage() {
       ) : (
         <>
           <Card radius="lg" style={{ padding: "8px 12px" }}>
-            {groupAuditEntries(entries).map((entry, i, rows) => (
-              <AuditLogRow key={entry.id} entry={entry} isLast={i === rows.length - 1} />
+            {entries.map((entry, i) => (
+              <AuditLogRow key={entry.id} entry={entry} isLast={i === entries.length - 1} />
             ))}
           </Card>
 
