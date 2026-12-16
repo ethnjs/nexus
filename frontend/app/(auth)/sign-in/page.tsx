@@ -135,6 +135,7 @@ function SignInContent() {
           challenge={challenge}
           email={email}
           submitLabel="Sign in"
+          acceptsAdminCode
           onClosed={() => saveChallenge(storageKey, null)}
           onSubmit={async (challengeToken, code) => {
             await authApi.verifyCode(challengeToken, code);
