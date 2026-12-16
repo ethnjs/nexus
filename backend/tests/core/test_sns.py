@@ -57,14 +57,16 @@ def _notification(**extra) -> dict:
     }
 
 
-def test_valid_signature_passes(local_cert):
-    sns.verify_sns_message(_signed(_notification()))
+@pytest.mark.parametrize("version", ["1", "2"])
+def test_valid_signature_passes(version, local_cert):
+    sns.verify_sns_message(_signed(_notification(), version))
     assert local_cert == [CERT_URL]
 
 
-def test_sha1_signature_version_is_refused(local_cert):
-    with pytest.raises(sns.InvalidSNSMessage, match="version isn't 2"):
-        sns.verify_sns_message(_signed(_notification(), version="1"))
+def test_unknown_signature_version_is_refused(local_cert):
+    message = _signed(_notification())
+    with pytest.raises(sns.InvalidSNSMessage, match="version"):
+        sns.verify_sns_message({**message, "SignatureVersion": "3"})
 
 
 def test_subject_is_signed_when_present():

@@ -61,9 +61,10 @@ def verify_sns_message(message: dict[str, Any]) -> None:
     if not is_sns_url(cert_url) or not urlparse(cert_url).path.endswith(".pem"):
         raise InvalidSNSMessage("Signing certificate URL is not an SNS URL")
 
-    # Version 1 signs with SHA1; docs/email-bounces.md sets the topic to 2.
-    if message.get("SignatureVersion") != "2":
-        raise InvalidSNSMessage("SNS signature version isn't 2 (SHA256)")
+    # Topics sign with SHA1 (version 1) unless set to 2 (SHA256).
+    algorithm = {"1": hashes.SHA1(), "2": hashes.SHA256()}.get(message.get("SignatureVersion", ""))
+    if algorithm is None:
+        raise InvalidSNSMessage("Unsupported SNS signature version")
 
     try:
         signed = _string_to_sign(message)
@@ -77,6 +78,6 @@ def verify_sns_message(message: dict[str, Any]) -> None:
     if not isinstance(public_key, rsa.RSAPublicKey):
         raise InvalidSNSMessage("SNS signing certificate is not RSA")
     try:
-        public_key.verify(signature, signed, padding.PKCS1v15(), hashes.SHA256())
+        public_key.verify(signature, signed, padding.PKCS1v15(), algorithm)
     except InvalidSignature as e:
         raise InvalidSNSMessage("Bad SNS signature") from e
