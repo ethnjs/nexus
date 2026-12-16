@@ -24,7 +24,7 @@ Do this once per AWS account, in the region in `AWS_REGION`.
    aws sesv2 put-account-suppression-attributes --suppressed-reasons BOUNCE
    ```
 
-2. **SNS topic**, signed with SHA256:
+2. **SNS topic**, signed with SHA256. The webhook rejects SHA1 (version 1) messages, including the subscription confirmation:
 
    ```bash
    aws sns create-topic --name nexus-ses-events
