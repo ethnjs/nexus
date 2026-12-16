@@ -31,6 +31,23 @@ Do this once per AWS account, in the region in `AWS_REGION`.
    aws sns set-topic-attributes --topic-arn <topic arn> --attribute-name SignatureVersion --attribute-value 2
    ```
 
+   The topic's default access policy lets SES in the same account publish to it. If events never reach the webhook, add this statement to the topic's access policy, as the SES docs suggest, with `<region>`, `<account id>`, and the topic and configuration set names filled in:
+
+   ```json
+   {
+     "Effect": "Allow",
+     "Principal": { "Service": "ses.amazonaws.com" },
+     "Action": "sns:Publish",
+     "Resource": "arn:aws:sns:<region>:<account id>:nexus-ses-events",
+     "Condition": {
+       "StringEquals": {
+         "AWS:SourceAccount": "<account id>",
+         "AWS:SourceArn": "arn:aws:ses:<region>:<account id>:configuration-set/nexus-events"
+       }
+     }
+   }
+   ```
+
 3. **Configuration set** with an SNS event destination for `BOUNCE` and `COMPLAINT`, pointing at the topic:
 
    ```bash
@@ -56,7 +73,7 @@ Do this once per AWS account, in the region in `AWS_REGION`.
      --attribute-value '{"healthyRetryPolicy": {"numRetries": 50, "numNoDelayRetries": 3, "numMinDelayRetries": 2, "numMaxDelayRetries": 35, "minDelayTarget": 1, "maxDelayTarget": 60, "backoffFunction": "exponential"}}'
    ```
 
-7. **IAM:** the keys in `AWS_ACCESS_KEY_ID` need `ses:SendEmail` and `ses:DeleteSuppressedDestination`.
+7. **IAM:** the keys in `AWS_ACCESS_KEY_ID` need `ses:SendEmail` on both the domain identity and the configuration set (`arn:aws:ses:<region>:<account id>:identity/<domain>` and `...:configuration-set/nexus-events`), and `ses:DeleteSuppressedDestination`.
 
 ## Testing it
 
