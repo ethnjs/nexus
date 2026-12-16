@@ -85,6 +85,7 @@ async def test_send_builds_ses_request(use_settings, ses_factory):
 
     ses_factory.assert_called_once_with("test-access-key", "test-secret-key", "us-west-2", 4)
     ses_factory.return_value.send_email.assert_called_once_with(
+        ReplyToAddresses=["support@nexus.socalscioly.org"],
         FromEmailAddress=settings.email_from_address,
         Destination={"ToAddresses": ["volunteer@example.com"]},
         Content={
@@ -102,13 +103,14 @@ async def test_send_builds_ses_request(use_settings, ses_factory):
     )
 
 
-async def test_send_uses_configuration_set_when_set(use_settings, ses_factory):
-    use_settings(ses_configuration_set="nexus-events")
+async def test_send_uses_configuration_set_and_omits_blank_reply_to(use_settings, ses_factory):
+    use_settings(ses_configuration_set="nexus-events", email_reply_to="")
 
     await email_service._send("volunteer@example.com", "s", "t", "h")
 
     kwargs = ses_factory.return_value.send_email.call_args.kwargs
     assert kwargs["ConfigurationSetName"] == "nexus-events"
+    assert "ReplyToAddresses" not in kwargs
 
 
 @pytest.mark.parametrize("code", [None, "NotFoundException"])

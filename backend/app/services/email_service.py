@@ -261,10 +261,12 @@ async def _send(to: str, subject: str, text: str, html: str) -> str | None:
         if settings.ses_configuration_set
         else {}
     )
+    reply_to = {"ReplyToAddresses": [settings.email_reply_to]} if settings.email_reply_to else {}
     # The lambda builds the cached client in the thread too: creating one reads its model from disk.
     response = await asyncio.to_thread(
         lambda **kwargs: _ses_client().send_email(**kwargs),
         **configuration_set,
+        **reply_to,
         FromEmailAddress=settings.email_from_address,
         Destination={"ToAddresses": [to]},
         Content={
