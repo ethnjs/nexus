@@ -41,7 +41,7 @@ Do this once per AWS account, in the region in `AWS_REGION`.
      --event-destination '{"Enabled": true, "MatchingEventTypes": ["BOUNCE", "COMPLAINT"], "SnsDestination": {"TopicArn": "<topic arn>"}}'
    ```
 
-4. **Backend environment variables:** set `SES_CONFIGURATION_SET=nexus-events` and `SES_SNS_TOPIC_ARN=<topic arn>`, then deploy.
+4. **Backend environment variables:** set `SES_CONFIGURATION_SET=nexus-events` and `SES_SNS_TOPIC_ARN=<topic arn>`, then deploy. Production refuses to start without either.
 5. **Subscribe the backend** to the topic over HTTPS at its public URL, with the trailing slash. The backend confirms the subscription itself and logs `Confirmed SNS subscription`.
 
    ```bash

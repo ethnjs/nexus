@@ -346,7 +346,11 @@ async def test_nexus_dev_logged_not_sent_outside_production(
 
 
 async def test_nexus_dev_sent_in_production(use_settings, ses_factory):
-    use_settings(app_env="production")
+    use_settings(
+        app_env="production",
+        ses_configuration_set="nexus-events",
+        ses_sns_topic_arn="arn:aws:sns:us-west-2:123:ses-events",
+    )
 
     await email_service._send("user1@nexus.dev", "Subject", "Text", "<p></p>")
 

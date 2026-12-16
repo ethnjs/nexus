@@ -58,13 +58,17 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_email_in_production(self) -> Self:
-        # Emails send in the background, so missing keys would otherwise only show in logs.
-        if self.app_env == "production" and not (
-            self.aws_access_key_id and self.aws_secret_access_key
-        ):
-            raise ValueError(
-                "AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY must be set in production"
-            )
+        # Emails send in the background, and bounces arrive only through the configuration set
+        # and topic, so a missing value would otherwise only show in logs.
+        required = {
+            "AWS_ACCESS_KEY_ID": self.aws_access_key_id,
+            "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
+            "SES_CONFIGURATION_SET": self.ses_configuration_set,
+            "SES_SNS_TOPIC_ARN": self.ses_sns_topic_arn,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if self.app_env == "production" and missing:
+            raise ValueError(f"{', '.join(missing)} must be set in production")
         return self
 
 
