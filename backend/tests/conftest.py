@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, text
 from sqlalchemy.orm import Session
 
 from app.core import auth
@@ -403,6 +403,20 @@ def deliver_emails(db: Session) -> None:
     asyncio.run(EmailDrain(interval=0, session_scope=lambda: nullcontext(db)).send_due())
 
 
+def _email_due(db: Session) -> bool:
+    """Whether the drain's claim_next would find a row: queued and due by database time."""
+    from app.models.models import OutboxEmail
+
+    return (
+        db.query(OutboxEmail.id)
+        .filter(
+            OutboxEmail.status == "queued", OutboxEmail.next_attempt_at <= func.clock_timestamp()
+        )
+        .first()
+        is not None
+    )
+
+
 @pytest.fixture
 def hold_emails(monkeypatch):
     """Call it to leave emails in the outbox after each later request, for tests of the queue
@@ -450,8 +464,13 @@ def client(db):
     app.dependency_overrides[get_db] = override_get_db
 
     def deliver(_response) -> None:
-        if _DELIVER["on"]:
+        if not _DELIVER["on"]:
+            return
+        if _email_due(db):
             deliver_emails(db)
+        else:
+            # What the drain's claim_next does when nothing is due, without starting an event loop.
+            db.rollback()
 
     with TestClient(app, raise_server_exceptions=True) as c:
         c.event_hooks["response"].append(deliver)
