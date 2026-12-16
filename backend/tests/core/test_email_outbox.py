@@ -5,6 +5,7 @@ import asyncio
 import time
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
+from email.utils import parseaddr
 
 import pytest
 from botocore.exceptions import ClientError
@@ -12,6 +13,7 @@ from sqlalchemy import func, text
 
 from app.core import email_outbox
 from app.core.auth import create_verification_token
+from app.core.config import get_settings
 from app.core.email_codes import start_challenge
 from app.core.email_outbox import (
     EmailDrain,
@@ -242,6 +244,10 @@ def test_rejected_email_fails_at_once(db, mock_send_email, error):
     assert second.status == "sent"
 
 
+# Read from settings, since a developer's .env may set its own.
+_SENDER = parseaddr(get_settings().email_from_address)[1]
+
+
 @pytest.mark.parametrize(
     "error",
     [
@@ -257,12 +263,12 @@ def test_rejected_email_fails_at_once(db, mock_send_email, error):
         _ses_error(
             "MessageRejected",
             "Email address is not verified. The following identities failed the check in"
-            " region US-WEST-2: noreply@nexus.socalscioly.org",
+            f" region US-WEST-2: {_SENDER}",
         ),
         _ses_error(
             "BadRequestException",
             "Email address is not verified. The following identities failed the check in"
-            " region US-WEST-2: noreply@nexus.socalscioly.org, a@example.com",
+            f" region US-WEST-2: {_SENDER}, a@example.com",
         ),
     ],
 )

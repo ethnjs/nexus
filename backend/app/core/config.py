@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
     aws_region: str = "us-west-2"
-    email_from_address: str = "NEXUS <noreply@nexus.socalscioly.org>"
+    email_from_address: str = "NEXUS <notifications@nexus.socalscioly.org>"
     # Blank sends no Reply-To, so replies go to the From address.
     email_reply_to: str = "support@nexus.socalscioly.org"
     ses_max_send_rate: PositiveFloat = 1.0
