@@ -1,9 +1,7 @@
-from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     Form,
@@ -12,12 +10,11 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel
-from sqlalchemy.orm import Session, sessionmaker
-from starlette.concurrency import run_in_threadpool
+from sqlalchemy.orm import Session
 
 from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
-from app.core.email_suppression import blocks_email
+from app.core.email_outbox import OutboxAudit, queue_email
 from app.core.form import slugify
 from app.core.form.import_inference import field_keys, infer_fields
 from app.core.form.import_sources import (
@@ -49,7 +46,7 @@ from app.core.tournament.permissions import (
     has_permission,
     require_all_permissions,
 )
-from app.db.session import get_db, get_session_factory
+from app.db.session import get_db
 from app.models.models import Form as FormModel
 from app.models.models import FormField, TournamentForm, User
 from app.schemas.form import FormRead
@@ -59,7 +56,7 @@ from app.schemas.form_import import (
     ImportSettingsUpdate,
     ImportSource,
 )
-from app.services.email_service import InvitationKind, send_invitation_emails
+from app.services.email_service import invitation_email
 from app.services.google_import import (
     GoogleImportClient,
     parse_form_url,
@@ -403,65 +400,6 @@ def _preview_members(
             )
 
 
-@dataclass
-class _ImportEmail:
-    email: str
-    name: str
-    # sign_up for an unclaimed account, sign_in for an active one.
-    kind: InvitationKind
-    membership_id: int
-
-
-async def _send_import_emails(
-    session_factory: sessionmaker[Session],
-    tournament_id: int,
-    actor_id: int,
-    tournament_name: str,
-    form_id: str,
-    form_name: str,
-    emails: list[_ImportEmail],
-) -> None:
-    """Sends each person the import added their email, then logs one `import_email_sent` entry
-    per person saying whether it went out. Runs after the response, in its own session."""
-
-    def suppressed() -> set[str]:
-        with session_factory() as db:
-            return {e.email for e in emails if blocks_email(db, e.email, unsolicited=True)}
-
-    skipped = await run_in_threadpool(suppressed)
-    results = iter(
-        await send_invitation_emails(
-            [(e.email, e.kind) for e in emails if e.email not in skipped],
-            tournament_name,
-            f"/forms/{form_id}/view",
-        )
-    )
-    sent = [e.email not in skipped and next(results) for e in emails]
-
-    def log() -> None:
-        with session_factory() as db:
-            for e, ok in zip(emails, sent, strict=True):
-                log_action(
-                    db,
-                    tournament_id,
-                    actor_id,
-                    IMPORT_EMAIL_SENT,
-                    target_type="membership",
-                    target_id=e.membership_id,
-                    extra_data={
-                        "email": e.email,
-                        "name": e.name,
-                        "kind": e.kind,
-                        "status": "sent" if ok else "failed",
-                        "form_id": form_id,
-                        "form_name": form_name,
-                    },
-                )
-            db.commit()
-
-    await run_in_threadpool(log)
-
-
 @router.post(
     "/forms/{form_id}/import/",
     response_model=ImportReport,
@@ -470,13 +408,11 @@ async def _send_import_emails(
     },
 )
 def import_rows(
-    background_tasks: BackgroundTasks,
     dry_run: Annotated[bool, Form()] = True,
     send_emails: Annotated[bool, Form()] = False,
     preview_row: Annotated[int | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
-    session_factory: sessionmaker[Session] = Depends(get_session_factory),
     form: FormModel = Depends(require_import_form),
     google: GoogleImportClient = Depends(get_google_client),
     current_user: User = Depends(get_current_user),
@@ -553,8 +489,8 @@ def import_rows(
     )
     # One entry per person as well, so an admin can trace how someone came to have an account
     # or a membership.
-    emails: list[_ImportEmail] = []
     sign_up = set(result.sign_up_emails)
+    tournament_name = tournament_display_name(form.tournament)
     for person in report.people:
         person_data = {
             "email": person.email,
@@ -588,24 +524,25 @@ def import_rows(
             if person.guest:
                 continue
             assert person.email is not None
-            emails.append(
-                _ImportEmail(
-                    email=person.email,
-                    name=person.name,
-                    kind="sign_up" if person.email in sign_up else "sign_in",
-                    membership_id=membership_id,
+            if send_emails:
+                # sign_up for an unclaimed account, sign_in for an active one.
+                kind = "sign_up" if person.email in sign_up else "sign_in"
+                redirect = f"/forms/{form.id}/view"
+                audit = OutboxAudit(
+                    tournament_id=form.tournament_id,
+                    actor_id=current_user.id,
+                    action=IMPORT_EMAIL_SENT,
+                    target_type="membership",
+                    target_id=membership_id,
+                    extra_data={
+                        "email": person.email,
+                        "name": person.name,
+                        "kind": kind,
+                        "form_id": form.id,
+                        "form_name": form.name,
+                    },
                 )
-            )
+                email = invitation_email(person.email, tournament_name, redirect, kind)
+                queue_email(db, person.email, email, audit=audit)
     db.commit()
-    if send_emails and emails:
-        background_tasks.add_task(
-            _send_import_emails,
-            session_factory,
-            form.tournament_id,
-            current_user.id,
-            tournament_display_name(form.tournament),
-            form.id,
-            form.name,
-            emails,
-        )
     return report

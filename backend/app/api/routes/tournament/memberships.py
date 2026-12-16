@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import null
 from sqlalchemy.exc import IntegrityError
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
+from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocks_email
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
@@ -97,11 +98,7 @@ from app.schemas.tournament.membership import (
     MembersQuery,
 )
 from app.schemas.user import UserFullResponse
-from app.services.email_service import (
-    send_in_background,
-    send_invitation_sign_in_email,
-    send_invitation_sign_up_email,
-)
+from app.services.email_service import invitation_email
 
 
 def _no_membership_response(
@@ -497,7 +494,6 @@ def update_membership(
     tournament_id: int,
     membership_id: int,
     payload: MembershipCoordinatorUpdate,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
@@ -565,19 +561,13 @@ def update_membership(
                 "emailed": emailed,
             },
         )
-    email = m.person.email if m.person is not None else None
-    db.commit()
-
     if emailed:
-        assert invite is not None and email is not None
-        send_in_background(
-            db,
-            background_tasks,
-            send_invitation_sign_up_email if invite == "sign_up" else send_invitation_sign_in_email,
-            email,
-            tournament_display_name(tournament),
-            f"/dashboard/tournaments/{tournament_id}/overview",
-        )
+        assert invite is not None and m.person is not None and m.person.email is not None
+        email = m.person.email
+        redirect = f"/dashboard/tournaments/{tournament_id}/overview"
+        name = tournament_display_name(tournament)
+        queue_email(db, email, invitation_email(email, name, redirect, invite))
+    db.commit()
     return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
 
 

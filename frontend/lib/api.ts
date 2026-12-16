@@ -1786,14 +1786,15 @@ export interface InviteUpdate {
 }
 
 export interface InviteEmailResponse {
-  // "sent" means the email provider accepted it, not that it was delivered.
-  sent: string[];
+  queued: string[];
+  // Addresses that bounced or reported spam before, which are never emailed.
   failed: string[];
 }
 
 export interface InviteEmailRecipient {
   email: string;
-  status: "sent" | "failed";
+  // "sent" means the email provider accepted it, not that it was delivered.
+  status: "queued" | "sent" | "failed";
   join_code_id: number | null;
   join_code: string | null;
   label: string | null;

@@ -1,3 +1,4 @@
+import asyncio
 import os
 import re
 from contextlib import nullcontext
@@ -19,13 +20,13 @@ from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
 from app.core import auth
 from app.core.auth import hash_password
 from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
-from app.db.session import Base, get_db, get_session_factory
+from app.db.session import Base, get_db
 from app.models import models
 from app.models.models import (
     Event,
@@ -383,24 +384,30 @@ def event(event_factory, event_category):
 
 @pytest.fixture(autouse=True)
 def mock_send_email(monkeypatch):
-    """Patches `_send` and `_send_batch`, which every email sender goes through, so tests never
-    send real email. A batch calls the `_send` mock once per message, and an email whose call
-    raises counts as failed, so tests check and fail bulk sends the same way as single ones."""
-    mock = AsyncMock()
-
-    async def send_batch(messages):
-        sent = []
-        for message in messages:
-            try:
-                await mock(*message)
-                sent.append(True)
-            except Exception:
-                sent.append(False)
-        return sent
-
+    """Patches `_send`, the outbox drain's only way to SES, so tests never send real email. The
+    `client` fixture runs the drain after every request, so a route's emails have reached this
+    mock by the time the response does."""
+    mock = AsyncMock(return_value=None)
     monkeypatch.setattr("app.services.email_service._send", mock)
-    monkeypatch.setattr("app.services.email_service._send_batch", send_batch)
     return mock
+
+
+# Whether `client` delivers queued emails after each request; `hold_emails` turns it off.
+_DELIVER = {"on": True}
+
+
+def deliver_emails(db: Session) -> None:
+    """Sends every due email in the outbox through the drain, as the leader would, unpaced."""
+    from app.core.email_outbox import EmailDrain
+
+    asyncio.run(EmailDrain(interval=0, session_scope=lambda: nullcontext(db)).send_due())
+
+
+@pytest.fixture
+def hold_emails(monkeypatch):
+    """Call it to leave emails in the outbox after each later request, for tests of the queue
+    itself. Sign in first, since signing in needs its code delivered."""
+    return lambda: monkeypatch.setitem(_DELIVER, "on", False)
 
 
 async def _refuse_real_discord(self, route, **kwargs):
@@ -441,12 +448,13 @@ def client(db):
             db.expire_all()
 
     app.dependency_overrides[get_db] = override_get_db
-    # Background work's sessions join the test's transaction too, so it rolls back with the rest.
-    app.dependency_overrides[get_session_factory] = lambda: sessionmaker(
-        bind=db.bind, join_transaction_mode="create_savepoint"
-    )
+
+    def deliver(_response) -> None:
+        if _DELIVER["on"]:
+            deliver_emails(db)
 
     with TestClient(app, raise_server_exceptions=True) as c:
+        c.event_hooks["response"].append(deliver)
         yield c
 
     app.dependency_overrides.clear()

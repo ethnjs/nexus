@@ -13,7 +13,7 @@ Links use `FRONTEND_URL`, so they point at `localhost` by default. For samples t
 
 ## How it works
 
-- It calls the real senders in `app/services/email_service.py`, so the output always matches the current templates, subjects, footers, and plain-text bodies.
-- It replaces `_send()` with a function that records each message, so nothing is sent and no API key is needed.
+- It calls the real builders in `app/services/email_service.py` and renders them with `render()`, so the output always matches the current templates, subjects, footers, and plain-text bodies.
+- It never queues or sends anything, so no database or API key is needed.
 - Tokens, recipients, and the tournament name are placeholders.
-- A new email shows up only once it's called in `_render_all()`, so add any new sender there.
+- A new email shows up only once it's listed in `_render_all()`, so add any new builder there.

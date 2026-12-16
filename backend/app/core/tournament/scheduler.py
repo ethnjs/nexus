@@ -14,6 +14,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.core.email_outbox import purge_finished
 from app.core.tournament.archive import archive_tournament
 from app.models.models import Tournament, TournamentTrack
 
@@ -61,7 +62,12 @@ def start_scheduler() -> BackgroundScheduler:
         with SessionLocal() as db:
             archive_ended_tournaments(db)
 
+    def run_purge_job() -> None:
+        with SessionLocal() as db:
+            purge_finished(db)
+
     scheduler = BackgroundScheduler()
     scheduler.add_job(run_archive_job, "cron", minute=5, id="archive_ended_tournaments")
+    scheduler.add_job(run_purge_job, "cron", minute=35, id="purge_email_outbox")
     scheduler.start()
     return scheduler

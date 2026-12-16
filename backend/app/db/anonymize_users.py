@@ -293,9 +293,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"form answers   : {removed} removed, {replaced} scrubbed")
 
         # Prod sessions and pending codes/tokens mean nothing here, and a live
-        # reset token would let someone set a password on the copy. Suppressions hold real emails.
-        db.execute(text("TRUNCATE sessions, verification_tokens, email_codes, email_suppressions"))
-        print("sessions, email codes, verification tokens and email suppressions cleared")
+        # reset token would let someone set a password on the copy. Suppressions and the outbox
+        # hold real emails, and the outbox would send its queued ones from the copy.
+        db.execute(
+            text(
+                "TRUNCATE sessions, verification_tokens, email_codes, email_suppressions,"
+                " email_outbox"
+            )
+        )
+        print("sessions, email codes, verification tokens, suppressions and outbox cleared")
 
         # Linked accounts carry real Discord ids, usernames and Google emails, and server links
         # point at real Discord servers, which a dev bot running on the copy would try to sync.

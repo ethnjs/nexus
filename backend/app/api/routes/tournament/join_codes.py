@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import anyio.from_thread
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
-from app.core.email_suppression import blocks_email
+from app.core.email_outbox import OutboxAudit, queue_email
 from app.core.join_codes import (
     apply_join_code_update,
     deactivate_join_code,
@@ -37,7 +36,14 @@ from app.core.tournament.permissions import (
 )
 from app.core.tournament.roles import validate_rank_bound
 from app.db.session import get_db
-from app.models.models import AuditLogEntry, JoinCode, Tournament, TournamentRole, User
+from app.models.models import (
+    AuditLogEntry,
+    JoinCode,
+    OutboxEmail,
+    Tournament,
+    TournamentRole,
+    User,
+)
 from app.schemas.join_code import (
     InviteEmailCreate,
     InviteEmailRecipient,
@@ -48,7 +54,7 @@ from app.schemas.join_code import (
     JoinCodeUpdate,
 )
 from app.schemas.person import PersonRefResponse
-from app.services.email_service import send_invite_emails
+from app.services.email_service import invite_email
 
 router = APIRouter(prefix="/tournaments", tags=["tournaments"])
 
@@ -287,9 +293,8 @@ def deactivate_tournament_join_code(
 
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/join-codes/{code_id}/emails/ — manage_invites
-# Unlike other email routes, it waits for its sends, because the response and
-# the audit entry say which addresses SES refused or that bounced or complained
-# before. The audit entry is logged even when some sends fail.
+# Queues one email per address. Each gets its invite_email_sent audit entry once
+# it's sent or fails; an address that bounced or complained before fails at once.
 # ---------------------------------------------------------------------------
 @router.post(
     "/{tournament_id}/join-codes/{code_id}/emails/",
@@ -315,39 +320,24 @@ def send_invite_email(
     emails = list(dict.fromkeys(e.lower() for e in payload.emails))
     join_url = f"{get_settings().frontend_url.rstrip('/')}/join?code={join_code.code}"
     role_labels = [r.label for r in join_code.roles if not r.permissions]
-    suppressed = [e for e in emails if blocks_email(db, e, unsolicited=True)]
-    failed = suppressed + anyio.from_thread.run(
-        send_invite_emails,
-        [e for e in emails if e not in suppressed],
-        tournament_display_name(tournament),
-        join_url,
-        role_labels,
-    )
-
-    log_action(
-        db,
-        tournament_id,
-        current_user.id,
-        INVITE_EMAIL_SENT,
+    email = invite_email(tournament_display_name(tournament), join_url, role_labels)
+    audit = OutboxAudit(
+        tournament_id=tournament_id,
+        actor_id=current_user.id,
+        action=INVITE_EMAIL_SENT,
         target_type="join_code",
         target_id=join_code.id,
-        extra_data={
-            "join_code": join_code.code,
-            "label": join_code.label,
-            "recipients": [
-                {"email": e, "status": "failed" if e in failed else "sent"} for e in emails
-            ],
-        },
+        extra_data={"join_code": join_code.code, "label": join_code.label},
     )
-
+    queued = [e for e in emails if queue_email(db, e, email, audit=audit)]
     db.commit()
-    return InviteEmailResponse(sent=[e for e in emails if e not in failed], failed=failed)
+    return InviteEmailResponse(queued=queued, failed=[e for e in emails if e not in queued])
 
 
 # ---------------------------------------------------------------------------
 # GET /tournaments/{tournament_id}/join-codes/emails/ — manage_invites
-# One row per recipient of every invite email, newest first, read from the
-# invite_email_sent audit entries.
+# One row per recipient of every invite email, newest first: those still queued,
+# then the sent and failed ones from their invite_email_sent audit entries.
 # ---------------------------------------------------------------------------
 @router.get("/{tournament_id}/join-codes/emails/", response_model=list[InviteEmailRecipient])
 def list_invite_emails(
@@ -355,6 +345,16 @@ def list_invite_emails(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_INVITES)),
 ):
+    queued = (
+        db.query(OutboxEmail)
+        .filter(
+            OutboxEmail.tournament_id == tournament_id,
+            OutboxEmail.status == "queued",
+            OutboxEmail.audit["action"].as_string() == INVITE_EMAIL_SENT,
+        )
+        .order_by(OutboxEmail.created_at.desc(), OutboxEmail.id.desc())
+        .all()
+    )
     entries = (
         db.query(AuditLogEntry)
         .filter(
@@ -364,31 +364,52 @@ def list_invite_emails(
         .order_by(AuditLogEntry.created_at.desc(), AuditLogEntry.id.desc())
         .all()
     )
-    invite_ids = {e.target_id for e in entries if e.target_id is not None}
+    # (email, status, join code id, extra_data, sender id, sender name, time)
+    rows = [
+        (
+            q.to_email,
+            "queued",
+            q.audit["target_id"],
+            q.audit["extra_data"],
+            q.actor_id,
+            None,
+            q.created_at,
+        )
+        for q in queued
+        if q.audit is not None
+    ] + [
+        (
+            recipient["email"],
+            recipient["status"],
+            entry.target_id,
+            entry.extra_data or {},
+            entry.actor_id,
+            entry.actor_name,
+            entry.created_at,
+        )
+        for entry in entries
+        for recipient in (entry.extra_data or {}).get("recipients", [])
+    ]
+    invite_ids = {row[2] for row in rows if row[2] is not None}
     invite_creators = dict(
         db.query(JoinCode.id, JoinCode.created_by).filter(JoinCode.id.in_(invite_ids)).all()
     )
     people = resolve_person_refs(
-        db,
-        tournament_id,
-        {e.actor_id for e in entries} | set(invite_creators.values()),
+        db, tournament_id, {row[4] for row in rows} | set(invite_creators.values())
     )
     return [
         InviteEmailRecipient(
-            email=recipient["email"],
-            status=recipient["status"],
-            join_code_id=entry.target_id,
-            join_code=(entry.extra_data or {}).get("join_code"),
-            label=(entry.extra_data or {}).get("label"),
+            email=email,
+            status=status_,
+            join_code_id=join_code_id,
+            join_code=extra.get("join_code"),
+            label=extra.get("label"),
             invite_creator=(
-                people[invite_creators[entry.target_id]]
-                if entry.target_id in invite_creators
-                else None
+                people[invite_creators[join_code_id]] if join_code_id in invite_creators else None
             ),
-            sender=people[entry.actor_id],
-            sender_name=entry.actor_name,
-            sent_at=entry.created_at,
+            sender=people[actor_id],
+            sender_name=actor_name,
+            sent_at=at,
         )
-        for entry in entries
-        for recipient in (entry.extra_data or {}).get("recipients", [])
+        for email, status_, join_code_id, extra, actor_id, actor_name, at in rows
     ]

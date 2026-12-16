@@ -5,6 +5,7 @@ covered in tests/api/test_join.py, alongside the chapter case."""
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from botocore.exceptions import ClientError
 
 from app.core.tournament.audit import (
     INVITE_EMAIL_SENT,
@@ -13,7 +14,7 @@ from app.core.tournament.audit import (
     log_action,
 )
 from app.models.models import AuditLogEntry, EmailSuppression, JoinCode, TournamentRole
-from tests.conftest import grant_role, login
+from tests.conftest import deliver_emails, grant_role, login
 
 
 def make_join_code(db, tournament_id, created_by, **kwargs):
@@ -375,30 +376,36 @@ def test_invite_email_sends_to_each_and_logs_audit(
     )
 
     assert response.status_code == 201
-    assert response.json() == {"sent": ["a@example.com", "b@example.com"], "failed": []}
+    assert response.json() == {"queued": ["a@example.com", "b@example.com"], "failed": []}
     assert mock_send_email.call_count == 2
     assert "on NEXUS as Volunteer." in mock_send_email.call_args.args[2]
 
-    entry = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).one()
-    assert entry.target_type == "join_code"
-    assert entry.target_id == join_code.id
-    assert entry.extra_data == {
+    # One entry per email, written once it's sent.
+    entries = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).all()
+    assert {(e.target_type, e.target_id) for e in entries} == {("join_code", join_code.id)}
+    assert sorted(e.extra_data["recipients"][0]["email"] for e in entries) == [
+        "a@example.com",
+        "b@example.com",
+    ]
+    assert entries[0].extra_data == {
         "join_code": "INVITE01",
         "label": "Join code",
         "recipients": [
-            {"email": "a@example.com", "status": "sent"},
-            {"email": "b@example.com", "status": "sent"},
+            {"email": entries[0].extra_data["recipients"][0]["email"], "status": "sent"}
         ],
     }
 
 
-def test_invite_email_partial_failure_reported(client, td_user, td_tournament, db, mock_send_email):
+def test_invite_email_rejected_by_ses_is_logged_failed(
+    client, td_user, td_tournament, db, mock_send_email
+):
     join_code = make_join_code(db, td_tournament.id, td_user.id, code="INVITE02")
     login(client, "td@test.com", "tdpass")
 
     async def flaky_send(to, subject, text, html):
         if to == "bad@example.com":
-            raise RuntimeError("SES rejected this address")
+            error = {"Error": {"Code": "MessageRejected", "Message": "Rejected"}}
+            raise ClientError(error, "SendEmail")
 
     mock_send_email.side_effect = flaky_send
 
@@ -407,10 +414,15 @@ def test_invite_email_partial_failure_reported(client, td_user, td_tournament, d
         json={"emails": ["good@example.com", "bad@example.com"]},
     )
 
-    assert response.status_code == 201
-    assert response.json() == {"sent": ["good@example.com"], "failed": ["bad@example.com"]}
-    entry = db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT).one()
-    assert entry.extra_data["recipients"][1] == {"email": "bad@example.com", "status": "failed"}
+    assert response.json() == {"queued": ["good@example.com", "bad@example.com"], "failed": []}
+    recipients = [
+        e.extra_data["recipients"][0]
+        for e in db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT)
+    ]
+    assert sorted(recipients, key=lambda r: r["email"]) == [
+        {"email": "bad@example.com", "status": "failed"},
+        {"email": "good@example.com", "status": "sent"},
+    ]
 
 
 @pytest.mark.parametrize("reason", ["bounce", "complaint"])
@@ -427,8 +439,14 @@ def test_invite_email_skips_suppressed_address(
     )
 
     assert response.status_code == 201
-    assert response.json() == {"sent": ["ok@example.com"], "failed": ["spam@example.com"]}
+    assert response.json() == {"queued": ["ok@example.com"], "failed": ["spam@example.com"]}
     assert [call.args[0] for call in mock_send_email.call_args_list] == ["ok@example.com"]
+    statuses = {
+        r["email"]: r["status"]
+        for e in db.query(AuditLogEntry).filter_by(action=INVITE_EMAIL_SENT)
+        for r in e.extra_data["recipients"]
+    }
+    assert statuses == {"ok@example.com": "sent", "spam@example.com": "failed"}
 
 
 def test_invite_email_manage_invites_is_enough(client, td_user, other_tournament, db):
@@ -523,8 +541,8 @@ def test_list_invite_emails_one_row_per_recipient(
     rows = client.get(f"/tournaments/{td_tournament.id}/join-codes/emails/").json()
 
     assert [(r["email"], r["join_code"]) for r in rows] == [
-        ("b@example.com", "HIST0002"),
         ("c@example.com", "HIST0002"),
+        ("b@example.com", "HIST0002"),
         ("a@example.com", "HIST0001"),
     ]
     assert rows[0]["join_code_id"] == second.id
@@ -532,6 +550,28 @@ def test_list_invite_emails_one_row_per_recipient(
     assert rows[0]["status"] == "sent"
     assert rows[0]["sender"]["user_id"] == td_user.id
     assert rows[0]["invite_creator"]["user_id"] == td_user.id
+
+
+def test_list_invite_emails_shows_queued_until_sent(
+    client, td_user, td_tournament, db, hold_emails
+):
+    join_code = make_join_code(db, td_tournament.id, td_user.id, code="QUEUED01")
+    login(client, "td@test.com", "tdpass")
+    hold_emails()
+    client.post(_emails_url(td_tournament.id, join_code.id), json={"emails": ["a@example.com"]})
+    url = f"/tournaments/{td_tournament.id}/join-codes/emails/"
+
+    queued = client.get(url).json()
+    assert [(r["email"], r["status"], r["join_code"]) for r in queued] == [
+        ("a@example.com", "queued", "QUEUED01")
+    ]
+    assert queued[0]["sender"]["user_id"] == td_user.id
+
+    deliver_emails(db)
+
+    assert [(r["email"], r["status"]) for r in client.get(url).json()] == [
+        ("a@example.com", "sent")
+    ]
 
 
 def test_list_invite_emails_volunteer_forbidden(client, td_user, other_tournament, db):

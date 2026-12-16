@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from botocore.exceptions import ClientError
 from openpyxl import Workbook
 from sqlalchemy import or_
 
@@ -670,7 +671,8 @@ def test_imported_answers_show_on_members_and_claim_emails(
 
     async def fail_for_other(to, *args):
         if to == "other@test.com":
-            raise RuntimeError("provider down")
+            error = {"Error": {"Code": "MessageRejected", "Message": "Rejected"}}
+            raise ClientError(error, "SendEmail")
 
     mock_send_email.side_effect = fail_for_other
     res = client.post(
@@ -694,7 +696,7 @@ def test_imported_answers_show_on_members_and_claim_emails(
     membership = _member(db, td_tournament, "ann@example.com")
     other_membership = _member(db, td_tournament, "other@test.com")
     # Each person gets their own entries: an account only for the one the import created, and
-    # each email logged after sending, with whether it went out.
+    # each email logged once it's sent or fails for good.
     entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
     logged = {
         (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))

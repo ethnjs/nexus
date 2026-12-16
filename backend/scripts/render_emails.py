@@ -5,13 +5,11 @@
 Run from backend/. See docs/email-previews.md.
 """
 
-import asyncio
 from html import escape
 from pathlib import Path
-from unittest.mock import patch
 
 from app.core.config import get_settings
-from app.services import email_service
+from app.services import email_service as es
 
 OUT = Path(__file__).resolve().parents[1] / "tmp_emails"
 TO = "volunteer@example.com"
@@ -25,31 +23,25 @@ FORM_ID = "AbCdEfGhIjKl"
 Sent = tuple[str, str, str, str]
 
 
-async def _render_all() -> list[Sent]:
-    sent: list[Sent] = []
-
-    async def capture(to: str, subject: str, text: str, html: str) -> None:
-        sent.append((to, subject, text, html))
-
+def _render_all() -> list[Sent]:
     join_url = f"{get_settings().frontend_url.rstrip('/')}/join?code=ABC123"
-    with patch.object(email_service, "_send", capture):
-        await email_service.send_sign_in_code_email(TO, CODE)
-        await email_service.send_sign_up_code_email(TO, CODE)
-        await email_service.send_step_up_code_email(TO, CODE)
-        await email_service.send_email_change_email(NEW, TOKEN)
-        await email_service.send_email_change_requested_notice(OLD, NEW, TOKEN)
-        await email_service.send_password_reset_email(TO, TOKEN)
-        await email_service.send_identity_linked_notice(TO, NEW)
-        await email_service.send_identity_unlinked_notice(TO, NEW)
-        await email_service.send_discord_linked_notice(TO, "tdhandle")
-        await email_service.send_discord_unlinked_notice(TO, "tdhandle")
-        await email_service.send_password_changed_notice(TO)
-        await email_service.send_invite_email(TO, TOURNAMENT, join_url, ["Event Supervisor"])
-        await email_service.send_invitation_sign_up_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view")
-        await email_service.send_invitation_sign_in_email(
-            TO, TOURNAMENT, "/dashboard/tournaments/1"
-        )
-    return sent
+    emails = [
+        (TO, es.sign_in_code_email(CODE)),
+        (TO, es.sign_up_code_email(CODE)),
+        (TO, es.step_up_code_email(CODE)),
+        (NEW, es.email_change_email(TOKEN)),
+        (OLD, es.email_change_requested_notice(NEW, TOKEN)),
+        (TO, es.password_reset_email(TOKEN)),
+        (TO, es.identity_linked_notice(NEW)),
+        (TO, es.identity_unlinked_notice(NEW)),
+        (TO, es.discord_linked_notice("tdhandle")),
+        (TO, es.discord_unlinked_notice("tdhandle")),
+        (TO, es.password_changed_notice()),
+        (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),
+        (TO, es.invitation_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view", "sign_up")),
+        (TO, es.invitation_email(TO, TOURNAMENT, "/dashboard/tournaments/1", "sign_in")),
+    ]
+    return [(to, *es.render(email)) for to, email in emails]
 
 
 def _write_files(sent: list[Sent]) -> None:
@@ -89,7 +81,7 @@ def _write_files(sent: list[Sent]) -> None:
 
 
 def main() -> None:
-    sent = asyncio.run(_render_all())
+    sent = _render_all()
     _write_files(sent)
     print(f"Wrote {len(sent)} emails to {OUT / 'index.html'}")
 

@@ -158,6 +158,62 @@ class EmailSuppression(Base):
 
 
 # ---------------------------------------------------------------------------
+# OutboxEmail — an email waiting for, or finished by, the leader's drain
+# (app/core/email_outbox.py). See docs/email-outbox.md.
+# ---------------------------------------------------------------------------
+class OutboxEmail(Base):
+    __tablename__ = "email_outbox"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    to_email: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(Text)
+    # Hold codes and links, so they're cleared once the row finishes.
+    body_text: Mapped[str | None] = mapped_column(Text)
+    body_html: Mapped[str | None] = mapped_column(Text)
+    # 0 for account email, 1 for invites; the drain sends the lowest first.
+    priority: Mapped[int] = mapped_column(Integer)
+    # A complaint blocks it, as for invites (see EmailSuppression).
+    unsolicited: Mapped[bool] = mapped_column(Boolean)
+    status: Mapped[Literal["queued", "sent", "failed", "skipped"]] = mapped_column(
+        String(16), default="queued"
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    # Database time, as are expires_at and finished_at. A claim moves it forward by the lease.
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(2000))
+    ses_message_id: Mapped[str | None] = mapped_column(String(255))
+    # The code or link the email carries; it's skipped once that's used, replaced, or expired.
+    email_code_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("email_codes.id", ondelete="CASCADE"), index=True
+    )
+    verification_token_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("verification_tokens.id", ondelete="CASCADE"), index=True
+    )
+    # The audit entry the drain writes once the email is sent or fails, for invites and imports:
+    # {"action", "target_type", "target_id", "extra_data"}.
+    tournament_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), index=True
+    )
+    actor_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    audit: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    __table_args__ = (
+        Index(
+            "ix_email_outbox_due",
+            "priority",
+            "next_attempt_at",
+            "id",
+            postgresql_where=text("status = 'queued'"),
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
 # University — canonical lookup table so free-text names ("OSU" vs "Ohio
 # State University") don't fragment. Referenced by both User and Tournament.
 # ---------------------------------------------------------------------------

@@ -21,7 +21,7 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import emailed_code, login
+from tests.conftest import deliver_emails, emailed_code, login
 
 
 def _sent(mock_send_email) -> list[tuple[str, str]]:
@@ -462,6 +462,7 @@ class TestStepUp:
         code = emailed_code()
 
         with TestClient(app) as other:
+            other.event_hooks["response"].append(lambda _: deliver_emails(db))
             login(other, "td@test.com", "tdpass")
             res = other.post("/auth/step-up/verify/", json={"challenge_token": token, "code": code})
             assert res.status_code == 400
@@ -1133,7 +1134,7 @@ class TestRequestPasswordReset:
         mock_send_email.side_effect = RuntimeError("provider down")
         res = client.post("/auth/password/reset/request/", json={"email": "td@test.com"})
         assert res.status_code == 200
-        assert "Background email failed: send_password_reset_email to td@test.com" in caplog.text
+        assert "Email to td@test.com failed, will retry: provider down" in caplog.text
 
     def test_unknown_email_returns_generic_200_no_email_sent(self, client, mock_send_email):
         res = client.post("/auth/password/reset/request/", json={"email": "nobody@test.com"})
