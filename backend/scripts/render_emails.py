@@ -47,6 +47,7 @@ def _render_all() -> list[Sent]:
 def _write_files(sent: list[Sent]) -> None:
     OUT.mkdir(exist_ok=True)
     (OUT / ".gitignore").write_text("*\n", encoding="utf-8")
+    sender = get_settings().email_from_address
     cards = []
     for i, (to, subject, text, body_html) in enumerate(sent, start=1):
         slug = f"{i:02d}"
@@ -55,9 +56,13 @@ def _write_files(sent: list[Sent]) -> None:
             f"To: {to}\nSubject: {subject}\n\n{text}", encoding="utf-8"
         )
         cards.append(
-            f"<section><h2>{escape(subject)}</h2><p>To: {escape(to)}</p>"
-            f'<iframe src="{slug}.html" title="{escape(subject)}"></iframe>'
-            f"<details><summary>Plain text</summary><pre>{escape(text)}</pre></details>"
+            f"<section><h2>{i}. {escape(subject)}</h2>"
+            f'<p class="meta">From: {escape(sender)}<br>To: {escape(to)}</p>'
+            # srcdoc shares this page's origin, so onload can size the frame to fit (src can't on file://).
+            f'<iframe srcdoc="{escape(body_html)}" title="{escape(subject)}" scrolling="no"'
+            " onload=\"this.style.height='0';this.style.height=this.contentDocument.documentElement.scrollHeight+'px'\">"
+            "</iframe>"
+            f"<h3>Plain-text version</h3><pre>{escape(text)}</pre>"
             "</section>"
         )
 
@@ -68,8 +73,20 @@ def _write_files(sent: list[Sent]) -> None:
   main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
   h1 { font-size: 22px; }
   section { margin: 40px 0; }
-  iframe { width: 100%; height: 720px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
-  pre { white-space: pre-wrap; font-size: 13px; }
+  h2 { font-size: 18px; margin-bottom: 4px; }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  .meta { margin: 0 0 12px; font-size: 13px; color: #555; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
+  pre { white-space: pre-wrap; font-size: 12px; margin: 0; padding: 12px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
+  @page { margin: 0.3in; }
+  @media print {
+    body { background: white; }
+    main { padding: 0; }
+    section { margin: 0; break-inside: avoid; }
+    h1 + p { margin-bottom: 8px; }
+    pre { font-size: 11px; }
+    section + section { break-before: page; }
+  }
 </style></head><body><main>
 <h1>NEXUS email previews</h1>
 <p>Placeholder recipient, token, and links. These were not sent.</p>

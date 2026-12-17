@@ -7,7 +7,7 @@ cd backend
 uv run python -m scripts.render_emails
 ```
 
-Open `tmp_emails/index.html` in a browser. It shows every email in its own frame, with the plain-text version underneath. The folder also holds each email's `.html` and `.txt` files, and it's gitignored.
+Open `tmp_emails/index.html` in a browser. It shows every email in its own frame, with the plain-text version underneath. Printing it to PDF puts one email on each page. The folder also holds each email's `.html` and `.txt` files, and it's gitignored.
 
 Links use `FRONTEND_URL`, so they point at `localhost` by default. For samples that show the real domain, run `FRONTEND_URL=https://nexus.socalscioly.org uv run python -m scripts.render_emails`.
 
