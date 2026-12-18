@@ -72,6 +72,8 @@ export default function SecuritySettingsPage() {
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         setErrors((er) => ({ ...er, current_password: error.message }));
+      } else if (error instanceof ApiError && error.status === 422) {
+        setErrors((er) => ({ ...er, new_password: error.message }));
       } else {
         setErrors((er) => ({ ...er, form: "Something went wrong. Try again." }));
       }
