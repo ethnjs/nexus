@@ -95,7 +95,7 @@ function fmtDuration(hours: number): string {
 
 function CodeBadge({ code }: { code: string }) {
   return (
-    <Badge variant="default" className="font-mono">
+    <Badge variant="default" className="font-mono" style={{ textTransform: "none" }}>
       {code}
     </Badge>
   );
