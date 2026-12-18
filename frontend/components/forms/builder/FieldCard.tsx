@@ -13,6 +13,7 @@ import { IconCopy, IconGripVertical, IconTrash } from "@/components/ui/Icons";
 import { RichTextInput } from "@/components/ui/RichTextInput";
 import { Switch } from "@/components/ui/Switch";
 import type { FormQuestionType } from "@/lib/api";
+import { gripRevealProps, splitDragListeners } from "@/lib/dnd";
 import { backwardBranchTargetIds, branchTargetsFor } from "@/lib/forms/branching";
 import { useFieldExtension, useFormBuilderAddon, useOptionLabel } from "@/lib/forms/builderAddon";
 import { type EditableField, switchQuestionType } from "@/lib/forms/editableField";
@@ -257,24 +258,19 @@ export function FieldCard({
     id: field.clientKey,
     disabled: locked,
   });
-  // Translate, not Transform: dnd-kit's transforms carry scaleX/scaleY (the
-  // ratio of another card's rect to this one's), so CSS.Transform would
-  // squish/stretch cards to match whatever they pass over.
-  // While dragging, the visible card is FieldList's DragOverlay copy and this
-  // node stays mounted-but-invisible as the drop slot. It renders the same
-  // compressed preview the overlay does (see the isDragging branch below)
-  // rather than the full card: a tall question left a slot taller than the
-  // viewport, so you couldn't see the gap you were aiming at. FieldList's
-  // MeasuringStrategy.Always keeps dnd-kit's rects honest as that collapses.
+  // Translate, not Transform: the scale dnd-kit derives from another card's
+  // rect would squish this one. While dragging, the overlay is the visible card
+  // and this node is an invisible slot showing the compact preview, since a
+  // tall question's full-height slot hid the gap you were aiming at.
   const sortableStyle = {
     transform: CSS.Translate.toString(transform),
     opacity: isDragging ? 0 : 1,
   };
-  // The grip lives inside the collapsed Card, which has its own onClick to
-  // expand — grabbing the grip shouldn't also trigger that.
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
+  // Grabbing the grip shouldn't also expand the collapsed card.
   const gripProps = {
     ...attributes,
-    ...listeners,
+    ...gripListeners,
     onClick: (e: ReactMouseEvent) => e.stopPropagation(),
   };
 
@@ -335,7 +331,7 @@ export function FieldCard({
     // card's resting offsetTop/offsetHeight — sortable transform/opacity apply
     // one level in rather than on this node directly.
     <div ref={rootRef} data-field-card={field.clientKey} style={{ position: "relative" }}>
-      <div ref={setNodeRef} style={sortableStyle}>
+      <div ref={setNodeRef} {...rowListeners} style={sortableStyle}>
         {isDragging ? (
           <FieldCardDragPreview field={field} />
         ) : expanded ? (
@@ -355,7 +351,6 @@ export function FieldCard({
                 display: "flex",
                 color: "var(--color-text-tertiary)",
                 cursor: "grab",
-                touchAction: "none",
               }}
             >
               <IconGripVertical size={14} style={{ transform: "rotate(90deg)" }} />
@@ -483,8 +478,10 @@ export function FieldCard({
               position: "relative",
             }}
             onClick={locked ? undefined : handleCollapsedClick}
-            onMouseEnter={() => setHovered(true)}
-            onMouseLeave={() => setHovered(false)}
+            // No inputs here, so the mouse drags from anywhere; a click still
+            // expands since the drag waits for 4px. The import footer has dropdowns.
+            {...(addon.FieldFooter ? {} : gripListeners)}
+            {...gripRevealProps(setHovered)}
           >
             <div
               {...gripProps}
@@ -496,7 +493,6 @@ export function FieldCard({
                 display: "flex",
                 color: "var(--color-text-tertiary)",
                 cursor: "grab",
-                touchAction: "none",
                 opacity: hovered && !locked ? 1 : 0,
               }}
             >

@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -25,6 +17,7 @@ import { IconForms, IconGripVertical, IconPlus, IconX } from "@/components/ui/Ic
 import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { ApiError, type FormListItem, tournamentOnboardingApi } from "@/lib/api";
+import { ListDragOverlay, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import { prerequisiteSummary } from "@/lib/forms/prerequisites";
 
 /** The onboarding sequence: add, remove and reorder steps, saved together. */
@@ -61,7 +54,7 @@ export function OnboardingView({
 
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   const addable = forms.filter((f) => f.status !== "archived" && !stepIds.includes(f.id));
 
   function handleDragEnd(event: DragEndEvent) {
@@ -156,7 +149,7 @@ export function OnboardingView({
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
+          collisionDetection={collisionDetection}
           onDragStart={(e) => setActiveId(String(e.active.id))}
           onDragEnd={handleDragEnd}
           onDragCancel={() => setActiveId(null)}
@@ -173,7 +166,7 @@ export function OnboardingView({
               />
             ))}
           </SortableContext>
-          <DragOverlay>
+          <ListDragOverlay>
             {activeId && (
               <div
                 style={{
@@ -187,12 +180,14 @@ export function OnboardingView({
                 {steps.find((f) => f.id === activeId)?.name}
               </div>
             )}
-          </DragOverlay>
+          </ListDragOverlay>
         </DndContext>
       )}
     </FlowPane>
   );
 }
+
+const collisionDetection = withinReach(closestCenter);
 
 const NAME = { fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 500 } as const;
 const HINT = {
@@ -219,10 +214,12 @@ function StepRow({
     id: form.id,
     disabled: locked,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
 
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
         transform: isDragging ? undefined : CSS.Translate.toString(transform),
         transition,
@@ -238,7 +235,7 @@ function StepRow({
         type="button"
         aria-label={`Move ${form.name}`}
         {...attributes}
-        {...listeners}
+        {...gripListeners}
         style={{
           display: "flex",
           padding: "2px",
@@ -246,7 +243,6 @@ function StepRow({
           background: "transparent",
           color: "var(--color-text-tertiary)",
           cursor: locked ? "default" : "grab",
-          touchAction: "none",
           visibility: locked ? "hidden" : "visible",
         }}
       >

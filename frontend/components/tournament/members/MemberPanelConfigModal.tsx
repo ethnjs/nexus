@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -34,6 +27,7 @@ import { Modal } from "@/components/ui/Modal";
 import { Switch } from "@/components/ui/Switch";
 import type { DisplayConfigSection, DisplayConfigSectionCatalogItem } from "@/lib/api";
 import { MEMBERS_PANEL } from "@/lib/displayConfigSurfaces";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import {
   CUSTOM_SECTION_PREFIX,
   DEFAULT_CUSTOM_SECTION_TITLE,
@@ -54,6 +48,8 @@ interface MemberPanelConfigModalProps {
 // derived from the title.
 // What a section's entity chips are, named per section — the catalog only
 // says a field is namespaced, not what kind of thing it is.
+const collisionDetection = withinReach(closestCenter);
+
 const ENTITY_GROUP_LABELS: Record<string, string> = {
   membership: "Tracks",
   assignments: "Tracks",
@@ -101,6 +97,7 @@ function SortableSection({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   // Closed hand from the moment the pointer goes down, not from when the drag
   // actually starts — dnd-kit waits for 4px of travel, and in that gap an
   // open hand reads as a handle that ignored the click. Tracked in state
@@ -122,8 +119,9 @@ function SortableSection({
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
-        transform: CSS.Transform.toString(transform),
+        transform: CSS.Translate.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
         border: "1px solid var(--color-border)",
@@ -135,10 +133,10 @@ function SortableSection({
       {children(
         <span
           {...attributes}
-          {...listeners}
-          onPointerDown={(e) => {
+          {...gripListeners}
+          onMouseDown={(e) => {
             setPressed(true);
-            listeners?.onPointerDown?.(e);
+            gripListeners.onMouseDown?.(e);
           }}
           style={{
             cursor: pressed || isDragging ? "grabbing" : "grab",
@@ -168,7 +166,7 @@ export function MemberPanelConfigModal({
   // The section created by the last "New section" press — it mounts expanded
   // and with its name in edit mode, since naming it is always the next step.
   const [justAdded, setJustAdded] = useState<string | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   // Hidden sections included — one still has to be reachable to turn back on.
   // Run through resolveSections even when a list is saved: that's what drops
@@ -274,7 +272,7 @@ export function MemberPanelConfigModal({
         <div style={{ maxHeight: "60vh", overflowY: "auto", paddingRight: "4px" }}>
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={collisionDetection}
             onDragEnd={handleDragEnd}
           >
             <SortableContext
@@ -526,6 +524,7 @@ export function MemberPanelConfigModal({
                 );
               })}
             </SortableContext>
+            <DragGhost />
           </DndContext>
 
           <Button type="button" variant="secondary" size="sm" onClick={addCustomSection}>

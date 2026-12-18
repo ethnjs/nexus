@@ -21,6 +21,7 @@ import {
   type RoleWithMemberCount,
   rolesApi,
 } from "@/lib/api";
+import { DragGhost } from "@/lib/dnd";
 import { EXTERNAL_ROLE_FIELDS } from "@/lib/exports/externalSystems";
 import {
   defaultNewRoleLabel,
@@ -425,6 +426,7 @@ export default function RoleEditorPage() {
                 />
               </Fragment>
             ))}
+            <DragGhost />
           </DndContext>
         </Card>
 
@@ -521,7 +523,10 @@ const RoleNavRow = memo(function RoleNavRow({
   onSelect,
 }: RoleNavRowProps) {
   const locked = lockReason !== null;
-  const { setGripRef, gripProps, setDropRef, dragStyle } = useRoleRowDrag(role.id, locked);
+  const { setGripRef, gripProps, setDropRef, rowProps, dragStyle } = useRoleRowDrag(
+    role.id,
+    locked,
+  );
 
   const indicatorStyle: React.CSSProperties = dropIndicator
     ? {
@@ -539,7 +544,7 @@ const RoleNavRow = memo(function RoleNavRow({
         setGripRef(node);
         setDropRef(node);
       }}
-      {...(locked ? {} : gripProps)}
+      {...(locked ? {} : { ...gripProps, ...rowProps })}
       type="button"
       onClick={() => onSelect(role.id)}
       style={{

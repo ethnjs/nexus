@@ -4,12 +4,8 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  DragOverlay,
   type DragStartEvent,
   MeasuringStrategy,
-  PointerSensor,
-  useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import { arrayMove, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -30,6 +26,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconForms, IconPlus } from "@/components/ui/Icons";
 import { ApiError, type Form, type FormField, formsApi } from "@/lib/api";
+import { ListDragOverlay, useListSensors, withinReach } from "@/lib/dnd";
 import { deriveBranchingEnabled } from "@/lib/forms/branching";
 import {
   CORE_ONLY,
@@ -60,6 +57,8 @@ const SETTLE_MS = 2000;
 // ResizeObserver bursts that trail it, and stay short enough that the next
 // thing you click still gets followed normally.
 const SCROLL_MUTE_MS = 600;
+
+const collisionDetection = withinReach(closestCenter);
 
 // Strict accordion — expanding a card collapses whatever was previously
 // expanded; only one card is ever in edit mode at a time, and (unlike a
@@ -556,7 +555,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
     validation.clearAll();
   }
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   // The card currently under the cursor — drives the DragOverlay's compressed
   // preview. The real card stays mounted (invisible) so its slot keeps the
   // layout space dnd-kit measured at drag start.
@@ -576,7 +575,8 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
   function handleDragEnd(e: DragEndEvent) {
     const { active, over } = e;
     setDraggingKey(null);
-    if (over && active.id !== over.id) {
+    if (!over) return;
+    if (active.id !== over.id) {
       const oldIndex = fields.findIndex((f) => f.clientKey === active.id);
       const newIndex = fields.findIndex((f) => f.clientKey === over.id);
       if (oldIndex !== -1 && newIndex !== -1)
@@ -639,7 +639,7 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={collisionDetection}
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             onDragCancel={() => setDraggingKey(null)}
@@ -706,9 +706,9 @@ function FieldListBody({ form, lockedReason }: { form: Form; lockedReason?: stri
             {/* dropAnimation off: the default animates the overlay into the
               drop slot's rect, which would stretch this compact preview back
               out to the full card height on release. */}
-            <DragOverlay dropAnimation={null}>
+            <ListDragOverlay dropAnimation={null}>
               {draggingField ? <FieldCardDragPreview field={draggingField} /> : null}
-            </DragOverlay>
+            </ListDragOverlay>
           </DndContext>
         )}
         {confirmingSave && (

@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove } from "@dnd-kit/sortable";
 import { type ReactNode, useState } from "react";
 import { type EditableOption, OptionsEditor } from "@/components/forms/builder/OptionsEditor";
@@ -32,6 +25,7 @@ import type {
   ImportMapping,
   ResolvedShiftOption,
 } from "@/lib/api";
+import { DragGhost, useListSensors, withinReach } from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { type ExtendableField, useFieldExtension } from "@/lib/forms/builderAddon";
 import {
@@ -908,6 +902,8 @@ function QuestionEditBody({
   return <QuestionBody field={field} interactive={false} />;
 }
 
+const collisionDetection = withinReach(closestCenter);
+
 const sectionLabelStyle = {
   fontFamily: "var(--font-sans)",
   fontSize: "11px",
@@ -938,7 +934,7 @@ function GridEditBody({
     { key: "rows", noun: "row", title: "Rows", bullet: "number" },
     { key: "columns", noun: "column", title: "Columns", bullet: multiple ? "checkbox" : "radio" },
   ] as const;
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   // One drag context over both lists, so a row can become a column and back. A list keeps at
   // least one entry, and archived entries stay where they are.
@@ -986,7 +982,11 @@ function GridEditBody({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+      <DndContext
+        sensors={sensors}
+        collisionDetection={collisionDetection}
+        onDragEnd={handleDragEnd}
+      >
         <div style={{ display: "flex", flexWrap: "wrap", gap: "24px" }}>
           {lists.map((list) => (
             <div key={list.key} style={{ flex: "1 1 260px", minWidth: 0 }}>
@@ -1008,6 +1008,7 @@ function GridEditBody({
             </div>
           ))}
         </div>
+        <DragGhost />
       </DndContext>
       {!multiple && (
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>

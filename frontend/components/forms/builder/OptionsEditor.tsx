@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -23,6 +16,13 @@ import { IconGripVertical, IconPlus, IconRestore, IconX } from "@/components/ui/
 import { Input } from "@/components/ui/Input";
 import { RadioCircle } from "@/components/ui/RadioCircle";
 import type { FormFieldOption, FormQuestionType } from "@/lib/api";
+import {
+  DragGhost,
+  gripRevealProps,
+  splitDragListeners,
+  useListSensors,
+  withinReach,
+} from "@/lib/dnd";
 import type { BranchTarget } from "@/lib/forms/branching";
 import { useSuspendCardScroll } from "@/lib/forms/cardScroll";
 import { OTHER_LABEL } from "@/lib/forms/otherAnswer";
@@ -61,6 +61,8 @@ export function bulletTypeFor(questionType: FormQuestionType): BulletType {
 
 // Width every number bullet reserves, whatever number it shows.
 const NUMBER_BULLET_WIDTH = 24;
+
+const collisionDetection = withinReach(closestCenter);
 
 // The bullet's own size, and the row's flex gap before the Input — together
 // they say how far the `extra` block below has to be indented to line up with
@@ -234,7 +236,7 @@ export function OptionsEditor({
   const otherOptions = options.filter((o) => !o.is_archived && o.is_other);
   const archivedOptions = options.filter((o) => o.is_archived);
   const canAddOther = allowOther && !options.some((o) => o.is_other);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
   const bulletType = bulletOverride ?? bulletTypeFor(questionType);
   const Noun = noun[0].toUpperCase() + noun.slice(1);
 
@@ -409,8 +411,13 @@ export function OptionsEditor({
       {sharedDnd ? (
         rows
       ) : (
-        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={collisionDetection}
+          onDragEnd={handleDragEnd}
+        >
           {rows}
+          <DragGhost />
         </DndContext>
       )}
       {!labelsLockedReason && (
@@ -629,6 +636,7 @@ function OptionRow({
     id: option.clientKey,
     disabled: pinned,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   const [hovered, setHovered] = useState(false);
   // Translate, not Transform — CSS.Transform also emits the scaleX/scaleY
   // dnd-kit derives from the hovered row's rect, which squishes the dragged
@@ -656,8 +664,8 @@ function OptionRow({
   return (
     <div
       ref={setNodeRef}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      {...rowListeners}
+      {...gripRevealProps(setHovered)}
       // Pairs with the read-only preview's data-option-value: clicking an
       // option on a collapsed card focuses this row's Input (see FieldCard).
       data-option-value={option.option_id}
@@ -665,8 +673,7 @@ function OptionRow({
     >
       {/* position: relative lives on this row (not the outer column) so the
           grip centers on the row's own height, not the row + extra block
-          together — top: 14px was a stale hardcode from before the row grew
-          a trailing Dropdown. alignItems is flex-start (not center) so an
+          together. alignItems is flex-start (not center) so an
           Input.error message growing this row taller doesn't drag the grip/
           bullet/delete down with it — everything here besides the Input is
           hand-centered against just its 36px (md) box instead. */}
@@ -676,7 +683,7 @@ function OptionRow({
             question label Input above them instead of shifting right. */}
         <span
           {...attributes}
-          {...listeners}
+          {...gripListeners}
           style={{
             position: "absolute",
             left: "-16px",
@@ -687,7 +694,6 @@ function OptionRow({
             color: "var(--color-text-tertiary)",
             opacity: hovered && !pinned ? 1 : 0,
             transition: "opacity 100ms ease",
-            touchAction: "none",
           }}
         >
           <IconGripVertical size={13} />
