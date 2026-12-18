@@ -118,7 +118,7 @@ function InviteRow({
         className="font-mono"
         copyValue={`${typeof window !== "undefined" ? window.location.origin : ""}/join?code=${invite.code}`}
         title="Copy join link"
-        style={{ justifySelf: "center" }}
+        style={{ justifySelf: "center", textTransform: "none" }}
       >
         {invite.code}
       </Badge>
@@ -294,7 +294,9 @@ function SentEmailsTable({ rows }: { rows: InviteEmailRecipient[] }) {
                   </>
                 }
               >
-                <Badge variant="default">{row.join_code}</Badge>
+                <Badge variant="default" style={{ textTransform: "none" }}>
+                  {row.join_code}
+                </Badge>
               </HoverCard>
             )}
             {row.sender.user_id === null ? (

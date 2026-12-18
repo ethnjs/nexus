@@ -17,10 +17,8 @@ from sqlalchemy.orm import Session
 
 from app.models.models import JoinCode
 
-AMBIGUOUS_CHARS = set("0O1I")
-ALLOWED_CHARS = "".join(
-    c for c in string.ascii_uppercase + string.digits if c not in AMBIGUOUS_CHARS
-)
+AMBIGUOUS_CHARS = set("0O1Il")
+ALLOWED_CHARS = "".join(c for c in string.ascii_letters + string.digits if c not in AMBIGUOUS_CHARS)
 
 
 def generate_join_code(length: int = 8) -> str:
@@ -29,7 +27,7 @@ def generate_join_code(length: int = 8) -> str:
 
 
 def find_join_code(db: Session, code: str) -> JoinCode | None:
-    """Look up a join code case-insensitively; codes from before uppercase-only generation are mixed case."""
+    """Look up a join code case-insensitively, so a mixed-case code works however it's typed."""
     return db.query(JoinCode).filter(func.upper(JoinCode.code) == code.upper()).first()
 
 

@@ -60,7 +60,9 @@ export function JoinMethodCell({
         </>
       }
     >
-      <Badge variant="default">{jc.code}</Badge>
+      <Badge variant="default" style={{ textTransform: "none" }}>
+        {jc.code}
+      </Badge>
     </HoverCard>
   );
 }
