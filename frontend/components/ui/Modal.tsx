@@ -46,12 +46,12 @@ export function Modal({
   animateHeight = false,
 }: ModalProps) {
   const modalId = useId();
-  // Close on Escape key
   useEffect(() => {
     // Only the topmost modal answers, so Escape on one opened over another
-    // doesn't close both. A closing modal's ghost copy doesn't count.
+    // doesn't close both. A closing modal's ghost copy doesn't count. A
+    // prevented Escape was handled inside (a dropdown, a list drag).
     function handleKey(e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.defaultPrevented) return;
       const open = document.querySelectorAll<HTMLElement>(".modal-overlay:not(.modal-closing)");
       if (open[open.length - 1]?.dataset.modalId !== modalId) return;
       onClose();

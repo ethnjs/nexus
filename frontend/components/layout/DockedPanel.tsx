@@ -48,7 +48,7 @@ export function DockedPanel({
   useEffect(() => {
     if (!onClose) return;
     function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose?.();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose?.();
     }
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
