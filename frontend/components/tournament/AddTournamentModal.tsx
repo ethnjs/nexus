@@ -478,7 +478,6 @@ export function AddTournamentModal({ onClose, onCreated, initialView }: AddTourn
     <Modal
       title={TITLES[view]}
       onClose={onClose}
-      closeOnOverlayClick={false}
       width={view === "create" && step === 2 && advanced ? 820 : 440}
       onBack={
         view === "choose"

@@ -133,7 +133,7 @@ export function ImportFormModal({ tournamentId, onClose, onCreated }: ImportForm
   }
 
   return (
-    <Modal title="New Import" onClose={onClose} closeOnOverlayClick={false} width={520}>
+    <Modal title="New Import" onClose={onClose} width={520}>
       <form
         onSubmit={handleSubmit}
         noValidate
