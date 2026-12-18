@@ -41,7 +41,7 @@ export function NewFormModal({ tournamentId, onClose, onCreated }: NewFormModalP
   }
 
   return (
-    <Modal title="New Form" onClose={onClose} closeOnOverlayClick={false}>
+    <Modal title="New Form" onClose={onClose}>
       <form
         onSubmit={handleSubmit}
         noValidate
