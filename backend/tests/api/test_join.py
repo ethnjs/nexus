@@ -115,6 +115,14 @@ def test_join_tournament_success_creates_interested_membership(
     assert join_code.use_count == 1
 
 
+def test_join_tournament_code_ignores_case(client, td_user, td_tournament, other_user, db):
+    make_tournament_join_code(db, td_tournament.id, td_user.id, code="MiXed234")
+
+    assert client.get("/join/preview/?code=mixed234").status_code == 200
+    login(client, "other@test.com", "otherpass")
+    assert client.post("/join/?code=MIXED234").status_code == 201
+
+
 def test_join_tournament_grants_invite_roles_tournament_wide(
     client, td_user, td_tournament, other_user, db
 ):

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
 from app.core.discord.marks import mark_users
-from app.core.join_codes import is_join_code_expired
+from app.core.join_codes import find_join_code, is_join_code_expired
 from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, log_action
 from app.core.tournament.memberships import get_membership_by_user
 from app.db.session import get_db
@@ -53,7 +53,7 @@ def preview_join_code(
     message as POST /join/, for the same reason (don't let error specificity
     probe which codes exist).
     """
-    join_code = db.query(JoinCode).filter(JoinCode.code == code).first()
+    join_code = find_join_code(db, code)
     if not join_code or not join_code.is_active or is_join_code_expired(join_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired join code"
@@ -129,7 +129,7 @@ def redeem_join_code(
     to the matching redemption flow based on which target it points to.
     400 if the code is invalid, deactivated, or expired.
     """
-    join_code = db.query(JoinCode).filter(JoinCode.code == code).first()
+    join_code = find_join_code(db, code)
     if not join_code or not join_code.is_active or is_join_code_expired(join_code):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired join code"

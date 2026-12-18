@@ -59,7 +59,7 @@ const TITLES: Record<View, string> = {
 };
 
 const JOIN_FORM_ID = "join-tournament-form";
-const EXAMPLE_CODE = "Xy7kQ2mP";
+const EXAMPLE_CODE = "XY7KQ2MP";
 
 /** The code in a pasted invite: a link's `?code=`, from whatever host it was
  *  copied off, or the text itself when it's a bare code. */

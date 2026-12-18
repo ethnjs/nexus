@@ -87,7 +87,7 @@ def test_create_join_code_creates_record(client, td_user, td_tournament, db):
     assert response.status_code == 201
     data = response.json()
     assert data["label"] == "Volunteer sign-up"
-    assert data["code"]
+    assert data["code"] and data["code"] == data["code"].upper()
     assert data["use_count"] == 0
     assert data["expires_at"] is not None
 
