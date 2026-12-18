@@ -12,17 +12,25 @@ import string
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.models import JoinCode
 
-AMBIGUOUS_CHARS = set("0O1Il")
-ALLOWED_CHARS = "".join(c for c in string.ascii_letters + string.digits if c not in AMBIGUOUS_CHARS)
+AMBIGUOUS_CHARS = set("0O1I")
+ALLOWED_CHARS = "".join(
+    c for c in string.ascii_uppercase + string.digits if c not in AMBIGUOUS_CHARS
+)
 
 
 def generate_join_code(length: int = 8) -> str:
     """Cryptographically secure random alphanumeric code, ambiguous characters excluded."""
     return "".join(secrets.choice(ALLOWED_CHARS) for _ in range(length))
+
+
+def find_join_code(db: Session, code: str) -> JoinCode | None:
+    """Look up a join code case-insensitively; codes from before uppercase-only generation are mixed case."""
+    return db.query(JoinCode).filter(func.upper(JoinCode.code) == code.upper()).first()
 
 
 def is_join_code_expired(join_code: JoinCode) -> bool:
@@ -39,7 +47,7 @@ def get_unique_join_code(db: Session, max_retries: int = 10) -> str:
     """Generate a join code guaranteed unique against JoinCode.code."""
     for _ in range(max_retries):
         code = generate_join_code()
-        if not db.query(JoinCode).filter(JoinCode.code == code).first():
+        if not find_join_code(db, code):
             return code
 
     raise HTTPException(
