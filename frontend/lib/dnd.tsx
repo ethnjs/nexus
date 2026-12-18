@@ -5,6 +5,7 @@ import {
   type DraggableSyntheticListeners,
   DragOverlay,
   type DragOverlayProps,
+  getScrollableAncestors,
   type Modifier,
   MouseSensor,
   type SensorDescriptor,
@@ -67,11 +68,18 @@ export function gripRevealProps(setHovered: (hovered: boolean) => void) {
   };
 }
 
-/** Wraps a collision detector so a pointer far from every drop target hits nothing. */
+/** Wraps a collision detector so a pointer far from every visible drop target hits nothing. */
 export function withinReach(detect: CollisionDetection): CollisionDetection {
   return (args) => {
     const pointer = args.pointerCoordinates;
     if (!pointer) return detect(args);
+    // Rows scrolled out of their list's box don't count toward "near".
+    const node = args.droppableContainers[0]?.node.current;
+    const scroller = node ? getScrollableAncestors(node, 1)[0] : undefined;
+    const visible =
+      scroller && scroller !== document.scrollingElement
+        ? scroller.getBoundingClientRect()
+        : { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
     let top = Infinity;
     let left = Infinity;
     let bottom = -Infinity;
@@ -82,6 +90,10 @@ export function withinReach(detect: CollisionDetection): CollisionDetection {
       bottom = Math.max(bottom, rect.bottom);
       right = Math.max(right, rect.right);
     }
+    top = Math.max(top, visible.top);
+    left = Math.max(left, visible.left);
+    bottom = Math.min(bottom, visible.bottom);
+    right = Math.min(right, visible.right);
     const near =
       pointer.x >= left - DROP_REACH &&
       pointer.x <= right + DROP_REACH &&
