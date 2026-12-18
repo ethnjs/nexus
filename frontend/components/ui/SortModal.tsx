@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  MouseSensor,
-  TouchSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -25,6 +17,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { IconGripVertical, IconX } from "@/components/ui/Icons";
 import { Modal } from "@/components/ui/Modal";
 import { PillMenu } from "@/components/ui/PillMenu";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import type { SortDirection, SortRule } from "@/lib/sorting";
 
 export interface SortFieldOption {
@@ -54,6 +47,8 @@ export interface SortPill {
 
 // Past this many, a pill's menu gets a search box.
 const SEARCHABLE_ABOVE = 8;
+
+const collisionDetection = withinReach(closestCenter);
 
 /** The option a stored field belongs to: itself, or the category it narrows. */
 function optionFor(fields: SortFieldOption[], field: string): SortFieldOption | undefined {
@@ -125,11 +120,13 @@ function SortRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
-        transform: CSS.Transform.toString(transform),
+        transform: CSS.Translate.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
         display: "flex",
@@ -145,7 +142,7 @@ function SortRow({
       {children(
         <span
           {...attributes}
-          {...listeners}
+          {...gripListeners}
           title="Drag to reorder"
           style={{
             display: "flex",
@@ -181,12 +178,7 @@ export function SortModal({
 }: SortModalProps) {
   const [draft, setDraft] = useState<SortRule[]>(rules);
 
-  // Same split as RankedList's: a 4px pointer threshold is indistinguishable
-  // from the start of a scroll on a phone, so touch waits for a press.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-  );
+  const sensors = useListSensors();
 
   // Pills sit on the picker's line, so a surface that has them gets the room;
   // a plain one (events, shifts) keeps the narrow modal.
@@ -217,7 +209,7 @@ export function SortModal({
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCenter}
+            collisionDetection={collisionDetection}
             onDragEnd={handleDragEnd}
           >
             <SortableContext
@@ -359,6 +351,7 @@ export function SortModal({
                 );
               })}
             </SortableContext>
+            <DragGhost />
           </DndContext>
         )}
 

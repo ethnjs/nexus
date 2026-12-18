@@ -5,10 +5,7 @@ import {
   DndContext,
   type DragEndEvent,
   type DragOverEvent,
-  PointerSensor,
   useDroppable,
-  useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import {
   arrayMove,
@@ -17,7 +14,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { type CSSProperties, type ReactNode, useCallback, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
@@ -37,6 +34,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { Modal } from "@/components/ui/Modal";
 import { SplitButton } from "@/components/ui/SplitButton";
 import { ApiError, type FilterCondition, type FilterGroup, type SavedFilter } from "@/lib/api";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import {
   conditionProblem,
   type FilterField,
@@ -72,6 +70,8 @@ interface Draft {
   op: Join;
   items: DraftItem[];
 }
+
+const collisionDetection = withinReach(closestCorners);
 
 const MIN_WIDTH = 720;
 const MAX_WIDTH = 1440;
@@ -344,16 +344,16 @@ function useSortableItem(id: string) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   const grip = (
     <span
       {...attributes}
-      {...listeners}
+      {...gripListeners}
       title="Drag to move"
       style={{
         display: "flex",
         cursor: "grab",
         color: "var(--color-text-tertiary)",
-        touchAction: "none",
       }}
     >
       <IconGripVertical size={13} />
@@ -361,6 +361,7 @@ function useSortableItem(id: string) {
   );
   return {
     setNodeRef,
+    rowListeners,
     grip,
     // Translate, not Transform: rows differ in height, and the scale dnd-kit
     // derives from that would squash the one being dragged.
@@ -373,9 +374,9 @@ function useSortableItem(id: string) {
 }
 
 function SortableRow({ id, render }: { id: string; render: (grip: ReactNode) => ReactNode }) {
-  const { setNodeRef, grip, style } = useSortableItem(id);
+  const { setNodeRef, rowListeners, grip, style } = useSortableItem(id);
   return (
-    <div ref={setNodeRef} style={style}>
+    <div ref={setNodeRef} {...rowListeners} style={style}>
       {render(grip)}
     </div>
   );
@@ -426,13 +427,14 @@ function SortableGroup({
     inGroup?: boolean,
   ) => ReactNode;
 }) {
-  const { setNodeRef, grip, style } = useSortableItem(group.id);
+  const { setNodeRef, rowListeners, grip, style } = useSortableItem(group.id);
   // Lets a row be dropped into the group, empty or not.
   const { setNodeRef: setInsideRef, isOver } = useDroppable({ id: `${INSIDE}${group.id}` });
 
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       className={styles.group}
       style={{ ...style, display: "flex", gap: "8px", alignItems: "flex-start" }}
     >
@@ -560,7 +562,7 @@ export function FilterBuilderModal<Row>({
   const allFields = fields as FilterField<never>[];
   const byKey = useMemo(() => fieldMap(allFields), [allFields]);
   const fieldItems = useMemo(() => fieldPickerItems(allFields), [allFields]);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   const [draft, setDraft] = useState<Draft>(() => toDraft(filter));
   const [loadedId, setLoadedId] = useState<number | undefined>(
@@ -664,8 +666,18 @@ export function FilterBuilderModal<Row>({
     });
   }
 
+  // onDragOver moves rows between lists mid-drag, so a cancelled drag puts them back.
+  const itemsAtDragStart = useRef<Draft["items"] | null>(null);
+  function restoreDragStart() {
+    const items = itemsAtDragStart.current;
+    if (items) setDraft((prev) => ({ ...prev, items }));
+  }
+
   function onDragEnd({ active: dragged, over }: DragEndEvent) {
-    if (!over) return;
+    if (!over) {
+      restoreDragStart();
+      return;
+    }
     const id = String(dragged.id);
     setDraft((prev) => {
       let overId = String(over.id);
@@ -803,9 +815,13 @@ export function FilterBuilderModal<Row>({
         ) : (
           <DndContext
             sensors={sensors}
-            collisionDetection={closestCorners}
+            collisionDetection={collisionDetection}
+            onDragStart={() => {
+              itemsAtDragStart.current = draft.items;
+            }}
             onDragOver={onDragOver}
             onDragEnd={onDragEnd}
+            onDragCancel={restoreDragStart}
           >
             <SortableContext
               items={draft.items.map((item) => item.id)}
@@ -836,6 +852,7 @@ export function FilterBuilderModal<Row>({
                 })}
               </div>
             </SortableContext>
+            <DragGhost />
           </DndContext>
         )}
         {/* Below the rows, so its list opens over the footer rather than over

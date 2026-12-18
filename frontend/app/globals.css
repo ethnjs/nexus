@@ -422,3 +422,17 @@ a[href] {
     transition: none;
   }
 }
+
+/* While a list row is dragged: grabbing over a drop target, not-allowed where release cancels. */
+html[data-list-drag] * {
+  /* biome-ignore lint/complexity/noImportantStyles: grips and buttons set their cursor inline */
+  cursor: inherit !important;
+}
+
+html[data-list-drag="drop"] {
+  cursor: grabbing;
+}
+
+html[data-list-drag="cancel"] {
+  cursor: not-allowed;
+}

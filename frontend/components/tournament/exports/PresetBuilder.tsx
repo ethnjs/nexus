@@ -1,13 +1,6 @@
 "use client";
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
+import { closestCenter, DndContext, type DragEndEvent } from "@dnd-kit/core";
 import {
   arrayMove,
   SortableContext,
@@ -31,6 +24,7 @@ import type {
   ExportPresetColumn,
   ExportRowType,
 } from "@/lib/api";
+import { DragGhost, splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
 import { columnMode, type ExportColumn, type ExportColumnGroup } from "@/lib/exports/columns";
 
 /** A custom preset being edited. row_type starts null: there's no default,
@@ -43,6 +37,8 @@ export interface BuilderDraft {
   include_header: boolean;
   output_type: ExportOutput;
 }
+
+const collisionDetection = withinReach(closestCenter);
 
 const ROW_TYPE_OPTIONS = [
   { value: "member", label: "Per member", description: "One row per person" },
@@ -93,7 +89,7 @@ export function PresetBuilder({
   onTrackChange,
 }: PresetBuilderProps) {
   const selected = new Set(draft.columns.map((c) => c.key));
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useListSensors();
 
   function changeRowType(rowType: ExportRowType) {
     if (rowType === draft.row_type) return;
@@ -178,7 +174,7 @@ export function PresetBuilder({
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <DndContext
                 sensors={sensors}
-                collisionDetection={closestCenter}
+                collisionDetection={collisionDetection}
                 onDragEnd={handleDragEnd}
               >
                 <SortableContext
@@ -196,6 +192,7 @@ export function PresetBuilder({
                     />
                   ))}
                 </SortableContext>
+                <DragGhost />
               </DndContext>
               <Popover
                 trigger={
@@ -262,6 +259,7 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: column.key,
   });
+  const { rowListeners, gripListeners } = splitDragListeners(listeners);
   // Closed hand from pointer-down, not from when the drag starts 4px later —
   // an open hand in that gap reads as a handle that ignored the click.
   const [pressed, setPressed] = useState(false);
@@ -279,6 +277,7 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
   return (
     <div
       ref={setNodeRef}
+      {...rowListeners}
       style={{
         display: "flex",
         alignItems: "center",
@@ -288,17 +287,17 @@ function ColumnRow({ column, resolved, fixed, onMode, onRemove }: ColumnRowProps
         border: "1px solid var(--color-border)",
         borderRadius: "var(--radius-md)",
         background: "var(--color-bg)",
-        transform: CSS.Transform.toString(transform),
+        transform: CSS.Translate.toString(transform),
         transition,
         opacity: isDragging ? 0.5 : 1,
       }}
     >
       <span
         {...attributes}
-        {...listeners}
-        onPointerDown={(e) => {
+        {...gripListeners}
+        onMouseDown={(e) => {
           setPressed(true);
-          listeners?.onPointerDown?.(e);
+          gripListeners.onMouseDown?.(e);
         }}
         title="Drag to reorder"
         style={{

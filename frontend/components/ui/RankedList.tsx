@@ -4,13 +4,9 @@ import {
   closestCenter,
   DndContext,
   type DragEndEvent,
-  DragOverlay,
   type DragStartEvent,
   KeyboardSensor,
-  MouseSensor,
-  TouchSensor,
   useSensor,
-  useSensors,
 } from "@dnd-kit/core";
 import {
   arrayMove,
@@ -24,6 +20,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import { IconX } from "@/components/ui/Icons";
+import { ListDragOverlay, useListSensors, withinReach } from "@/lib/dnd";
 
 export interface RankedListOption {
   value: string;
@@ -50,6 +47,8 @@ interface RankedListProps {
 
 const ROW_HEIGHT = "36px";
 
+const collisionDetection = withinReach(closestCenter);
+
 // One combobox to add your Nth choice (search a pool of up to dozens of
 // options — event_preference can run to 40+), with the picks so far shown
 // as a numbered, drag-reorderable list below. Order-of-adding IS the rank,
@@ -66,16 +65,8 @@ export function RankedList({
   locked = false,
   error,
 }: RankedListProps) {
-  // Split sensors rather than one PointerSensor. A PointerSensor arms on a
-  // 4px move, which on a phone is indistinguishable from the start of a
-  // scroll — paired with touch-action:none on each row (below) that made a
-  // long ranked list impossible to scroll past, since every drag on it was
-  // captured as a reorder. Touch now needs a 200ms press first, so a flick
-  // scrolls the page and a hold starts a drag.
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 6 } }),
-    // A focused pick reorders with Space to lift, arrows to move, Space to drop.
+  // A focused pick reorders with Space to lift, arrows to move, Space to drop.
+  const sensors = useListSensors(
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const [draft, setDraft] = useState("");
@@ -135,7 +126,7 @@ export function RankedList({
     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       <DndContext
         sensors={sensors}
-        collisionDetection={closestCenter}
+        collisionDetection={collisionDetection}
         onDragStart={handleDragStart}
         onDragEnd={handleDragEnd}
         onDragCancel={() => setActiveId(null)}
@@ -153,13 +144,9 @@ export function RankedList({
             />
           ))}
         </SortableContext>
-        {/* Rendered in a portal at document.body and positioned via
-            position:fixed, so the dragged pill following the cursor never
-            expands this container's (or the page's) scrollable area — the
-            bug with translating the in-flow row itself to track the
-            pointer, which the browser counts as scrollable overflow and
-            keeps growing as you drag past the list's edges. */}
-        <DragOverlay>{activeId && <RowPill label={labelFor(activeId)} dragging />}</DragOverlay>
+        <ListDragOverlay>
+          {activeId && <RowPill label={labelFor(activeId)} dragging />}
+        </ListDragOverlay>
       </DndContext>
       {!locked && picked.length < ranks && (remainingOptions.length > 0 || error) && (
         <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
@@ -301,13 +288,9 @@ function RankedRow({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: value,
   });
-  // Translate, not Transform — CSS.Transform also emits the scaleX/scaleY
-  // dnd-kit derives from the hovered row's rect, which squishes a dragged
-  // row if rows ever differ in height (same reasoning as OptionsEditor's
-  // own row list). The dragged row itself is left in place at opacity 0
-  // (its real visual is the DragOverlay clone above) rather than translated
-  // to follow the cursor — translating an in-flow element far enough grows
-  // the page's scrollable area without bound, which is the bug this avoids.
+  // Translate, not Transform: the scale dnd-kit derives from the hovered
+  // row's rect would squish a dragged row if rows differ in height. The
+  // dragged row stays in place, hidden; the overlay is what follows the pointer.
   const style = {
     transform: isDragging ? undefined : CSS.Translate.toString(transform),
     transition,
