@@ -521,6 +521,7 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
     response_model=MessageResponse,
     responses={
         401: {"description": "Current password is incorrect"},
+        422: {"description": "New password is the same as the current one"},
     },
 )
 def change_password(
@@ -533,6 +534,11 @@ def change_password(
     """Authenticated password change — requires current_password to match before setting new_password."""
     if not user.hashed_password or not verify_password(body.current_password, user.hashed_password):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect")
+    if body.new_password == body.current_password:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "New password must be different from your current password.",
+        )
 
     user.hashed_password = hash_password(body.new_password)
     db.commit()

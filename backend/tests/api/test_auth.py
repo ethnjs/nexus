@@ -1063,16 +1063,19 @@ class TestChangePassword:
         )
         assert res.status_code == 401
 
-    def test_new_password_same_as_current_rejected(self, client, td_user):
-        login(client, "td@test.com", "tdpass")
+    def test_new_password_same_as_current_rejected(self, client, db, td_user):
+        td_user.hashed_password = hash_password(VALID_PASSWORD)
+        db.commit()
+        login(client, "td@test.com", VALID_PASSWORD)
         res = client.post(
             "/auth/password/change/",
             json={
-                "current_password": "tdpass",
-                "new_password": "tdpass",
+                "current_password": VALID_PASSWORD,
+                "new_password": VALID_PASSWORD,
             },
         )
         assert res.status_code == 422
+        assert res.json()["detail"] == "New password must be different from your current password."
 
     def test_weak_new_password_rejected(self, client, td_user):
         login(client, "td@test.com", "tdpass")

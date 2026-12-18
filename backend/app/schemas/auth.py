@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.user import AdminUserSlimResponse
 
@@ -178,12 +178,6 @@ class PasswordChangeRequest(BaseModel):
     @classmethod
     def check_new_password(cls, password: str) -> str:
         return validate_password_strength(password)
-
-    @model_validator(mode="after")
-    def check_new_differs_from_current(self) -> "PasswordChangeRequest":
-        if self.current_password == self.new_password:
-            raise ValueError("New password must be different from current password.")
-        return self
 
 
 class PasswordResetRequest(BaseModel):
