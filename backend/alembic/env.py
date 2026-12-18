@@ -6,6 +6,7 @@ Alembic env.py — configured for Nexus.
 - Supports both offline (SQL dump) and online (live DB) migration modes
 """
 
+import logging
 from logging.config import fileConfig
 
 from alembic import context
@@ -22,11 +23,9 @@ settings = get_settings()
 # Alembic Config object — provides access to alembic.ini values
 config = context.config
 
-# Wire up Python logging from alembic.ini.
-# disable_existing_loggers must be False: init_db() runs this inside the app's
-# startup lifespan, and the default (True) would disable every logger not named
-# in alembic.ini — including uvicorn.access, silencing the request log.
-if config.config_file_name is not None:
+# Only for the alembic CLI: when the app migrates at startup (init_db), logging is already set up,
+# and alembic.ini's root handler would print everything after it in a second format.
+if config.config_file_name is not None and not logging.getLogger().handlers:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Override sqlalchemy.url with value from .env

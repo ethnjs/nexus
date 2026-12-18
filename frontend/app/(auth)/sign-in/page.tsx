@@ -4,11 +4,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, apiErrorCode, authApi, type CodeChallenge, onLocalClock } from "@/lib/api";
 import {
+  googleAuthErrorMessage,
   leaveForAgeRestriction,
   safeRedirectPath,
   takeLinkedEmail,
@@ -16,6 +18,7 @@ import {
 } from "@/lib/auth";
 import { loadOpenChallenge, saveChallenge } from "@/lib/codeChallengeStore";
 import { useIsClient } from "@/lib/useIsClient";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 
 export default function SignInPage() {
   // The content's first render reads the URL fragment, which the server never sees.
@@ -73,6 +76,7 @@ function SignInContent() {
 
   const router = useRouter();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
+  const googleError = googleAuthErrorMessage(useOneTimeParams("error").error);
   const storageKey = challengeKey(email);
 
   useEffect(() => {
@@ -161,6 +165,22 @@ function SignInContent() {
   return (
     <div style={{ width: "100%" }}>
       <AuthHeading title="Welcome back" subtitle="Sign in to your account." />
+
+      {googleError && (
+        <p
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "14px",
+            color: "var(--color-danger)",
+            margin: "0 0 20px",
+            textAlign: "center",
+          }}
+        >
+          {googleError}
+        </p>
+      )}
+
+      <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
 
       <form
         // Remounts once the linked email is read, so the password field takes focus.

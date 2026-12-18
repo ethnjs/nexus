@@ -630,12 +630,14 @@ def list_my_identities(
     response_model=MessageResponse,
     responses={
         400: {"description": "No password set, or Google is not connected"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
     },
 )
 def unlink_google(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
 ):
     row = (
         db.query(OAuthIdentity)
@@ -644,7 +646,7 @@ def unlink_google(
     )
     if row is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Google is not connected")
-    if not user.hashed_password:
+    if not user.has_password:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )

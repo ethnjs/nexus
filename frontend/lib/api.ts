@@ -263,6 +263,7 @@ export interface UserMeSlim extends AdminUserSlim {
   is_profile_complete: boolean;
   is_onboarding_complete: boolean;
   needs_parent_consent: boolean;
+  has_password: boolean;
 }
 
 // Matches UserFullResponse — slim + profile fields. No account-internal
@@ -420,6 +421,16 @@ export const authApi = {
   confirmPasswordReset: (token: string, newPassword: string) =>
     api.post<void>("/auth/password/reset/confirm/", { token, new_password: newPassword }),
 
+  setPassword: (newPassword: string) =>
+    api.post<void>("/auth/password/set/", { new_password: newPassword }),
+
+  // Full navigation, not fetch — the backend answers with a redirect to Google.
+  googleStartUrl: (redirect?: string | null) =>
+    `${API_BASE}/auth/oauth/google/start/${redirect ? `?${new URLSearchParams({ redirect })}` : ""}`,
+
+  // Send the browser to the returned Google URL; Google comes back to Security settings.
+  startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),
+
   revertEmailChange: (token: string, newPassword: string) =>
     api.post<void>("/auth/email/revert/", { token, new_password: newPassword }),
 
@@ -454,6 +465,7 @@ export const usersApi = {
   // GET /users/me/ (default) — matches UserMeSlimResponse
   me: () => api.get<UserMeSlim>("/users/me/"),
   identities: () => api.get<OAuthIdentity[]>("/users/me/identities/"),
+  unlinkGoogle: () => api.delete<void>("/users/me/identities/google/"),
   unlinkDiscord: () => api.delete<void>("/users/me/identities/discord/"),
   // GET /users/me/?full=true — matches UserMeFullResponse
   meFull: () => api.get<UserMeFull>("/users/me/?full=true"),

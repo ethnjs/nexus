@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { CredentialsForm } from "@/components/auth/CredentialsForm";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { TermsAgreement } from "@/components/auth/TermsAgreement";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
@@ -89,6 +90,7 @@ function SignUpContent() {
             title="Create your account"
             subtitle="Volunteer at tournaments, or run your own."
           />
+          <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
           <CredentialsForm
             // Remounts once the linked email is read, so the password field takes focus.
             key={linkedEmail ?? ""}
