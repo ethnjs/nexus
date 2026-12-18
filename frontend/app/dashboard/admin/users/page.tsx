@@ -259,9 +259,11 @@ function UserRow({
       </HoverCard>
 
       {/* What the backend refuses on your own account is disabled on your row,
-          rather than letting a click come back a 400. */}
+          rather than letting a click come back a 400. The empty title stops the
+          row's "Open profile" from showing on these controls and the menu. */}
       <div
         style={{ display: "flex", justifyContent: "center", gap: "4px" }}
+        title=""
         onClick={(e) => e.stopPropagation()}
       >
         {isActive ? (
