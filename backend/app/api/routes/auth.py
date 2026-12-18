@@ -2,7 +2,6 @@ from datetime import UTC, datetime
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Cookie,
     Depends,
     HTTPException,
@@ -40,6 +39,8 @@ from app.core.email_codes import (
     start_challenge,
     verify_challenge,
 )
+from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.users import (
     check_if_email_exists,
@@ -67,26 +68,25 @@ from app.schemas.auth import (
 )
 from app.schemas.user import AdminUserSlimResponse
 from app.services.email_service import (
-    send_email_change_email,
-    send_email_change_requested_notice,
-    send_in_background,
-    send_password_changed_notice,
-    send_password_reset_email,
-    send_sign_in_code_email,
-    send_sign_up_code_email,
-    send_step_up_code_email,
+    email_change_email,
+    email_change_requested_notice,
+    password_changed_notice,
+    password_reset_email,
+    sign_in_code_email,
+    sign_up_code_email,
+    step_up_code_email,
 )
 
 router = APIRouter(tags=["auth"])
 
-CODE_SENDERS = {
-    "sign_in": send_sign_in_code_email,
-    "sign_up": send_sign_up_code_email,
-    "step_up": send_step_up_code_email,
+CODE_EMAILS = {
+    "sign_in": sign_in_code_email,
+    "sign_up": sign_up_code_email,
+    "step_up": step_up_code_email,
 }
 
 
-def _challenge_response(raw_token: str, row: EmailCode) -> CodeChallengeResponse:
+def _challenge_response(raw_token: str, row: EmailCode, sent: bool) -> CodeChallengeResponse:
     now = datetime.now(UTC)
     can_resend_at = row.last_sent_at + RATE_LIMIT_WINDOW
     return CodeChallengeResponse(
@@ -95,6 +95,7 @@ def _challenge_response(raw_token: str, row: EmailCode) -> CodeChallengeResponse
         can_resend_at=can_resend_at,
         expires_in=max(0, int((row.expires_at - now).total_seconds())),
         resend_in=max(0, int((can_resend_at - now).total_seconds())),
+        email_undeliverable=not sent,
     )
 
 
@@ -116,7 +117,6 @@ def login(
     body: LoginRequest,
     request: Request,
     response: Response,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """
@@ -169,8 +169,9 @@ def login(
         return LoginResponse(code_required=False, user=AdminUserSlimResponse.model_validate(user))
 
     raw_token, code, row = start_challenge(db, "sign_in", user=user, email=user.email)
-    send_in_background(background_tasks, send_sign_in_code_email, user.email, code)
-    return LoginResponse(code_required=True, challenge=_challenge_response(raw_token, row))
+    sent = queue_email(db, user.email, sign_in_code_email(code), email_code=row)
+    db.commit()
+    return LoginResponse(code_required=True, challenge=_challenge_response(raw_token, row, sent))
 
 
 @router.post(
@@ -190,10 +191,12 @@ def verify_code(
     """
     Finishes a sign-in or sign-up with the emailed code. A sign-up creates the account here, or
     takes over an existing account that has no password yet, such as one a tournament imported.
-    Sets an httpOnly session cookie on success and marks the email verified. Five wrong guesses
-    at one code end the challenge.
+    Sets an httpOnly session cookie on success and marks the email verified, unless the code
+    came from an admin. Five wrong guesses at one code end the challenge.
     """
-    row = verify_challenge(db, body.challenge_token, body.code, purposes=("sign_in", "sign_up"))
+    row, via_admin_code = verify_challenge(
+        db, body.challenge_token, body.code, purposes=("sign_in", "sign_up")
+    )
 
     if row.purpose == "sign_up":
         claimable = find_claimable_user(db, row.email)
@@ -215,7 +218,8 @@ def verify_code(
         if found is None:
             raise HTTPException(400, "This code has expired. Start again to get a new one.")
         user = found
-    user.email_verified = True
+    if not via_admin_code:
+        user.email_verified = True
 
     raw_token = create_session(
         db,
@@ -239,13 +243,13 @@ def verify_code(
 )
 def resend_code(
     body: CodeResendRequest,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Emails a new code for a challenge. The old code stops working; the expiry doesn't move."""
     code, row = resend_challenge(db, body.challenge_token)
-    send_in_background(background_tasks, CODE_SENDERS[row.purpose], row.email, code)
-    return _challenge_response(body.challenge_token, row)
+    sent = queue_email(db, row.email, CODE_EMAILS[row.purpose](code), email_code=row)
+    db.commit()
+    return _challenge_response(body.challenge_token, row, sent)
 
 
 @router.post("/auth/logout/", status_code=status.HTTP_200_OK)
@@ -281,9 +285,7 @@ def logout(
         429: {"description": "Sign-up code sent too recently"},
     },
 )
-def register(
-    body: RegisterRequest, background_tasks: BackgroundTasks, db: Session = Depends(get_db)
-):
+def register(body: RegisterRequest, db: Session = Depends(get_db)):
     """
     Starts a sign-up: emails a 6-digit code to the address and returns a challenge. The account
     is created, verified, and signed in by POST /auth/code/verify/. Until then nothing reserves
@@ -296,8 +298,9 @@ def register(
     raw_token, code, row = start_challenge(
         db, "sign_up", email=email, hashed_password=hash_password(body.password)
     )
-    send_in_background(background_tasks, send_sign_up_code_email, email, code)
-    return _challenge_response(raw_token, row)
+    sent = queue_email(db, email, sign_up_code_email(code), email_code=row)
+    db.commit()
+    return _challenge_response(raw_token, row, sent)
 
 
 # ---------------------------------------------------------------------------
@@ -311,7 +314,6 @@ def register(
     responses={429: {"description": "Code sent too recently"}},
 )
 def start_step_up(
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -323,8 +325,9 @@ def start_step_up(
     raw_token, code, row = start_challenge(
         db, "step_up", user=user, session=session, email=user.email
     )
-    send_in_background(background_tasks, send_step_up_code_email, user.email, code)
-    return _challenge_response(raw_token, row)
+    sent = queue_email(db, user.email, step_up_code_email(code), email_code=row)
+    db.commit()
+    return _challenge_response(raw_token, row, sent)
 
 
 @router.post(
@@ -379,6 +382,7 @@ def get_pending_email_change_route(
     status_code=status.HTTP_200_OK,
     response_model=EmailPendingChangeResponse,
     responses={
+        400: {"description": "Email to the new address has bounced"},
         403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
         409: {"description": "Email already registered to another account"},
         429: {"description": "Email change requested too recently"},
@@ -386,7 +390,6 @@ def get_pending_email_change_route(
 )
 def request_email_change(
     body: EmailChangeRequest,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     _: UserSession = Depends(require_recent_code),
     db: Session = Depends(get_db),
@@ -397,6 +400,12 @@ def request_email_change(
     confirmed. Call again with the same new_email to resend.
     """
     check_if_email_exists(db, body.new_email, exclude_user_id=user.id)
+    if blocking_suppression(db, body.new_email):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Email to {body.new_email} has bounced, so a confirmation link can't reach it. "
+            "Use a different address.",
+        )
 
     # The undo link goes out now, not on confirm, so the owner can stop a change
     # they didn't make; once applied, /forgot-password would reach the new address.
@@ -406,14 +415,14 @@ def request_email_change(
         db, user.id, "email_change_revert", new_email=user.email
     )
     token = create_verification_token(db, user.id, "email_change", new_email=body.new_email)
-    send_in_background(background_tasks, send_email_change_email, body.new_email, token)
-    send_in_background(
-        background_tasks,
-        send_email_change_requested_notice,
+    queue_email(db, body.new_email, email_change_email(token), link_token=token)
+    queue_email(
+        db,
         user.email,
-        body.new_email,
-        revert_token,
+        email_change_requested_notice(body.new_email, revert_token),
+        link_token=revert_token,
     )
+    db.commit()
 
     token_row = get_pending_email_change(db, user.id)
     assert token_row is not None
@@ -525,7 +534,6 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
 )
 def change_password(
     body: PasswordChangeRequest,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -535,9 +543,9 @@ def change_password(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect")
 
     user.hashed_password = hash_password(body.new_password)
+    queue_email(db, user.email, password_changed_notice())
     db.commit()
 
-    send_in_background(background_tasks, send_password_changed_notice, user.email)
     revoke_all_other_sessions(db, user.id, session.id)
 
     return {"detail": "Password successfully changed"}
@@ -548,7 +556,6 @@ def change_password(
 )
 def request_password_reset(
     body: PasswordResetRequest,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """
@@ -573,7 +580,8 @@ def request_password_reset(
             if e.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
                 raise
         else:
-            send_in_background(background_tasks, send_password_reset_email, user.email, token)
+            queue_email(db, user.email, password_reset_email(token), link_token=token)
+            db.commit()
 
     return {"detail": "If an account exists for this email, a reset link has been sent."}
 
@@ -588,7 +596,6 @@ def request_password_reset(
 )
 def confirm_password_reset(
     body: PasswordResetConfirm,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     """Logged-out password reset — consumes a password_reset token and sets new_password."""
@@ -602,9 +609,9 @@ def confirm_password_reset(
         claim_user(user, hashed)
     else:
         user.hashed_password = hashed
+    queue_email(db, user.email, password_changed_notice())
     db.commit()
 
-    send_in_background(background_tasks, send_password_changed_notice, user.email)
     revoke_all_sessions(db, user.id)
 
     return {"detail": "Password successfully reset"}

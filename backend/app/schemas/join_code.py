@@ -53,16 +53,17 @@ class InviteEmailCreate(BaseModel):
 
 
 class InviteEmailResponse(BaseModel):
-    # "sent" means the email provider accepted the message, not that it was delivered.
-    sent: list[str]
+    queued: list[str]
+    # Addresses that bounced or complained before, which are never emailed.
     failed: list[str] = []
 
 
 class InviteEmailRecipient(BaseModel):
-    """One recipient of one send, read from its invite_email_sent audit entry."""
+    """One invite email: still queued in the outbox, or sent or failed per its
+    invite_email_sent audit entry. "sent" means SES accepted it, not that it was delivered."""
 
     email: str
-    status: Literal["sent", "failed"]
+    status: Literal["queued", "sent", "failed"]
     join_code_id: int | None
     join_code: str | None
     label: str | None

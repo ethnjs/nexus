@@ -22,6 +22,7 @@ from app.core.discord.drain import Drain
 from app.core.discord.events import DatabaseEvents
 from app.core.discord.help import GUIDE_TITLE
 from app.core.discord.sweep import run_sweep
+from app.core.email_outbox import EmailDrain
 from app.core.tournament.scheduler import start_scheduler
 from app.services.discord.gateway import Gateway
 
@@ -125,8 +126,8 @@ class Leader:
 
 
 class LeaderWork:
-    """What the leader runs: APScheduler and, when Discord is on, the gateway connection, the
-    discord_sync listener and the sweep."""
+    """What the leader runs: APScheduler, the email outbox drain and, when Discord is on, the
+    gateway connection, the discord_sync listener and the sweep."""
 
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
@@ -136,6 +137,7 @@ class LeaderWork:
 
     async def start(self) -> None:
         self._scheduler = start_scheduler()
+        self._tasks = [asyncio.create_task(EmailDrain(self._dsn).run())]
         settings = get_settings()
         if discord_enabled():
             dev_guild_id = (
@@ -149,7 +151,7 @@ class LeaderWork:
             )
             await gateway.start()
             self._gateway = gateway
-            self._tasks = [
+            self._tasks += [
                 asyncio.create_task(Drain(self._dsn, gateway).run()),
                 asyncio.create_task(run_sweep(gateway)),
             ]

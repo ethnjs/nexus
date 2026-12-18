@@ -15,12 +15,13 @@ from app.core.auth import consume_verification_token, create_verification_token,
 from app.core.legal import TERMS_VERSION
 from app.models.models import (
     EmailCode,
+    EmailSuppression,
     TournamentMembership,
     User,
     UserSession,
     VerificationToken,
 )
-from tests.conftest import emailed_code, login
+from tests.conftest import deliver_emails, emailed_code, login
 
 
 def _sent(mock_send_email) -> list[tuple[str, str]]:
@@ -205,6 +206,25 @@ class TestSignInCode:
         assert "access_token" not in res.cookies
         assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
         assert client.get("/users/me/").status_code == 401
+
+    def test_bounced_address_gets_no_code(self, client, db, td_user, mock_send_email):
+        db.add(EmailSuppression(email="td@test.com", reason="bounce"))
+        db.commit()
+
+        res = client.post("/auth/login/", json={"email": "td@test.com", "password": "tdpass"})
+
+        assert res.status_code == 200
+        assert res.json()["challenge"]["email_undeliverable"] is True
+        mock_send_email.assert_not_called()
+
+    def test_complaint_still_gets_requested_code(self, client, db, td_user, mock_send_email):
+        db.add(EmailSuppression(email="td@test.com", reason="complaint"))
+        db.commit()
+
+        res = client.post("/auth/login/", json={"email": "td@test.com", "password": "tdpass"})
+
+        assert res.json()["challenge"]["email_undeliverable"] is False
+        assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
 
     def test_code_signs_in_and_verifies_email(self, client, db, td_user):
         assert not td_user.email_verified
@@ -442,6 +462,7 @@ class TestStepUp:
         code = emailed_code()
 
         with TestClient(app) as other:
+            other.event_hooks["response"].append(lambda _: deliver_emails(db))
             login(other, "td@test.com", "tdpass")
             res = other.post("/auth/step-up/verify/", json={"challenge_token": token, "code": code})
             assert res.status_code == 400
@@ -855,6 +876,27 @@ class TestRequestEmailChange:
         assert body["new_email"] == "tdnew@test.com"
         assert body["can_resend_at"] is not None
 
+    @pytest.mark.parametrize(("reason", "status_code"), [("bounce", 400), ("complaint", 200)])
+    def test_bounced_new_email_refused(
+        self, client, td_user, db, mock_send_email, reason, status_code
+    ):
+        """A bounce means the confirmation link could never arrive; a complaint doesn't block an
+        email the user asked for."""
+        db.add(EmailSuppression(email="tdnew@test.com", reason=reason))
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        mock_send_email.reset_mock()
+
+        res = client.post("/auth/email/request-change/", json={"new_email": "TDnew@test.com"})
+
+        assert res.status_code == status_code
+        if reason == "bounce":
+            assert "has bounced" in res.json()["detail"]
+            assert mock_send_email.call_count == 0
+            # Nothing was written, so another address isn't rate-limited.
+            res = client.post("/auth/email/request-change/", json={"new_email": "td2@test.com"})
+            assert res.status_code == 200
+
     def test_duplicate_email_rejected(self, client, td_user, other_user):
         login(client, "td@test.com", "tdpass")
         res = client.post("/auth/email/request-change/", json={"new_email": "other@test.com"})
@@ -1113,7 +1155,7 @@ class TestRequestPasswordReset:
         mock_send_email.side_effect = RuntimeError("provider down")
         res = client.post("/auth/password/reset/request/", json={"email": "td@test.com"})
         assert res.status_code == 200
-        assert "Background email failed: send_password_reset_email to td@test.com" in caplog.text
+        assert "Email to td@test.com failed, will retry: provider down" in caplog.text
 
     def test_unknown_email_returns_generic_200_no_email_sent(self, client, mock_send_email):
         res = client.post("/auth/password/reset/request/", json={"email": "nobody@test.com"})

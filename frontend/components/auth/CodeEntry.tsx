@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { CodeInput } from "@/components/ui/CodeInput";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
 
 const CODE_LENGTH = 6;
+const SUPPORT_EMAIL = "support@nexus.socalscioly.org";
 
 interface CodeEntryProps {
   challenge: CodeChallenge;
@@ -16,6 +18,8 @@ interface CodeEntryProps {
   /** Called when the backend says the challenge takes no more codes, so it can't be reopened. */
   onClosed?: () => void;
   submitLabel?: string;
+  /** Sign-in only: an admin-issued one-time code still works when the email bounced. */
+  acceptsAdminCode?: boolean;
 }
 
 /** The emailed 6-digit code step, shared by sign-in, sign-up and step-up. */
@@ -25,6 +29,7 @@ export function CodeEntry({
   onSubmit,
   onClosed,
   submitLabel = "Continue",
+  acceptsAdminCode = false,
 }: CodeEntryProps) {
   const [challenge, setChallenge] = useState(initialChallenge);
   const [code, setCode] = useState("");
@@ -45,6 +50,8 @@ export function CodeEntry({
   const expiresIn = Math.ceil((new Date(challenge.expires_at).getTime() - now) / 60_000);
   // Out of attempts or expired: no code or resend can work, so leave only the way back.
   const closed = closedByServer || expiresIn <= 0;
+  // No code was emailed, and none from an admin works here, so nothing could be entered.
+  const nothingToEnter = challenge.email_undeliverable && !acceptsAdminCode;
 
   function showError(err: unknown, fallback: string) {
     if (
@@ -105,40 +112,55 @@ export function CodeEntry({
       noValidate
       style={{ display: "flex", flexDirection: "column", gap: "16px" }}
     >
-      <p
-        style={{
-          fontFamily: "var(--font-sans)",
-          fontSize: "14px",
-          color: "var(--color-text-secondary)",
-          margin: 0,
-        }}
-      >
-        We emailed a {CODE_LENGTH}-digit code to <strong>{email}</strong>.{" "}
-        {expiresIn > 0
-          ? `It expires in ${expiresIn} minute${expiresIn === 1 ? "" : "s"}.`
-          : "It has expired, so start again for a new one."}
-      </p>
+      {challenge.email_undeliverable ? (
+        <Banner
+          variant="warning"
+          message={
+            acceptsAdminCode
+              ? `Email to ${email} has bounced, so we couldn't send a code. Contact ${SUPPORT_EMAIL}, who can give you a one-time code to enter here.`
+              : `Email to ${email} has bounced, so we couldn't send a code. Contact ${SUPPORT_EMAIL} for help.`
+          }
+        />
+      ) : (
+        <p
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "14px",
+            color: "var(--color-text-secondary)",
+            margin: 0,
+          }}
+        >
+          We emailed a {CODE_LENGTH}-digit code to <strong>{email}</strong>.{" "}
+          {expiresIn > 0
+            ? `It expires in ${expiresIn} minute${expiresIn === 1 ? "" : "s"}.`
+            : "It has expired, so start again for a new one."}
+        </p>
+      )}
 
-      <CodeInput
-        ref={inputRef}
-        label="Code"
-        length={CODE_LENGTH}
-        value={code}
-        onChange={(value) => {
-          setCode(value);
-          setError(undefined);
-        }}
-        onComplete={submit}
-        error={error}
-        locked={closed}
-        autoFocus
-      />
+      {!nothingToEnter && (
+        <>
+          <CodeInput
+            ref={inputRef}
+            label="Code"
+            length={CODE_LENGTH}
+            value={code}
+            onChange={(value) => {
+              setCode(value);
+              setError(undefined);
+            }}
+            onComplete={submit}
+            error={error}
+            locked={closed}
+            autoFocus
+          />
 
-      <Button type="submit" loading={submitting} disabled={closed} fullWidth>
-        {submitLabel}
-      </Button>
+          <Button type="submit" loading={submitting} disabled={closed} fullWidth>
+            {submitLabel}
+          </Button>
+        </>
+      )}
 
-      {!closed && (
+      {!closed && !challenge.email_undeliverable && (
         <div
           style={{
             display: "flex",

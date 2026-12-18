@@ -1,7 +1,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { HoverCard } from "@/components/ui/HoverCard";
 import { IconCheckCircle, IconClock, IconXCircle } from "@/components/ui/Icons";
-import type { AdminUserSlim, ROLE, USER_STATUS } from "@/lib/api";
+import type { AdminUserSlim, EmailSuppression, ROLE, USER_STATUS } from "@/lib/api";
 import { formatDate } from "@/lib/timeFormat";
 
 /**
@@ -75,6 +75,11 @@ export function EmailVerifiedIcon({ verified }: { verified: boolean }) {
   );
 }
 
+export const SUPPRESSION_LABEL: Record<EmailSuppression["reason"], string> = {
+  bounce: "Email bouncing",
+  complaint: "Marked as spam",
+};
+
 /**
  * Role and status, for ProfileHeader's `badges` slot. Admin-only, enforced by the callers:
  * /profile/[id] shows the same header to any signed-in viewer.
@@ -86,6 +91,7 @@ export function AccountBadges({
     role: ROLE;
     status: USER_STATUS;
     age_locked_at?: string | null;
+    email_suppression?: EmailSuppression | null;
   };
 }) {
   return (
@@ -96,6 +102,9 @@ export function AccountBadges({
       <Badge variant={STATUS_VARIANT[user.status]}>{user.status}</Badge>
       {user.age_locked_at && (
         <Badge variant="declined">Under 13, locked {formatDate(user.age_locked_at)}</Badge>
+      )}
+      {user.email_suppression && (
+        <Badge variant="declined">{SUPPRESSION_LABEL[user.email_suppression.reason]}</Badge>
       )}
     </>
   );

@@ -5,6 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from botocore.exceptions import ClientError
 from openpyxl import Workbook
 from sqlalchemy import or_
 
@@ -14,6 +15,7 @@ from app.core.tournament.permissions import MANAGE_FORMS
 from app.main import app
 from app.models.models import (
     AuditLogEntry,
+    EmailSuppression,
     Form,
     FormField,
     FormResponse,
@@ -537,6 +539,27 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
     ]
 
 
+def test_import_skips_addresses_that_complained(
+    client, db, td_user, td_tournament, mock_send_email
+):
+    db.add(EmailSuppression(email="ann@example.com", reason="complaint"))
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+
+    client.post(
+        f"/forms/{form.id}/import/",
+        data={"dry_run": "false", "send_emails": "true"},
+        files={
+            "file": ("people.csv", (HEADER + ",ann@example.com,Ann Lee,M,,\n").encode(), "text/csv")
+        },
+    )
+
+    mock_send_email.assert_not_called()
+    entry = db.query(AuditLogEntry).filter_by(action="import_email_sent").one()
+    assert entry.extra_data["status"] == "failed"
+
+
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
     db.add(User(email="gone@example.com", status="deactivated"))
     db.commit()
@@ -648,7 +671,8 @@ def test_imported_answers_show_on_members_and_claim_emails(
 
     async def fail_for_other(to, *args):
         if to == "other@test.com":
-            raise RuntimeError("provider down")
+            error = {"Error": {"Code": "MessageRejected", "Message": "Rejected"}}
+            raise ClientError(error, "SendEmail")
 
     mock_send_email.side_effect = fail_for_other
     res = client.post(
@@ -672,7 +696,7 @@ def test_imported_answers_show_on_members_and_claim_emails(
     membership = _member(db, td_tournament, "ann@example.com")
     other_membership = _member(db, td_tournament, "other@test.com")
     # Each person gets their own entries: an account only for the one the import created, and
-    # each email logged after sending, with whether it went out.
+    # each email logged once it's sent or fails for good.
     entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
     logged = {
         (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))

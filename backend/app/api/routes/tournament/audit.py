@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func
+from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
-from app.core.tournament.audit import DATA_EXPORTED, log_action
+from app.core.tournament.audit import DATA_EXPORTED, INVITE_EMAIL_SENT, log_action
 from app.core.tournament.memberships import resolve_person_refs
 from app.core.tournament.permissions import MANAGE_MEMBERS, MANAGE_TOURNAMENT, require_permission
 from app.db.session import get_db
@@ -57,7 +59,8 @@ def list_audit_log_actors(
 # rather than a skip-N-rows scan. Pass the response's next_before_id back as
 # ?before_id= to fetch the next page; null means no more results.
 #
-# Filters are ANDed together, all optional.
+# Filters are ANDed together, all optional. An invite email batch shows once, on
+# the page holding its newest entry, with every recipient (_merge_invite_batches).
 # ---------------------------------------------------------------------------
 @router.get("/", response_model=AuditLogPage)
 def list_audit_log(
@@ -75,8 +78,6 @@ def list_audit_log(
 ):
     query = db.query(AuditLogEntry).filter(AuditLogEntry.tournament_id == tournament_id)
 
-    if before_id is not None:
-        query = query.filter(AuditLogEntry.id < before_id)
     if action is not None:
         query = query.filter(AuditLogEntry.action == action)
     if target_type is not None:
@@ -90,8 +91,17 @@ def list_audit_log(
     if until is not None:
         query = query.filter(AuditLogEntry.created_at <= until)
 
-    items = query.order_by(AuditLogEntry.id.desc()).limit(limit).all()
-    next_before_id = items[-1].id if len(items) == limit else None
+    next_before_id = before_id
+    while True:
+        # A page holding only a shown batch's older entries merges to nothing; skip past it.
+        page = (
+            query.filter(AuditLogEntry.id < next_before_id) if next_before_id is not None else query
+        )
+        items = page.order_by(AuditLogEntry.id.desc()).limit(limit).all()
+        next_before_id = items[-1].id if len(items) == limit else None
+        items, merged_extra = _merge_invite_batches(query, items)
+        if items or next_before_id is None:
+            break
 
     actors = resolve_person_refs(db, tournament_id, {entry.actor_id for entry in items})
 
@@ -116,7 +126,7 @@ def list_audit_log(
             action=entry.action,
             target_type=entry.target_type,
             target_id=entry.target_id,
-            extra_data=entry.extra_data,
+            extra_data=merged_extra.get(entry.id, entry.extra_data),
             created_at=entry.created_at,
             actor=actors[entry.actor_id],
             actor_name=entry.actor_name,
@@ -127,6 +137,49 @@ def list_audit_log(
     ]
 
     return {"items": entries, "next_before_id": next_before_id}
+
+
+def _invite_batch(entry: AuditLogEntry) -> str | None:
+    if entry.action != INVITE_EMAIL_SENT or not entry.extra_data:
+        return None
+    return entry.extra_data.get("batch")
+
+
+def _merge_invite_batches(
+    filtered: SAQuery[AuditLogEntry], items: list[AuditLogEntry]
+) -> tuple[list[AuditLogEntry], dict[int, dict[str, Any]]]:
+    """The outbox logs one invite_email_sent entry per email, so one request's entries can
+    span pages. Keeps each batch's newest entry (among those matching the filters), and
+    returns its extra_data with every recipient of the batch, keyed by entry id."""
+    batches = {batch for entry in items if (batch := _invite_batch(entry))}
+    if not batches:
+        return items, {}
+    rows = (
+        filtered.filter(
+            AuditLogEntry.action == INVITE_EMAIL_SENT,
+            AuditLogEntry.extra_data["batch"].as_string().in_(batches),
+        )
+        .order_by(AuditLogEntry.id.desc())
+        .all()
+    )
+    newest: dict[str, int] = {}
+    recipients: dict[str, list[Any]] = {}
+    for row in rows:
+        batch = _invite_batch(row)
+        assert batch is not None and row.extra_data is not None
+        newest.setdefault(batch, row.id)
+        recipients.setdefault(batch, []).extend(row.extra_data.get("recipients", []))
+    kept: list[AuditLogEntry] = []
+    merged: dict[int, dict[str, Any]] = {}
+    for entry in items:
+        batch = _invite_batch(entry)
+        if batch is None:
+            kept.append(entry)
+        elif newest[batch] == entry.id:
+            assert entry.extra_data is not None
+            kept.append(entry)
+            merged[entry.id] = {**entry.extra_data, "recipients": recipients[batch]}
+    return kept, merged
 
 
 # Exports are built in the browser, which reports each one here after copying
