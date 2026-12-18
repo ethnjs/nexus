@@ -109,16 +109,20 @@ function preventEscape(e: KeyboardEvent) {
 }
 
 let touchDragActive = false;
+let resizeHeldBack = false;
 let resizeGuarded = false;
 
 // dnd-kit cancels on any resize, which drops a touch drag as the phone keyboard
 // closes. Listeners on window run in the order they were added, so this has to be
 // added before a sensor adds its own at touchstart: on mount, once for the page.
+// That holds back every other resize listener too, so the drag's end replays it.
 function guardTouchDragOnResize() {
   if (resizeGuarded) return;
   resizeGuarded = true;
   window.addEventListener("resize", (e) => {
-    if (touchDragActive) e.stopImmediatePropagation();
+    if (!touchDragActive) return;
+    e.stopImmediatePropagation();
+    resizeHeldBack = true;
   });
 }
 
@@ -181,6 +185,10 @@ export function ListDragOverlay(props: DragOverlayProps) {
     touchDragActive = true;
     return () => {
       touchDragActive = false;
+      if (resizeHeldBack) {
+        resizeHeldBack = false;
+        window.dispatchEvent(new Event("resize"));
+      }
     };
   }, [touchDrag]);
 
