@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     google_service_account_file: str = "./credentials.json"
     google_service_account_json: str = ""  # JSON string — used in production instead of file
 
-    api_key: str = ""  # For direct API access / Swagger only
+    api_key: str = ""  # The frontend proxy sends it as X-API-Key; RequestGate checks it.
 
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
