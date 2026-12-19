@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,7 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from httplib2 import ServerNotFoundError
 
+from app.core.form import import_sources
 from app.core.form.import_sources import ImportSourceError
 from app.services import google_import
 from app.services.google_import import (
@@ -71,6 +73,77 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
     assert stamp.text == "11/13/2026 12:00:00"
     assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("America/Los_Angeles"))
     assert (age.text, age.when) == ("17", None)
+
+
+def _grid(*rows: list[str]) -> dict:
+    row_data = [{"values": [{"formattedValue": text} for text in row]} for row in rows]
+    return {"properties": {"timeZone": "UTC"}, "sheets": [{"data": [{"rowData": row_data}]}]}
+
+
+def test_table_from_grid_stops_scanning_blank_rows(monkeypatch):
+    monkeypatch.setattr(import_sources, "MAX_SCANNED_ROWS", 3)
+    with pytest.raises(ImportSourceError, match="counting blank ones"):
+        table_from_grid(_grid(["Email"], [], [], [], ["a@x.com"]))
+
+
+class _Response:
+    def __init__(self, status_code: int = 200, chunks: tuple[bytes, ...] = ()):
+        self.status_code = status_code
+        self.chunks = chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def iter_content(self, chunk_size):
+        yield from self.chunks
+
+
+class _Session:
+    """Stands in for the AuthorizedSession that streams a tab's grid data."""
+
+    def __init__(self, response: _Response):
+        self.response = response
+        self.requests: list[tuple[str, dict]] = []
+
+    def get(self, url, params, stream, timeout):
+        assert stream and timeout
+        self.requests.append((url, params))
+        return self.response
+
+
+def test_sheet_table_streams_the_tab_up_to_the_column_limit():
+    body = json.dumps(_grid(["Email"], ["a@x.com"])).encode()
+    client = GoogleImportClient()
+    client._session = _Session(_Response(chunks=(body[:10], body[10:])))
+    table = client.sheet_table("abc", "Form Responses '1")
+    assert table.headers == ["Email"]
+    [(url, params)] = client._session.requests
+    assert url == "https://sheets.googleapis.com/v4/spreadsheets/abc"
+    # Column GS is one past the 200-column limit.
+    assert params["ranges"] == "'Form Responses ''1'!A:GS"
+
+
+def test_sheet_table_refuses_an_oversized_slow_or_unshared_tab(monkeypatch):
+    monkeypatch.setattr(google_import, "service_account_email", lambda: "nexus@iam.example")
+    client = GoogleImportClient()
+
+    monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 5)
+    client._session = _Session(_Response(chunks=(b"{}", b"{}{}")))
+    with pytest.raises(ImportSourceError, match="too large to import"):
+        client.sheet_table("abc", "Tab")
+
+    monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 1024)
+    monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", -1)
+    client._session = _Session(_Response(chunks=(b"{}",)))
+    with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
+        client.sheet_table("abc", "Tab")
+
+    client._session = _Session(_Response(status_code=404))
+    with pytest.raises(ImportSourceError, match="nexus@iam.example as an editor"):
+        client.sheet_table("abc", "Tab")
 
 
 def test_form_from_api_maps_each_question_kind():

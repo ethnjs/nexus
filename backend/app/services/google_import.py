@@ -7,6 +7,8 @@ only for someone it is shared with.
 
 import json
 import re
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import cached_property
@@ -14,13 +16,22 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from httplib2 import HttpLib2Error
 
 from app.core.config import get_settings
-from app.core.form.import_sources import Cell, ImportSourceError, SourceTable, build_table
+from app.core.form.import_sources import (
+    MAX_COLUMNS,
+    Cell,
+    ImportSourceError,
+    SourceTable,
+    build_table,
+    collect_rows,
+    column_letter,
+)
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets.readonly",
@@ -37,8 +48,16 @@ _RESPONDER_FORM = re.compile(r"/forms/d/e/")
 _SERIAL_EPOCH = datetime(1899, 12, 30)
 
 # Failures to reach Google at all, as opposed to an HttpError answer: token refresh, network
-# and timeouts.
+# and timeouts. requests' errors are OSErrors.
 _UNREACHABLE = (GoogleAuthError, HttpLib2Error, OSError)
+
+SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets/"
+# Bounds each socket read, not a whole download.
+GOOGLE_TIMEOUT_SECONDS = 30
+SHEET_READ_DEADLINE_SECONDS = 60
+# A tab within MAX_ROWS and MAX_COLUMNS of ordinary answers is far smaller. Google holds up to
+# 10 million cells of 50,000 characters each, so the tab's size can't be trusted to be small.
+MAX_SHEET_RESPONSE_BYTES = 32 * 1024 * 1024
 
 
 def parse_spreadsheet_url(url: str) -> tuple[str, int | None]:
@@ -93,22 +112,24 @@ def table_from_grid(spreadsheet: dict[str, Any]) -> SourceTable:
     spreadsheet's own timezone."""
     timezone = spreadsheet.get("properties", {}).get("timeZone") or "UTC"
     sheet = spreadsheet["sheets"][0]
-    raw_rows: list[list[Cell]] = []
-    for grid in sheet.get("data", []):
-        for row in grid.get("rowData", []):
-            cells = []
-            for value in row.get("values", []):
-                text = (value.get("formattedValue") or "").strip()
-                number = value.get("effectiveValue", {}).get("numberValue")
-                kind = value.get("effectiveFormat", {}).get("numberFormat", {}).get("type")
-                when = (
-                    _serial_to_datetime(number, timezone)
-                    if number is not None and kind in ("DATE", "DATE_TIME")
-                    else None
-                )
-                cells.append(Cell(text, when=when))
-            raw_rows.append(cells)
-    return build_table(raw_rows)
+
+    def rows() -> Iterator[list[Cell]]:
+        for grid in sheet.get("data", []):
+            for row in grid.get("rowData", []):
+                cells = []
+                for value in row.get("values", []):
+                    text = (value.get("formattedValue") or "").strip()
+                    number = value.get("effectiveValue", {}).get("numberValue")
+                    kind = value.get("effectiveFormat", {}).get("numberFormat", {}).get("type")
+                    when = (
+                        _serial_to_datetime(number, timezone)
+                        if number is not None and kind in ("DATE", "DATE_TIME")
+                        else None
+                    )
+                    cells.append(Cell(text, when=when))
+                yield cells
+
+    return build_table(collect_rows(rows()))
 
 
 @dataclass(frozen=True)
@@ -260,8 +281,12 @@ class GoogleImportClient:
     def _drive(self):
         return build("drive", "v3", credentials=self._credentials, cache_discovery=False)
 
-    def _not_readable(self, e: HttpError, what: str) -> ImportSourceError:
-        if e.resp.status in (403, 404):
+    @cached_property
+    def _session(self):
+        return AuthorizedSession(self._credentials)
+
+    def _not_readable(self, status: int, what: str) -> ImportSourceError:
+        if status in (403, 404):
             return ImportSourceError(
                 f"NEXUS can't open that {what}. Check the link, and share the {what} with "
                 f"{service_account_email()} as an editor."
@@ -295,7 +320,7 @@ class GoogleImportClient:
                 if not page_token:
                     break
         except HttpError as e:
-            raise self._not_readable(e, what) from e
+            raise self._not_readable(e.resp.status, what) from e
         except _UNREACHABLE as e:
             raise self._unreachable(what) from e
         if email.lower() not in emails:
@@ -315,7 +340,7 @@ class GoogleImportClient:
                 .execute()
             )
         except HttpError as e:
-            raise self._not_readable(e, "sheet") from e
+            raise self._not_readable(e.resp.status, "sheet") from e
         except _UNREACHABLE as e:
             raise self._unreachable("sheet") from e
         return [
@@ -324,32 +349,48 @@ class GoogleImportClient:
         ]
 
     def sheet_table(self, spreadsheet_id: str, tab: str) -> SourceTable:
+        """Streams the tab's grid data, so an oversized tab is refused before it fills memory."""
         quoted = "'" + tab.replace("'", "''") + "'"
+        params = {
+            # One column past the limit, so build_table still reports a tab that's too wide.
+            "ranges": f"{quoted}!A:{column_letter(MAX_COLUMNS)}",
+            "fields": (
+                "properties.timeZone,sheets.data.rowData.values("
+                "formattedValue,effectiveValue.numberValue,effectiveFormat.numberFormat.type)"
+            ),
+        }
+        deadline = time.monotonic() + SHEET_READ_DEADLINE_SECONDS
         try:
-            response = (
-                self._sheets.spreadsheets()
-                .get(
-                    spreadsheetId=spreadsheet_id,
-                    ranges=[quoted],
-                    includeGridData=True,
-                    fields=(
-                        "properties.timeZone,sheets.data.rowData.values("
-                        "formattedValue,effectiveValue,effectiveFormat.numberFormat.type)"
-                    ),
-                )
-                .execute()
-            )
-        except HttpError as e:
-            raise self._not_readable(e, "sheet") from e
-        except _UNREACHABLE as e:
+            with self._session.get(
+                SHEETS_URL + spreadsheet_id,
+                params=params,
+                stream=True,
+                timeout=GOOGLE_TIMEOUT_SECONDS,
+            ) as response:
+                if response.status_code != 200:
+                    raise self._not_readable(response.status_code, "sheet")
+                chunks: list[bytes] = []
+                size = 0
+                for chunk in response.iter_content(64 * 1024):
+                    size += len(chunk)
+                    if size > MAX_SHEET_RESPONSE_BYTES:
+                        raise ImportSourceError(
+                            "That tab is too large to import. Delete the rows and columns "
+                            "below and beside your data, or copy the data to a new tab."
+                        )
+                    if time.monotonic() > deadline:
+                        raise self._unreachable("sheet")
+                    chunks.append(chunk)
+            spreadsheet = json.loads(b"".join(chunks))
+        except (*_UNREACHABLE, json.JSONDecodeError) as e:
             raise self._unreachable("sheet") from e
-        return table_from_grid(response)
+        return table_from_grid(spreadsheet)
 
     def form(self, form_id: str) -> GoogleForm:
         try:
             response = self._forms.forms().get(formId=form_id).execute()
         except HttpError as e:
-            raise self._not_readable(e, "form") from e
+            raise self._not_readable(e.resp.status, "form") from e
         except _UNREACHABLE as e:
             raise self._unreachable("form") from e
         return form_from_api(response)

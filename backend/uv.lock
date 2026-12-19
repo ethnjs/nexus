@@ -976,6 +976,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/2c/f5/7e1770bb548086797ad936ffe7be3d0438f7066ff39982a7763bbb54ccb4/google_auth-2.60.0-py3-none-any.whl", hash = "sha256:e78414cd2e22cc02884768707def024ca32da17695f2c0e6194cdbe1316c4cd4", size = 264569, upload-time = "2026-10-05T16:05:08.053Z" },
 ]
 
+[package.optional-dependencies]
+requests = [
+    { name = "requests" },
+]
+
 [[package]]
 name = "google-auth-httplib2"
 version = "0.4.4"
@@ -1388,7 +1393,7 @@ dependencies = [
     { name = "discord-py" },
     { name = "fastapi" },
     { name = "google-api-python-client" },
-    { name = "google-auth" },
+    { name = "google-auth", extra = ["requests"] },
     { name = "httplib2" },
     { name = "httpx2" },
     { name = "itsdangerous" },
@@ -1424,7 +1429,7 @@ requires-dist = [
     { name = "discord-py", specifier = ">=2.7.1" },
     { name = "fastapi", specifier = ">=0.142.2" },
     { name = "google-api-python-client", specifier = ">=2.201.0" },
-    { name = "google-auth", specifier = ">=2.60.0" },
+    { name = "google-auth", extras = ["requests"], specifier = ">=2.60.0" },
     { name = "httplib2", specifier = ">=0.32.0" },
     { name = "httpx2", specifier = ">=2.13.1" },
     { name = "itsdangerous", specifier = ">=2.2.0" },

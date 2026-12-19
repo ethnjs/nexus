@@ -83,7 +83,7 @@ def build_table(raw_rows: list[list[Cell]]) -> SourceTable:
     return SourceTable(headers=headers, rows=padded[1:])
 
 
-def _collect_rows(rows: Iterable[list[Cell]]) -> list[list[Cell]]:
+def collect_rows(rows: Iterable[list[Cell]]) -> list[list[Cell]]:
     """Keeps non-blank rows, stopping once there's one past the limit for `build_table` to report."""
     kept: list[list[Cell]] = []
     for scanned, row in enumerate(rows, 1):
@@ -107,7 +107,7 @@ def read_csv(data: bytes) -> SourceTable:
         text = data.decode("cp1252", errors="replace")
     reader = csv.reader(io.StringIO(text, newline=""))
     rows = ([Cell(value.strip()) for value in row[: MAX_COLUMNS + 1]] for row in reader)
-    return build_table(_collect_rows(rows))
+    return build_table(collect_rows(rows))
 
 
 def _xlsx_cell(value: object) -> Cell:
@@ -160,7 +160,7 @@ def read_xlsx(data: bytes, sheet: str | None = None) -> SourceTable:
             [] if all(value is None for value in row) else [_xlsx_cell(value) for value in row]
             for row in worksheet.iter_rows(max_col=MAX_COLUMNS + 1, values_only=True)
         )
-        raw_rows = _collect_rows(rows)
+        raw_rows = collect_rows(rows)
     finally:
         workbook.close()
     return build_table(raw_rows)
