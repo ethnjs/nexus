@@ -124,6 +124,8 @@ def test_sheet_table_streams_the_tab_up_to_the_column_limit():
     assert url == "https://sheets.googleapis.com/v4/spreadsheets/abc"
     # Column GS is one past the 200-column limit.
     assert params["ranges"] == "'Form Responses ''1'!A:GS"
+    # Indented JSON would more than double what counts against MAX_SHEET_RESPONSE_BYTES.
+    assert params["prettyPrint"] == "false"
 
 
 def test_sheet_table_refuses_an_oversized_slow_or_unshared_tab(monkeypatch):

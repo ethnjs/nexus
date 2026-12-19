@@ -55,9 +55,10 @@ SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets/"
 # Bounds each socket read, not a whole download.
 GOOGLE_TIMEOUT_SECONDS = 30
 SHEET_READ_DEADLINE_SECONDS = 60
-# A tab within MAX_ROWS and MAX_COLUMNS of ordinary answers is far smaller. Google holds up to
-# 10 million cells of 50,000 characters each, so the tab's size can't be trusted to be small.
-MAX_SHEET_RESPONSE_BYTES = 32 * 1024 * 1024
+# Fits a compact tab at MAX_ROWS by MAX_COLUMNS of ordinary answers (about 40 MB), and parses in
+# about as much memory as the largest workbook an upload may unzip to. Google holds up to
+# 10 million cells of 50,000 characters each, so a tab's size can't be trusted to be small.
+MAX_SHEET_RESPONSE_BYTES = 48 * 1024 * 1024
 
 
 def parse_spreadsheet_url(url: str) -> tuple[str, int | None]:
@@ -358,6 +359,8 @@ class GoogleImportClient:
                 "properties.timeZone,sheets.data.rowData.values("
                 "formattedValue,effectiveValue.numberValue,effectiveFormat.numberFormat.type)"
             ),
+            # Google indents its JSON by default, which more than doubles a tab's size.
+            "prettyPrint": "false",
         }
         deadline = time.monotonic() + SHEET_READ_DEADLINE_SECONDS
         try:
