@@ -109,7 +109,7 @@ def _resolve_invite_roles(
     added = [r for r in roles if r.id not in (already_on or set())]
     if any(r.permissions for r in added):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only roles with no permissions can be added to an invite",
         )
     for role in added:
