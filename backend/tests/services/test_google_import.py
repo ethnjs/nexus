@@ -47,8 +47,8 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
             value["effectiveFormat"] = {"numberFormat": {"type": kind}}
         return value
 
+    # The timezone comes last, so the rows before it still get it.
     response = {
-        "properties": {"timeZone": "America/Los_Angeles"},
         "sheets": [
             {
                 "data": [
@@ -67,8 +67,9 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
                 ]
             }
         ],
+        "properties": {"timeZone": "America/Los_Angeles"},
     }
-    table = table_from_grid(response)
+    table = table_from_grid([json.dumps(response).encode()])
     stamp, age = table.rows[0]
     assert stamp.text == "11/13/2026 12:00:00"
     assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("America/Los_Angeles"))
@@ -83,7 +84,7 @@ def _grid(*rows: list[str]) -> dict:
 def test_table_from_grid_stops_scanning_blank_rows(monkeypatch):
     monkeypatch.setattr(import_sources, "MAX_SCANNED_ROWS", 3)
     with pytest.raises(ImportSourceError, match="counting blank ones"):
-        table_from_grid(_grid(["Email"], [], [], [], ["a@x.com"]))
+        table_from_grid([json.dumps(_grid(["Email"], [], [], [], ["a@x.com"])).encode()])
 
 
 class _Response:
@@ -140,6 +141,11 @@ def test_sheet_table_refuses_an_oversized_slow_or_unshared_tab(monkeypatch):
     monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 1024)
     monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", -1)
     client._session = _Session(_Response(chunks=(b"{}",)))
+    with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
+        client.sheet_table("abc", "Tab")
+
+    monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", 60)
+    client._session = _Session(_Response(chunks=(b'{"sheets": [',)))
     with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
         client.sheet_table("abc", "Tab")
 

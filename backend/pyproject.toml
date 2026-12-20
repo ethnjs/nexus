@@ -27,6 +27,7 @@ dependencies = [
     "python-multipart>=0.0.34",
     "httplib2>=0.32.0",
     "boto3>=1.45.1",
+    "ijson>=3.6.0",
 ]
 
 [dependency-groups]

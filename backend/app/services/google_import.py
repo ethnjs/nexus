@@ -8,13 +8,14 @@ only for someone it is shared with.
 import json
 import re
 import time
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+import ijson
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import AuthorizedSession
 from google.oauth2 import service_account
@@ -55,9 +56,8 @@ SHEETS_URL = "https://sheets.googleapis.com/v4/spreadsheets/"
 # Bounds each socket read, not a whole download.
 GOOGLE_TIMEOUT_SECONDS = 30
 SHEET_READ_DEADLINE_SECONDS = 60
-# Fits a compact tab at MAX_ROWS by MAX_COLUMNS of ordinary answers (about 40 MB), and parses in
-# about as much memory as the largest workbook an upload may unzip to. Google holds up to
-# 10 million cells of 50,000 characters each, so a tab's size can't be trusted to be small.
+# Fits a compact tab at MAX_ROWS by MAX_COLUMNS of ordinary answers (about 40 MB). Google holds up
+# to 10 million cells of 50,000 characters each, so a tab's size can't be trusted to be small.
 MAX_SHEET_RESPONSE_BYTES = 48 * 1024 * 1024
 
 
@@ -103,34 +103,51 @@ def service_account_email() -> str:
 # ---------------------------------------------------------------------------
 
 
-def _serial_to_datetime(serial: float, timezone: str) -> datetime:
-    return (_SERIAL_EPOCH + timedelta(days=serial)).replace(tzinfo=ZoneInfo(timezone))
+_ROWS = "sheets.item.data.item.rowData.item"
 
 
-def table_from_grid(spreadsheet: dict[str, Any]) -> SourceTable:
-    """Builds the table from a spreadsheets.get response with grid data for one tab. A date or
-    time cell keeps its displayed text and gets its moment from the serial number, read in the
-    spreadsheet's own timezone."""
-    timezone = spreadsheet.get("properties", {}).get("timeZone") or "UTC"
-    sheet = spreadsheet["sheets"][0]
+def _cell(value: dict[str, Any]) -> Cell:
+    text = (value.get("formattedValue") or "").strip()
+    number = value.get("effectiveValue", {}).get("numberValue")
+    kind = value.get("effectiveFormat", {}).get("numberFormat", {}).get("type")
+    if number is None or kind not in ("DATE", "DATE_TIME"):
+        return Cell(text)
+    return Cell(text, when=_SERIAL_EPOCH + timedelta(days=number))
+
+
+def table_from_grid(chunks: Iterable[bytes]) -> SourceTable:
+    """Builds the table from a spreadsheets.get response with grid data for one tab, parsed a row
+    at a time as its chunks arrive. A date or time cell keeps its displayed text and gets its
+    moment from the serial number, read in the spreadsheet's own timezone. Raises ijson.JSONError
+    on a malformed response."""
+    timezones = ijson.sendable_list()
+    found = ijson.sendable_list()
+    # Parsed whole, a tab of blank or formatted cells takes up to 25 times its size in memory.
+    rows_parser = ijson.items_coro(found, _ROWS, use_float=True)
+    # Google sends the timezone first, so this second parse usually stops after one chunk.
+    timezone_parser = ijson.items_coro(timezones, "properties.timeZone")
 
     def rows() -> Iterator[list[Cell]]:
-        for grid in sheet.get("data", []):
-            for row in grid.get("rowData", []):
-                cells = []
-                for value in row.get("values", []):
-                    text = (value.get("formattedValue") or "").strip()
-                    number = value.get("effectiveValue", {}).get("numberValue")
-                    kind = value.get("effectiveFormat", {}).get("numberFormat", {}).get("type")
-                    when = (
-                        _serial_to_datetime(number, timezone)
-                        if number is not None and kind in ("DATE", "DATE_TIME")
-                        else None
-                    )
-                    cells.append(Cell(text, when=when))
-                yield cells
+        for chunk in chunks:
+            if not timezones:
+                timezone_parser.send(chunk)
+            rows_parser.send(chunk)
+            yield from ([_cell(value) for value in row.get("values", [])] for row in found)
+            found.clear()
+        rows_parser.close()
+        yield from ([_cell(value) for value in row.get("values", [])] for row in found)
 
-    return build_table(collect_rows(rows()))
+    kept = collect_rows(rows())
+    zone = ZoneInfo(timezones[0] if timezones else "UTC")
+    return build_table(
+        [
+            [
+                replace(cell, when=cell.when.replace(tzinfo=zone)) if cell.when else cell
+                for cell in row
+            ]
+            for row in kept
+        ]
+    )
 
 
 @dataclass(frozen=True)
@@ -372,22 +389,22 @@ class GoogleImportClient:
             ) as response:
                 if response.status_code != 200:
                     raise self._not_readable(response.status_code, "sheet")
-                chunks: list[bytes] = []
-                size = 0
-                for chunk in response.iter_content(64 * 1024):
-                    size += len(chunk)
-                    if size > MAX_SHEET_RESPONSE_BYTES:
-                        raise ImportSourceError(
-                            "That tab is too large to import. Delete the rows and columns "
-                            "below and beside your data, or copy the data to a new tab."
-                        )
-                    if time.monotonic() > deadline:
-                        raise self._unreachable("sheet")
-                    chunks.append(chunk)
-            spreadsheet = json.loads(b"".join(chunks))
-        except (*_UNREACHABLE, json.JSONDecodeError) as e:
+                return table_from_grid(self._bounded(response.iter_content(64 * 1024), deadline))
+        except (*_UNREACHABLE, ijson.JSONError) as e:
             raise self._unreachable("sheet") from e
-        return table_from_grid(spreadsheet)
+
+    def _bounded(self, chunks: Iterator[bytes], deadline: float) -> Iterator[bytes]:
+        size = 0
+        for chunk in chunks:
+            size += len(chunk)
+            if size > MAX_SHEET_RESPONSE_BYTES:
+                raise ImportSourceError(
+                    "That tab is too large to import. Delete the rows and columns "
+                    "below and beside your data, or copy the data to a new tab."
+                )
+            if time.monotonic() > deadline:
+                raise self._unreachable("sheet")
+            yield chunk
 
     def form(self, form_id: str) -> GoogleForm:
         try:
