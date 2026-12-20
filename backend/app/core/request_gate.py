@@ -14,12 +14,13 @@ from app.core.security import api_key_valid
 
 # Room for multipart framing and a form's other fields around the largest upload.
 MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 1024 * 1024
-TOO_LARGE = f"The request is larger than {MAX_REQUEST_BYTES // (1024 * 1024)} MB."
+# Only an upload can be this large, so this matches read_upload_bytes's message.
+TOO_LARGE = f"The file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
 
 
 class RequestGate:
     """Answers 413 to a body over MAX_REQUEST_BYTES, and 403 to a request without the API key
-    unless its path is in `public_paths` or it's a CORS preflight."""
+    unless its path is in `public_paths`. CORSMiddleware wraps it, so preflights never reach it."""
 
     def __init__(self, app: ASGIApp, public_paths: frozenset[str]) -> None:
         self.app = app
@@ -36,11 +37,7 @@ class RequestGate:
             response = JSONResponse({"detail": TOO_LARGE}, status.HTTP_413_CONTENT_TOO_LARGE)
             await response(scope, receive, send)
             return
-        if (
-            scope["method"] != "OPTIONS"
-            and scope["path"] not in self.public_paths
-            and not api_key_valid(headers.get("x-api-key"))
-        ):
+        if scope["path"] not in self.public_paths and not api_key_valid(headers.get("x-api-key")):
             response = JSONResponse(
                 {"detail": "Invalid or missing API key."}, status.HTTP_403_FORBIDDEN
             )

@@ -36,7 +36,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 - A session is created only after an emailed code is entered at `/auth/code/verify/`; `/auth/login/` and `/auth/register/` just start the challenge (`app/core/email_codes.py`). A new sign-in method calls `start_challenge(db, "sign_in", ...)` the same way. `LOGIN_CODES_REQUIRED=false` is the outage switch that skips codes.
 - Sensitive routes depend on `require_recent_code`, which returns 403 `step_up_required` unless the session entered a code in the last 10 minutes.
 - Use `get_current_user` / `get_current_session` as dependencies. `require_admin` is for site-wide admin routes only.
-- Every path also requires the `X-API-Key` header, which the frontend proxy attaches. `RequestGate` (`app/core/request_gate.py`) checks it, and caps the body at `MAX_REQUEST_BYTES`, before any route reads the body, except on `PUBLIC_PATHS` and CORS preflights. The check is skipped in `development` and `test` when `API_KEY` is empty.
+- Every path also requires the `X-API-Key` header, which the frontend proxy attaches. `RequestGate` (`app/core/request_gate.py`) checks it, and caps the body at `MAX_REQUEST_BYTES`, before any route reads the body, except on `PUBLIC_PATHS`. `CORSMiddleware` wraps it, so it answers preflights first and adds its headers to the gate's refusals. The check is skipped in `development` and `test` when `API_KEY` is empty.
 
 ## Tournament permissions (`app/core/tournament/permissions.py`)
 

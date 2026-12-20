@@ -1,5 +1,7 @@
 import pytest
 from fastapi import APIRouter
+from fastapi.testclient import TestClient
+from httpx2 import Response
 
 from app.core.config import get_settings
 from app.core.request_gate import MAX_REQUEST_BYTES
@@ -14,7 +16,7 @@ def api_key(monkeypatch):
     return "secret"
 
 
-def _post_unparseable_form(client, headers: dict[str, str]):
+def _post_unparseable_form(client: TestClient, headers: dict[str, str]) -> Response:
     # Multipart with no boundary: once FastAPI parses it, the request fails with a 400.
     return client.post(
         TABS, content=b"x", headers={"Content-Type": "multipart/form-data", **headers}
@@ -32,7 +34,7 @@ def test_without_the_key_the_body_is_never_parsed(client, api_key):
     assert client.get("/no/such/path/").status_code == 403
 
 
-def test_public_paths_and_preflights_need_no_key(client, api_key):
+def test_public_paths_and_preflights_need_no_key_and_refusals_carry_cors(client, api_key):
     from app.main import DEV_DOCS, PUBLIC_PATHS
 
     docs = {"/docs", "/docs/oauth2-redirect", "/reference"} if DEV_DOCS else set()
@@ -48,6 +50,10 @@ def test_public_paths_and_preflights_need_no_key(client, api_key):
     )
     assert preflight.status_code == 200
     assert preflight.headers["access-control-allow-origin"] == "https://nexus.socalscioly.org"
+    # Not a preflight, so it needs the key, and the refusal is readable from an allowed origin.
+    refused = client.options("/users/me/", headers={"Origin": "https://nexus.socalscioly.org"})
+    assert refused.status_code == 403
+    assert refused.headers["access-control-allow-origin"] == "https://nexus.socalscioly.org"
 
 
 def test_a_public_route_cannot_take_path_parameters():
@@ -64,7 +70,7 @@ def test_an_oversized_body_is_refused_before_it_is_read(client, api_key, key):
     headers = {"X-API-Key": key} if key else {}
     res = client.post(TABS, content=b"x" * (MAX_REQUEST_BYTES + 1), headers=headers)
     assert res.status_code == 413
-    assert res.json() == {"detail": "The request is larger than 5 MB."}
+    assert res.json() == {"detail": "The file is larger than 4 MB."}
 
 
 def test_an_oversized_chunked_body_is_cut_off(client):

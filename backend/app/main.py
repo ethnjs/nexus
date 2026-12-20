@@ -171,16 +171,6 @@ app.add_middleware(
     path="/",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://nexus.socalscioly.org",
-        "https://docs.ethanshih.com",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # Paths RequestGate lets through without the API key: routes that check a caller's signature
 # themselves, and the API reference.
@@ -268,6 +258,16 @@ if DEV_DOCS:
 
     PUBLIC_PATHS.add("/reference")
 
-# Added last so it runs first, before CORS and before any route reads the body, and once
-# every public path is known.
+# Added once every public path is known, and before CORS so CORS wraps it: preflights are
+# answered without the key, and the gate's refusals still carry CORS headers.
 app.add_middleware(RequestGate, public_paths=frozenset(PUBLIC_PATHS))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://nexus.socalscioly.org",
+        "https://docs.ethanshih.com",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
