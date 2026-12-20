@@ -89,10 +89,15 @@ def _grid(*rows: list[str]) -> dict:
     return {"properties": {"timeZone": "UTC"}, "sheets": [{"data": [{"rowData": row_data}]}]}
 
 
-def test_table_from_grid_stops_scanning_blank_rows(monkeypatch):
+def test_table_from_grid_stops_scanning_blank_rows_without_reading_further(monkeypatch):
     monkeypatch.setattr(import_sources, "MAX_SCANNED_ROWS", 3)
+
+    def chunks() -> Iterator[bytes]:
+        yield json.dumps(_grid(["Email"], [], [], [], ["a@x.com"])).encode()
+        raise AssertionError("read past the scan limit")
+
     with pytest.raises(ImportSourceError, match="counting blank ones"):
-        table_from_grid([json.dumps(_grid(["Email"], [], [], [], ["a@x.com"])).encode()])
+        table_from_grid(chunks())
 
 
 class _Response:

@@ -86,6 +86,7 @@ def test_an_oversized_chunked_body_is_cut_off(client):
         TABS, content=body(), headers={"Content-Type": "multipart/form-data; boundary=b"}
     )
     assert res.status_code == 413
+    assert res.json() == {"detail": "The file is larger than 4 MB."}
 
 
 @pytest.mark.parametrize(

@@ -33,7 +33,12 @@ class RequestGate:
 
         headers = Headers(scope=scope)
         length = headers.get("content-length")
-        if length is not None and length.isdigit() and int(length) > MAX_REQUEST_BYTES:
+        if (
+            length is not None
+            and length.isascii()
+            and length.isdigit()
+            and int(length) > MAX_REQUEST_BYTES
+        ):
             response = JSONResponse({"detail": TOO_LARGE}, status.HTTP_413_CONTENT_TOO_LARGE)
             await response(scope, receive, send)
             return
