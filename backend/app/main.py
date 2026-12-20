@@ -192,7 +192,8 @@ if app.docs_url and app.swagger_ui_oauth2_redirect_url:
 def include_public_router(router: APIRouter) -> None:
     """Registers a router whose routes take no API key."""
     for route in router.routes:
-        assert isinstance(route, APIRoute)
+        if not isinstance(route, APIRoute):
+            raise RuntimeError(f"Public router has a {type(route).__name__}, not an APIRoute")
         # shortcut: exact-path match only; match routes when a public one needs path parameters.
         if "{" in route.path:
             raise RuntimeError(f"Public route {route.path} has a path parameter")
