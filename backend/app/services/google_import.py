@@ -112,7 +112,10 @@ def _cell(value: dict[str, Any]) -> Cell:
     kind = value.get("effectiveFormat", {}).get("numberFormat", {}).get("type")
     if number is None or kind not in ("DATE", "DATE_TIME"):
         return Cell(text)
-    return Cell(text, when=_SERIAL_EPOCH + timedelta(days=number))
+    try:
+        return Cell(text, when=_SERIAL_EPOCH + timedelta(days=number))
+    except OverflowError:
+        return Cell(text)
 
 
 def table_from_grid(chunks: Iterable[bytes]) -> SourceTable:
@@ -138,7 +141,7 @@ def table_from_grid(chunks: Iterable[bytes]) -> SourceTable:
         yield from ([_cell(value) for value in row.get("values", [])] for row in found)
 
     kept = collect_rows(rows())
-    zone = ZoneInfo(timezones[0] if timezones else "UTC")
+    zone = ZoneInfo((timezones[0] if timezones else None) or "UTC")
     return build_table(
         [
             [
@@ -300,7 +303,7 @@ class GoogleImportClient:
         return build("drive", "v3", credentials=self._credentials, cache_discovery=False)
 
     @cached_property
-    def _session(self):
+    def _session(self) -> AuthorizedSession:
         return AuthorizedSession(self._credentials)
 
     def _not_readable(self, status: int, what: str) -> ImportSourceError:

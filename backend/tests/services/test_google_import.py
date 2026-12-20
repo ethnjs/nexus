@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterator
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -54,12 +55,14 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
                 "data": [
                     {
                         "rowData": [
-                            {"values": [cell("Timestamp"), cell("Age")]},
+                            {"values": [cell("Timestamp"), cell("Age"), cell("When")]},
                             # 46339.5 is 2026-11-13 12:00 in the sheet's timezone.
                             {
                                 "values": [
                                     cell("11/13/2026 12:00:00", 46339.5, "DATE_TIME"),
                                     cell("17", 17, "NUMBER"),
+                                    # Past datetime's range, so it stays text.
+                                    cell("Someday", 1e10, "DATE"),
                                 ]
                             },
                         ]
@@ -70,10 +73,15 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
         "properties": {"timeZone": "America/Los_Angeles"},
     }
     table = table_from_grid([json.dumps(response).encode()])
-    stamp, age = table.rows[0]
+    stamp, age, someday = table.rows[0]
     assert stamp.text == "11/13/2026 12:00:00"
     assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("America/Los_Angeles"))
     assert (age.text, age.when) == ("17", None)
+    assert (someday.text, someday.when) == ("Someday", None)
+
+    response = {**response, "properties": {"timeZone": None}}
+    [[stamp, _, _]] = table_from_grid([json.dumps(response).encode()]).rows
+    assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("UTC"))
 
 
 def _grid(*rows: list[str]) -> dict:
@@ -92,13 +100,13 @@ class _Response:
         self.status_code = status_code
         self.chunks = chunks
 
-    def __enter__(self):
+    def __enter__(self) -> "_Response":
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc: object) -> bool:
         return False
 
-    def iter_content(self, chunk_size):
+    def iter_content(self, chunk_size: int) -> Iterator[bytes]:
         yield from self.chunks
 
 
@@ -109,7 +117,7 @@ class _Session:
         self.response = response
         self.requests: list[tuple[str, dict]] = []
 
-    def get(self, url, params, stream, timeout):
+    def get(self, url: str, params: dict, stream: bool, timeout: float) -> _Response:
         assert stream and timeout
         self.requests.append((url, params))
         return self.response
@@ -118,10 +126,12 @@ class _Session:
 def test_sheet_table_streams_the_tab_up_to_the_column_limit():
     body = json.dumps(_grid(["Email"], ["a@x.com"])).encode()
     client = GoogleImportClient()
-    client._session = _Session(_Response(chunks=(body[:10], body[10:])))
+    session = _Session(_Response(chunks=(body[:10], body[10:])))
+    # Where cached_property keeps its value, so the real session is never built.
+    client.__dict__["_session"] = session
     table = client.sheet_table("abc", "Form Responses '1")
     assert table.headers == ["Email"]
-    [(url, params)] = client._session.requests
+    [(url, params)] = session.requests
     assert url == "https://sheets.googleapis.com/v4/spreadsheets/abc"
     # Column GS is one past the 200-column limit.
     assert params["ranges"] == "'Form Responses ''1'!A:GS"
@@ -134,22 +144,22 @@ def test_sheet_table_refuses_an_oversized_slow_or_unshared_tab(monkeypatch):
     client = GoogleImportClient()
 
     monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 5)
-    client._session = _Session(_Response(chunks=(b"{}", b"{}{}")))
+    client.__dict__["_session"] = _Session(_Response(chunks=(b"{}", b"{}{}")))
     with pytest.raises(ImportSourceError, match="too large to import"):
         client.sheet_table("abc", "Tab")
 
     monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 1024)
     monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", -1)
-    client._session = _Session(_Response(chunks=(b"{}",)))
+    client.__dict__["_session"] = _Session(_Response(chunks=(b"{}",)))
     with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
         client.sheet_table("abc", "Tab")
 
     monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", 60)
-    client._session = _Session(_Response(chunks=(b'{"sheets": [',)))
+    client.__dict__["_session"] = _Session(_Response(chunks=(b'{"sheets": [',)))
     with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
         client.sheet_table("abc", "Tab")
 
-    client._session = _Session(_Response(status_code=404))
+    client.__dict__["_session"] = _Session(_Response(status_code=404))
     with pytest.raises(ImportSourceError, match="nexus@iam.example as an editor"):
         client.sheet_table("abc", "Tab")
 
