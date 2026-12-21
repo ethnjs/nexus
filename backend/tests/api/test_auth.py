@@ -1019,9 +1019,16 @@ class TestConfirmEmailChange:
 
 
 class TestRevertEmailChange:
-    def test_reverts_applied_change_and_resets_password(self, client, td_user, db):
-        # Change already confirmed: user.email holds the new address
+    def test_reverts_applied_change_resets_password_and_disconnects_google(
+        self, client, td_user, db
+    ):
+        # Change already confirmed: user.email holds the new address, and Google may be theirs.
         td_user.email = "attacker@test.com"
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="their-sub"
+            )
+        )
         db.commit()
         token = create_verification_token(
             db, td_user.id, "email_change_revert", new_email="td@test.com"
@@ -1033,6 +1040,7 @@ class TestRevertEmailChange:
         assert res.status_code == 200
         db.refresh(td_user)
         assert td_user.email == "td@test.com"
+        assert db.query(OAuthIdentity).filter_by(user_id=td_user.id).count() == 0
         assert login(client, "td@test.com", "tdpass").status_code == 401
         assert login(client, "td@test.com", VALID_PASSWORD).status_code == 200
 

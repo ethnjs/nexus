@@ -51,7 +51,14 @@ from app.core.users import (
     find_user_by_id,
 )
 from app.db.session import get_db
-from app.models.models import EmailCode, User, UserSession, VerificationToken
+from app.models.models import (
+    EmailCode,
+    OAuthIdentity,
+    OAuthProvider,
+    User,
+    UserSession,
+    VerificationToken,
+)
 from app.schemas.auth import (
     CodeChallengeResponse,
     CodeResendRequest,
@@ -504,16 +511,16 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
     Consumes an email_change_revert token. Handles both cases in one route,
     since the token doesn't know which state it'll find things in:
 
-    - Change was requested but never confirmed (still pending) — the
+    - Change was requested but never confirmed (still pending): the
       email_change token is still valid/unconsumed. Cancel it so it can't
       be confirmed later. user.email is untouched since it was never
       mutated in the first place.
-    - Change was already confirmed and applied — user.email currently holds
+    - Change was already confirmed and applied: user.email currently holds
       the attacker's address. Revert it to the address stored on this token.
 
     Either branch, or both, end the same way: reaching this route at all
-    means assume compromise — force a new password and revoke every
-    session, don't do a partial fix.
+    means assume compromise: force a new password, disconnect Google, and
+    revoke every session, not a partial fix.
     """
     token_row = consume_verification_token(db, body.token, "email_change_revert")
     if token_row is None:
@@ -544,6 +551,10 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
     user.email_verified = True  # assumes the original address was verified pre-takeover
 
     user.hashed_password = hash_password(body.new_password)
+    # A linked Google account signs in too, and it may be one the attacker linked.
+    db.query(OAuthIdentity).filter(
+        OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google
+    ).delete(synchronize_session=False)
     db.commit()
 
     revoke_all_sessions(db, user.id)
