@@ -441,6 +441,25 @@ class TestGoogleCallback:
         assert "access_token" not in verified.cookies
         assert db.query(User).filter(User.email == "new@example.com").count() == 0
 
+    def test_same_google_account_linked_before_the_code_signs_in(
+        self, client, db, td_user, google_settings, monkeypatch
+    ):
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "td-google", "email": "td@test.com"})
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="td-google",
+                email_at_provider="td@test.com",
+            )
+        )
+        db.commit()
+
+        assert _enter_code(client, res).status_code == 200
+        assert client.get("/users/me/").json()["email"] == "td@test.com"
+        assert db.query(OAuthIdentity).count() == 1
+
     def test_account_deactivated_before_the_code(
         self, client, db, td_user, google_settings, monkeypatch
     ):

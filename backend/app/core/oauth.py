@@ -166,6 +166,13 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     IdentityLinkError, after rolling back, when the account or Google account changed meanwhile.
     """
     assert row.google_sub is not None
+    # Linked since the callback, say from Settings in another tab: the code still proves the
+    # inbox, so sign in to that account, but never to another email's.
+    linked = find_google_user(db, row.email, row.google_sub)
+    if linked is not None:
+        if linked.email != row.email:
+            raise IdentityLinkError("google_changed")
+        return linked, False
     user = google_sign_up_target(db, row.email)
     linked_password_account = user is not None and user.has_password
     if user is None:
