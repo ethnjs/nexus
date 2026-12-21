@@ -391,7 +391,7 @@ def admin_send_password_reset(
     status_code=status.HTTP_201_CREATED,
     response_model=AdminSignInCodeResponse,
     responses={
-        400: {"description": "User has no password set"},
+        400: {"description": "User has no password or Google account to sign in with"},
         403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
     },
 )
@@ -402,16 +402,21 @@ def admin_create_sign_in_code(
     _: UserSession = Depends(require_recent_code),
 ):
     """
-    Issues a one-time sign-in code for a user whose emails aren't arriving. They still enter
-    their password, then type this code where the emailed one would go. It works once, expires
+    Issues a one-time sign-in code for a user whose emails aren't arriving. They still sign in
+    with their password or Google, then type this code where the emailed one would go. It works once, expires
     in 30 minutes, and replaces any earlier one. The code appears only in this response. Needs a
     code entered in the last 10 minutes; see POST /auth/step-up/.
     """
     user = find_user_by_id(db, user_id)
-    if not user.hashed_password:
+    has_google = (
+        db.query(OAuthIdentity)
+        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
+        .first()
+    )
+    if not user.has_password and has_google is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="User has no password set",
+            detail="This user has no password or Google account to sign in with.",
         )
 
     code, row = start_admin_sign_in_code(db, user, admin)

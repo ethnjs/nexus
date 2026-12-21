@@ -13,6 +13,8 @@ from app.models.models import (
     EmailSuppression,
     Event,
     EventCategory,
+    OAuthIdentity,
+    OAuthProvider,
     University,
     User,
     UserCompetitionExperience,
@@ -816,10 +818,21 @@ class TestAdminSignInCode:
         self._issue(client, db, alice)
         assert f"issued a one-time sign-in code for user {alice.id}" in caplog.text
 
-    def test_user_without_password_rejected(self, client, admin_user, db):
+    def test_user_without_password_or_google_rejected(self, client, admin_user, db):
         alice = _db_user(db, hashed_password=None)
         login(client, "admin@test.com", "adminpass")
         assert client.post(f"/admin/users/{alice.id}/sign-in-code/").status_code == 400
+
+    def test_google_only_user_gets_a_code(self, client, admin_user, db):
+        alice = _db_user(db, hashed_password=None)
+        db.add(
+            OAuthIdentity(
+                user_id=alice.id, provider=OAuthProvider.google, provider_account_id="alice-sub"
+            )
+        )
+        db.commit()
+        login(client, "admin@test.com", "adminpass")
+        assert client.post(f"/admin/users/{alice.id}/sign-in-code/").status_code == 201
 
     def test_non_admin_forbidden(self, client, td_user, db):
         alice = _db_user(db)
