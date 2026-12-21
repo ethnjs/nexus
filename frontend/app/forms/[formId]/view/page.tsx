@@ -25,6 +25,7 @@ import {
   type Tournament,
   tournamentsApi,
 } from "@/lib/api";
+import { safeRedirectPath } from "@/lib/auth";
 import { responseEditLockedReason } from "@/lib/forms/responseEditLock";
 import { formatDateTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
@@ -39,13 +40,6 @@ import { useAuth } from "@/lib/useAuth";
 // One page rather than three because all of them load the same form and
 // response behind the same access check, and they hand off to each other —
 // submit or save lands back on the read-only view.
-//
-// `redirect` is optional so this can serve direct form links too; only an
-// app-relative path is honored to avoid making form submissions an
-// open-redirect vector.
-function internalRedirect(value: string | null): string | null {
-  return value?.startsWith("/") && !value.startsWith("//") ? value : null;
-}
 
 type OnboardingRequired = {
   code: "onboarding_required";
@@ -91,7 +85,7 @@ export default function FormViewPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const formId = String(params.formId);
-  const redirect = useMemo(() => internalRedirect(searchParams.get("redirect")), [searchParams]);
+  const redirect = useMemo(() => safeRedirectPath(searchParams.get("redirect")), [searchParams]);
   const editRequested = searchParams.get("edit") === "true";
   const [form, setForm] = useState<Form | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
