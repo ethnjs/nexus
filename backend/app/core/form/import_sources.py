@@ -8,7 +8,7 @@ import io
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
@@ -19,6 +19,9 @@ MAX_ROWS = 5000
 MAX_COLUMNS = 200
 # Bounds the blank rows openpyxl invents to fill gaps up to a far row.
 MAX_SCANNED_ROWS = 50_000
+# openpyxl inflates a workbook's shared strings and styles into memory whole as it opens it,
+# before any row limit applies, so a small upload can unzip to gigabytes.
+MAX_UNZIPPED_BYTES = 64 * 1024 * 1024
 
 
 class ImportSourceError(ValueError):
@@ -80,7 +83,7 @@ def build_table(raw_rows: list[list[Cell]]) -> SourceTable:
     return SourceTable(headers=headers, rows=padded[1:])
 
 
-def _collect_rows(rows: Iterable[list[Cell]]) -> list[list[Cell]]:
+def collect_rows(rows: Iterable[list[Cell]]) -> list[list[Cell]]:
     """Keeps non-blank rows, stopping once there's one past the limit for `build_table` to report."""
     kept: list[list[Cell]] = []
     for scanned, row in enumerate(rows, 1):
@@ -104,7 +107,7 @@ def read_csv(data: bytes) -> SourceTable:
         text = data.decode("cp1252", errors="replace")
     reader = csv.reader(io.StringIO(text, newline=""))
     rows = ([Cell(value.strip()) for value in row[: MAX_COLUMNS + 1]] for row in reader)
-    return build_table(_collect_rows(rows))
+    return build_table(collect_rows(rows))
 
 
 def _xlsx_cell(value: object) -> Cell:
@@ -125,9 +128,16 @@ def _xlsx_cell(value: object) -> Cell:
 
 def _open_workbook(data: bytes):
     try:
-        return load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        # zipfile never inflates an entry past its listed size, so the listed sizes bound memory.
+        with ZipFile(io.BytesIO(data)) as archive:
+            unzipped = sum(info.file_size for info in archive.infolist())
+        if unzipped <= MAX_UNZIPPED_BYTES:
+            return load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except (BadZipFile, InvalidFileException, KeyError, OSError) as e:
         raise ImportSourceError("That file isn't a readable .xlsx workbook.") from e
+    raise ImportSourceError(
+        f"The workbook is larger than {MAX_UNZIPPED_BYTES // (1024 * 1024)} MB once unzipped."
+    )
 
 
 def xlsx_sheet_names(data: bytes) -> list[str]:
@@ -150,7 +160,7 @@ def read_xlsx(data: bytes, sheet: str | None = None) -> SourceTable:
             [] if all(value is None for value in row) else [_xlsx_cell(value) for value in row]
             for row in worksheet.iter_rows(max_col=MAX_COLUMNS + 1, values_only=True)
         )
-        raw_rows = _collect_rows(rows)
+        raw_rows = collect_rows(rows)
     finally:
         workbook.close()
     return build_table(raw_rows)

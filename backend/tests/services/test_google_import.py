@@ -1,3 +1,5 @@
+import json
+from collections.abc import Iterator
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -7,6 +9,7 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from httplib2 import ServerNotFoundError
 
+from app.core.form import import_sources
 from app.core.form.import_sources import ImportSourceError
 from app.services import google_import
 from app.services.google_import import (
@@ -45,19 +48,21 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
             value["effectiveFormat"] = {"numberFormat": {"type": kind}}
         return value
 
+    # The timezone comes last, so the rows before it still get it.
     response = {
-        "properties": {"timeZone": "America/Los_Angeles"},
         "sheets": [
             {
                 "data": [
                     {
                         "rowData": [
-                            {"values": [cell("Timestamp"), cell("Age")]},
+                            {"values": [cell("Timestamp"), cell("Age"), cell("When")]},
                             # 46339.5 is 2026-11-13 12:00 in the sheet's timezone.
                             {
                                 "values": [
                                     cell("11/13/2026 12:00:00", 46339.5, "DATE_TIME"),
                                     cell("17", 17, "NUMBER"),
+                                    # Past datetime's range, so it stays text.
+                                    cell("Someday", 1e10, "DATE"),
                                 ]
                             },
                         ]
@@ -65,12 +70,103 @@ def test_table_from_grid_reads_dates_in_the_sheet_timezone():
                 ]
             }
         ],
+        "properties": {"timeZone": "America/Los_Angeles"},
     }
-    table = table_from_grid(response)
-    stamp, age = table.rows[0]
+    table = table_from_grid([json.dumps(response).encode()])
+    stamp, age, someday = table.rows[0]
     assert stamp.text == "11/13/2026 12:00:00"
     assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("America/Los_Angeles"))
     assert (age.text, age.when) == ("17", None)
+    assert (someday.text, someday.when) == ("Someday", None)
+
+    response = {**response, "properties": {"timeZone": None}}
+    [[stamp, _, _]] = table_from_grid([json.dumps(response).encode()]).rows
+    assert stamp.when == datetime(2026, 11, 13, 12, tzinfo=ZoneInfo("UTC"))
+
+
+def _grid(*rows: list[str]) -> dict:
+    row_data = [{"values": [{"formattedValue": text} for text in row]} for row in rows]
+    return {"properties": {"timeZone": "UTC"}, "sheets": [{"data": [{"rowData": row_data}]}]}
+
+
+def test_table_from_grid_stops_scanning_blank_rows_without_reading_further(monkeypatch):
+    monkeypatch.setattr(import_sources, "MAX_SCANNED_ROWS", 3)
+
+    def chunks() -> Iterator[bytes]:
+        yield json.dumps(_grid(["Email"], [], [], [], ["a@x.com"])).encode()
+        raise AssertionError("read past the scan limit")
+
+    with pytest.raises(ImportSourceError, match="counting blank ones"):
+        table_from_grid(chunks())
+
+
+class _Response:
+    def __init__(self, status_code: int = 200, chunks: tuple[bytes, ...] = ()):
+        self.status_code = status_code
+        self.chunks = chunks
+
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *exc: object) -> bool:
+        return False
+
+    def iter_content(self, chunk_size: int) -> Iterator[bytes]:
+        yield from self.chunks
+
+
+class _Session:
+    """Stands in for the AuthorizedSession that streams a tab's grid data."""
+
+    def __init__(self, response: _Response):
+        self.response = response
+        self.requests: list[tuple[str, dict]] = []
+
+    def get(self, url: str, params: dict, stream: bool, timeout: float) -> _Response:
+        assert stream and timeout
+        self.requests.append((url, params))
+        return self.response
+
+
+def test_sheet_table_streams_the_tab_up_to_the_column_limit():
+    body = json.dumps(_grid(["Email"], ["a@x.com"])).encode()
+    client = GoogleImportClient()
+    session = _Session(_Response(chunks=(body[:10], body[10:])))
+    # Where cached_property keeps its value, so the real session is never built.
+    client.__dict__["_session"] = session
+    table = client.sheet_table("abc", "Form Responses '1")
+    assert table.headers == ["Email"]
+    [(url, params)] = session.requests
+    assert url == "https://sheets.googleapis.com/v4/spreadsheets/abc"
+    # Column GS is one past the 200-column limit.
+    assert params["ranges"] == "'Form Responses ''1'!A:GS"
+    # Indented JSON would more than double what counts against MAX_SHEET_RESPONSE_BYTES.
+    assert params["prettyPrint"] == "false"
+
+
+def test_sheet_table_refuses_an_oversized_slow_or_unshared_tab(monkeypatch):
+    monkeypatch.setattr(google_import, "service_account_email", lambda: "nexus@iam.example")
+    client = GoogleImportClient()
+
+    monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 5)
+    client.__dict__["_session"] = _Session(_Response(chunks=(b"{}", b"{}{}")))
+    with pytest.raises(ImportSourceError, match="too large to import"):
+        client.sheet_table("abc", "Tab")
+
+    monkeypatch.setattr(google_import, "MAX_SHEET_RESPONSE_BYTES", 1024)
+    monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", -1)
+    client.__dict__["_session"] = _Session(_Response(chunks=(b"{}",)))
+    with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
+        client.sheet_table("abc", "Tab")
+
+    monkeypatch.setattr(google_import, "SHEET_READ_DEADLINE_SECONDS", 60)
+    client.__dict__["_session"] = _Session(_Response(chunks=(b'{"sheets": [',)))
+    with pytest.raises(ImportSourceError, match="Google couldn't return the sheet"):
+        client.sheet_table("abc", "Tab")
+
+    client.__dict__["_session"] = _Session(_Response(status_code=404))
+    with pytest.raises(ImportSourceError, match="nexus@iam.example as an editor"):
+        client.sheet_table("abc", "Tab")
 
 
 def test_form_from_api_maps_each_question_kind():

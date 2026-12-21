@@ -1,6 +1,7 @@
 import io
 import re
 import zipfile
+from collections.abc import Callable
 from datetime import datetime
 
 import pytest
@@ -84,22 +85,23 @@ def test_xlsx_reads_values_and_keeps_dates():
         read_xlsx(data, "Missing")
 
 
-def _with_huge_dimension(data: bytes) -> bytes:
+def _rewrite(data: bytes, edit: Callable[[str, bytes], bytes]) -> bytes:
+    """Rewrites each part of a workbook through `edit`, compressed as Excel saves them."""
     source = zipfile.ZipFile(io.BytesIO(data))
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as target:
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as target:
         for info in source.infolist():
-            content = source.read(info.filename)
-            if info.filename.startswith("xl/worksheets/"):
-                content = re.sub(
-                    rb'<dimension ref="[^"]*" ?/>', b'<dimension ref="A1:XFD1048576"/>', content
-                )
-            target.writestr(info, content)
+            target.writestr(info.filename, edit(info.filename, source.read(info.filename)))
     return buffer.getvalue()
 
 
 def test_xlsx_with_a_huge_dimension_reads_within_limits():
-    data = _with_huge_dimension(_workbook(Responses=[["Email"], ["a@x.com"]]))
+    def huge_dimension(name: str, content: bytes) -> bytes:
+        if not name.startswith("xl/worksheets/"):
+            return content
+        return re.sub(rb'<dimension ref="[^"]*" ?/>', b'<dimension ref="A1:XFD1048576"/>', content)
+
+    data = _rewrite(_workbook(Responses=[["Email"], ["a@x.com"]]), huge_dimension)
     table = read_xlsx(data)
     assert table.headers == ["Email"]
     assert _texts(table) == [["a@x.com"]]
@@ -113,6 +115,53 @@ def test_xlsx_stops_scanning_a_far_row():
     workbook.save(buffer)
     with pytest.raises(ImportSourceError, match="counting blank ones"):
         read_xlsx(buffer.getvalue())
+
+
+def _with_shared_strings(data: bytes, size: int) -> bytes:
+    # openpyxl saves cells as inline strings, so add the shared strings part and register it.
+    buffer = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(data)) as source,
+        zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for info in source.infolist():
+            content = source.read(info.filename)
+            if info.filename == "[Content_Types].xml":
+                content = content.replace(
+                    b"</Types>",
+                    b'<Override PartName="/xl/sharedStrings.xml" ContentType="application/'
+                    b'vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>',
+                )
+            target.writestr(info.filename, content)
+        target.writestr(
+            "xl/sharedStrings.xml",
+            b'<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            + b"<si><t>a</t></si>" * (size // 17)
+            + b"</sst>",
+        )
+    return buffer.getvalue()
+
+
+def _with_a_wide_row(data: bytes, size: int) -> bytes:
+    cells = b'<c t="inlineStr"><is><t>x</t></is></c>' * (size // 38)
+    return _rewrite(
+        data,
+        lambda name, content: (
+            content.replace(b"</row>", cells + b"</row>", 1)
+            if name.startswith("xl/worksheets/")
+            else content
+        ),
+    )
+
+
+@pytest.mark.parametrize("inflate", [_with_shared_strings, _with_a_wide_row])
+def test_xlsx_too_large_once_unzipped_is_refused_before_it_is_read(monkeypatch, inflate):
+    monkeypatch.setattr(import_sources, "MAX_UNZIPPED_BYTES", 1024 * 1024)
+    data = inflate(_workbook(Responses=[["Email"], ["a@x.com"]]), 2 * 1024 * 1024)
+    assert len(data) < 100 * 1024
+    for read in (read_xlsx, xlsx_sheet_names):
+        with pytest.raises(ImportSourceError, match="once unzipped"):
+            read(data)
 
 
 def test_upload_dispatch_and_rejections(monkeypatch):

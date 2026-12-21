@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
 from uvicorn.logging import DefaultFormatter
@@ -46,6 +47,7 @@ from app.api.routes.tournament import shifts as tournament_shifts
 from app.api.routes.tournament import tracks as tournament_tracks
 from app.api.routes.tournament import zones as tournament_zones
 from app.core.config import DEV_OAUTH_STATE_SECRET, get_settings
+from app.core.request_gate import RequestGate
 from app.core.security import verify_api_key
 from app.db.init_db import init_db, seed_dev_data
 
@@ -169,75 +171,80 @@ app.add_middleware(
     path="/",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "https://nexus.socalscioly.org",
-        "https://docs.ethanshih.com",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
+# Paths RequestGate lets through without the API key: routes that check a caller's signature
+# themselves, and the API reference.
+PUBLIC_PATHS = {path for path in (app.openapi_url, app.docs_url) if path}
+if app.docs_url and app.swagger_ui_oauth2_redirect_url:
+    PUBLIC_PATHS.add(app.swagger_ui_oauth2_redirect_url)
+
+
+def include_public_router(router: APIRouter) -> None:
+    """Registers a router whose routes take no API key."""
+    for route in router.routes:
+        if not isinstance(route, APIRoute):
+            raise RuntimeError(f"Public router has a {type(route).__name__}, not an APIRoute")
+        # shortcut: exact-path match only; match routes when a public one needs path parameters.
+        if "{" in route.path:
+            raise RuntimeError(f"Public route {route.path} has a path parameter")
+        PUBLIC_PATHS.add(route.path)
+    app.include_router(router)
+
+
+# RequestGate enforces the key; the dependency also lists it in /openapi.json.
 api_key_dependency = Depends(verify_api_key)
 
-# Every route requires the API key, auth included, except Discord's interactions endpoint.
-# In development with API_KEY unset, security.py skips the check automatically.
-app.include_router(auth.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(oauth.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(join.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(events.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(events.admin_router, prefix="", dependencies=[api_key_dependency])
-app.include_router(season_event.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(season_event.admin_router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_core.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_events.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_shifts.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_memberships.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_roles.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(
-    tournament_roles.membership_roles_router, prefix="", dependencies=[api_key_dependency]
-)
-app.include_router(tournament_join_codes.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_admin.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_audit.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_setup_checklist.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_onboarding.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(
-    tournament_onboarding.member_router, prefix="", dependencies=[api_key_dependency]
-)
-app.include_router(tournament_tracks.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_buildings.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_zones.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(
-    tournament_zones.assignments_router, prefix="", dependencies=[api_key_dependency]
-)
-app.include_router(tournament_display_config.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_assignments.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_export_presets.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(tournament_saved_filters.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(users.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(user_experience.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(universities.router, prefix="", dependencies=[api_key_dependency])
+app.include_router(auth.router, dependencies=[api_key_dependency])
+app.include_router(oauth.router, dependencies=[api_key_dependency])
+app.include_router(join.router, dependencies=[api_key_dependency])
+app.include_router(events.router, dependencies=[api_key_dependency])
+app.include_router(events.admin_router, dependencies=[api_key_dependency])
+app.include_router(season_event.router, dependencies=[api_key_dependency])
+app.include_router(season_event.admin_router, dependencies=[api_key_dependency])
+app.include_router(tournament_core.router, dependencies=[api_key_dependency])
+app.include_router(tournament_events.router, dependencies=[api_key_dependency])
+app.include_router(tournament_shifts.router, dependencies=[api_key_dependency])
+app.include_router(tournament_memberships.router, dependencies=[api_key_dependency])
+app.include_router(tournament_roles.router, dependencies=[api_key_dependency])
+app.include_router(tournament_roles.membership_roles_router, dependencies=[api_key_dependency])
+app.include_router(tournament_join_codes.router, dependencies=[api_key_dependency])
+app.include_router(tournament_admin.router, dependencies=[api_key_dependency])
+app.include_router(tournament_audit.router, dependencies=[api_key_dependency])
+app.include_router(tournament_setup_checklist.router, dependencies=[api_key_dependency])
+app.include_router(tournament_onboarding.router, dependencies=[api_key_dependency])
+app.include_router(tournament_onboarding.member_router, dependencies=[api_key_dependency])
+app.include_router(tournament_tracks.router, dependencies=[api_key_dependency])
+app.include_router(tournament_buildings.router, dependencies=[api_key_dependency])
+app.include_router(tournament_zones.router, dependencies=[api_key_dependency])
+app.include_router(tournament_zones.assignments_router, dependencies=[api_key_dependency])
+app.include_router(tournament_display_config.router, dependencies=[api_key_dependency])
+app.include_router(tournament_assignments.router, dependencies=[api_key_dependency])
+app.include_router(tournament_export_presets.router, dependencies=[api_key_dependency])
+app.include_router(tournament_saved_filters.router, dependencies=[api_key_dependency])
+app.include_router(users.router, dependencies=[api_key_dependency])
+app.include_router(user_experience.router, dependencies=[api_key_dependency])
+app.include_router(universities.router, dependencies=[api_key_dependency])
 # Chapters aren't released, and the privacy policy doesn't cover them.
 if settings.app_env != "production":
-    app.include_router(chapter_core.router, prefix="", dependencies=[api_key_dependency])
-    app.include_router(chapter_admin.router, prefix="", dependencies=[api_key_dependency])
-    app.include_router(chapter_memberships.router, prefix="", dependencies=[api_key_dependency])
-    app.include_router(chapter_join_codes.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(forms.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(forms.admin_router, prefix="", dependencies=[api_key_dependency])
-app.include_router(form_imports.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(discord_guilds.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(discord_admin.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(discord_interactions.router, prefix="")
-app.include_router(webhooks.router, prefix="")
+    app.include_router(chapter_core.router, dependencies=[api_key_dependency])
+    app.include_router(chapter_admin.router, dependencies=[api_key_dependency])
+    app.include_router(chapter_memberships.router, dependencies=[api_key_dependency])
+    app.include_router(chapter_join_codes.router, dependencies=[api_key_dependency])
+app.include_router(forms.router, dependencies=[api_key_dependency])
+app.include_router(forms.admin_router, dependencies=[api_key_dependency])
+app.include_router(form_imports.router, dependencies=[api_key_dependency])
+app.include_router(discord_guilds.router, dependencies=[api_key_dependency])
+app.include_router(discord_admin.router, dependencies=[api_key_dependency])
+include_public_router(discord_interactions.router)
+include_public_router(webhooks.router)
 
 
 @app.get("/health", tags=["meta"])
 def health_check():
     return {"status": "ok", "env": settings.app_env}
+
+
+PUBLIC_PATHS.add("/health")
 
 
 if DEV_DOCS:
@@ -248,3 +255,19 @@ if DEV_DOCS:
             openapi_url="/openapi.json",
             title="NEXUS API Reference",
         )
+
+    PUBLIC_PATHS.add("/reference")
+
+# Added once every public path is known, and before CORS so CORS wraps it: preflights are
+# answered without the key, and the gate's refusals still carry CORS headers.
+app.add_middleware(RequestGate, public_paths=frozenset(PUBLIC_PATHS))
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://nexus.socalscioly.org",
+        "https://docs.ethanshih.com",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)

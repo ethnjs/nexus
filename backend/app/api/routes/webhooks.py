@@ -12,7 +12,7 @@ from app.db.session import get_db
 
 logger = logging.getLogger(__name__)
 
-# Registered without the API key: SNS can't send headers, so the signature check stands in.
+# Registered with include_public_router: SNS can't send headers, so the signature check stands in.
 router = APIRouter(tags=["webhooks"])
 
 

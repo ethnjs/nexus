@@ -11,7 +11,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 ## Layout
 
-- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The exceptions are Discord's interactions endpoint and the SES webhook (`/webhooks/ses/`), which Discord and Amazon SNS call directly and which check their signatures instead.
+- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. A router that callers reach without the key, such as Discord's interactions endpoint and the SES webhook (`/webhooks/ses/`), checks the caller's signature itself and is registered with `include_public_router` instead.
 - `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
 - `app/services/`: email (Amazon SES), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. `email_service` builds each email and holds `_send()`, the only call to SES, which only the outbox drain makes (`app/core/email_outbox.py`; see `docs/email-outbox.md`). The tests' autouse `mock_send_email` patches `_send`. Bounces and complaints are recorded from SNS; see `docs/email-bounces.md`.
 - `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `backend/docs/`).
@@ -36,7 +36,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 - A session is created only after an emailed code is entered at `/auth/code/verify/`; `/auth/login/` and `/auth/register/` just start the challenge (`app/core/email_codes.py`). A new sign-in method calls `start_challenge(db, "sign_in", ...)` the same way. `LOGIN_CODES_REQUIRED=false` is the outage switch that skips codes.
 - Sensitive routes depend on `require_recent_code`, which returns 403 `step_up_required` unless the session entered a code in the last 10 minutes.
 - Use `get_current_user` / `get_current_session` as dependencies. `require_admin` is for site-wide admin routes only.
-- Every router also requires the `X-API-Key` header, which the frontend proxy attaches. The check is skipped in `development` and `test` when `API_KEY` is empty.
+- Every path also requires the `X-API-Key` header, which the frontend proxy attaches. `RequestGate` (`app/core/request_gate.py`) checks it, and caps the body at `MAX_REQUEST_BYTES`, before any route reads the body, except on `PUBLIC_PATHS`. `CORSMiddleware` wraps it, so it answers preflights first and adds its headers to the gate's refusals. The check is skipped in `development` and `test` when `API_KEY` is empty.
 
 ## Tournament permissions (`app/core/tournament/permissions.py`)
 
