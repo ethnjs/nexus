@@ -311,7 +311,7 @@ def sign_in_code_email(code: str) -> Email:
         heading="Your sign-in code",
         paragraphs=["Enter this code to finish signing in to NEXUS."],
         code=code,
-        footnote=f"This code expires in 10 minutes. If you didn't try to sign in, someone may know your password. Secure your account by changing your password, and {_CONTACT_SUPPORT} if you have any questions.",
+        footnote=f"This code expires in 10 minutes. If you didn't try to sign in, someone may know your password or have access to your Google account. Change your password or secure your Google account, and {_CONTACT_SUPPORT} if you have any questions.",
     )
 
 
@@ -345,7 +345,7 @@ def step_up_code_email(code: str) -> Email:
         heading="Confirm it's you",
         paragraphs=["Enter this code in NEXUS to continue with the change you're making."],
         code=code,
-        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Change your password and {_CONTACT_SUPPORT}.",
+        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Choose Log out everywhere else in Settings → Security, and {_CONTACT_SUPPORT}.",
     )
 
 
