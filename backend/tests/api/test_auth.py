@@ -23,12 +23,7 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import deliver_emails, emailed_code, login
-
-
-def _sent(mock_send_email) -> list[tuple[str, str]]:
-    """(recipient, subject) for each email sent."""
-    return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
+from tests.conftest import deliver_emails, emailed_code, login, sent_emails
 
 
 @pytest.fixture
@@ -206,7 +201,7 @@ class TestSignInCode:
         assert 598 <= data["challenge"]["expires_in"] <= 600
         assert 58 <= data["challenge"]["resend_in"] <= 60
         assert "access_token" not in res.cookies
-        assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
         assert client.get("/users/me/").status_code == 401
 
     def test_bounced_address_gets_no_code(self, client, db, td_user, mock_send_email):
@@ -226,7 +221,7 @@ class TestSignInCode:
         res = client.post("/auth/login/", json={"email": "td@test.com", "password": "tdpass"})
 
         assert res.json()["challenge"]["email_undeliverable"] is False
-        assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Your NEXUS sign-in code")]
 
     def test_code_signs_in_and_verifies_email(self, client, db, td_user):
         assert not td_user.email_verified
@@ -435,7 +430,7 @@ class TestStepUp:
     def test_sends_step_up_email(self, client, td_user, mock_send_email):
         login(client, "td@test.com", "tdpass")
         assert client.post("/auth/step-up/").status_code == 200
-        assert _sent(mock_send_email) == [("td@test.com", "Confirm it's you on NEXUS")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Confirm it's you on NEXUS")]
 
     def test_requires_sign_in(self, client):
         assert client.post("/auth/step-up/").status_code == 401
@@ -673,7 +668,7 @@ class TestRegister:
         assert res.status_code == 201
         assert res.json()["challenge_token"]
         assert "access_token" not in res.cookies
-        assert _sent(mock_send_email) == [("new@test.com", "Verify your email on NEXUS")]
+        assert sent_emails(mock_send_email) == [("new@test.com", "Verify your email on NEXUS")]
         assert db.query(User).filter_by(email="new@test.com").count() == 0
 
     def test_code_creates_verified_user_and_signs_in(self, client, db):
@@ -866,7 +861,7 @@ class TestRequestEmailChange:
         login(client, "td@test.com", "tdpass")
         res = client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [
+        assert sent_emails(mock_send_email) == [
             ("tdnew@test.com", "Confirm your new email on NEXUS"),
             ("td@test.com", "Your NEXUS account email is being changed"),
         ]
@@ -1091,7 +1086,7 @@ class TestChangePassword:
             },
         )
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS password was changed")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Your NEXUS password was changed")]
         client.post("/auth/logout/")
         assert login(client, "td@test.com", "tdpass").status_code == 401
         assert login(client, "td@test.com", VALID_PASSWORD).status_code == 200
@@ -1152,7 +1147,7 @@ class TestRequestPasswordReset:
     def test_active_user_with_password_sends_email(self, client, td_user, mock_send_email):
         res = client.post("/auth/password/reset/request/", json={"email": "td@test.com"})
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [("td@test.com", "Reset your password on NEXUS")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Reset your password on NEXUS")]
 
     def test_failed_send_returns_generic_200_and_is_logged(
         self, client, td_user, mock_send_email, caplog
@@ -1172,7 +1167,7 @@ class TestRequestPasswordReset:
         email = request.getfixturevalue(fixture).email
         res = client.post("/auth/password/reset/request/", json={"email": email})
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [(email, "Reset your password on NEXUS")]
+        assert sent_emails(mock_send_email) == [(email, "Reset your password on NEXUS")]
 
     def test_google_only_user_sends_email(self, client, db, volunteer_no_password, mock_send_email):
         db.add(
@@ -1185,7 +1180,7 @@ class TestRequestPasswordReset:
         db.commit()
         res = client.post("/auth/password/reset/request/", json={"email": "vol@test.com"})
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [("vol@test.com", "Reset your password on NEXUS")]
+        assert sent_emails(mock_send_email) == [("vol@test.com", "Reset your password on NEXUS")]
 
     def test_deactivated_user_excluded_no_email_sent(self, client, inactive_user, mock_send_email):
         res = client.post("/auth/password/reset/request/", json={"email": "inactive@test.com"})
@@ -1214,7 +1209,7 @@ class TestConfirmPasswordReset:
             },
         )
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [("td@test.com", "Your NEXUS password was changed")]
+        assert sent_emails(mock_send_email) == [("td@test.com", "Your NEXUS password was changed")]
         assert login(client, "td@test.com", "tdpass").status_code == 401
         assert login(client, "td@test.com", VALID_PASSWORD).status_code == 200
 
@@ -1248,7 +1243,7 @@ class TestConfirmPasswordReset:
             "/auth/password/reset/confirm/", json={"token": token, "new_password": VALID_PASSWORD}
         )
         assert res.status_code == 200
-        assert _sent(mock_send_email) == [
+        assert sent_emails(mock_send_email) == [
             ("vol@test.com", "A password was added to your NEXUS account")
         ]
 
@@ -1457,7 +1452,7 @@ class TestSetPassword:
         db.refresh(volunteer_no_password)
         assert volunteer_no_password.hashed_password is not None
         assert client.get("/users/me/").json()["has_password"] is True
-        assert _sent(mock_send_email) == [
+        assert sent_emails(mock_send_email) == [
             ("vol@test.com", "A password was added to your NEXUS account")
         ]
         client.cookies.set("access_token", other)

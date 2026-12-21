@@ -17,12 +17,7 @@ from app.models.models import (
     User,
     UserSession,
 )
-from tests.conftest import emailed_code, login
-
-
-def _sent(mock_send_email) -> list[tuple[str, str]]:
-    """(recipient, subject) for each email sent."""
-    return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
+from tests.conftest import emailed_code, login, sent_emails
 
 
 @pytest.fixture
@@ -225,7 +220,7 @@ class TestGoogleCallback:
         assert 590 < int(fragment["expires_in"]) <= 600
         assert 50 < int(fragment["resend_in"]) <= 60
         assert "access_token" not in res.cookies
-        assert _sent(mock_send_email) == [
+        assert sent_emails(mock_send_email) == [
             ("ada@example.com", "Your NEXUS code to continue with Google")
         ]
         assert db.query(User).filter(User.email == "ada@example.com").count() == 0
@@ -253,7 +248,7 @@ class TestGoogleCallback:
             "/auth/code/resend/", json={"challenge_token": _fragment(res)["challenge_token"]}
         )
         assert resent.status_code == 200
-        assert _sent(mock_send_email)[-1] == (
+        assert sent_emails(mock_send_email)[-1] == (
             "new@example.com",
             "Your NEXUS code to continue with Google",
         )
@@ -376,7 +371,7 @@ class TestGoogleCallback:
         assert client.get("/users/me/").json()["email"] == "td@test.com"
         identity = db.query(OAuthIdentity).one()
         assert (identity.user_id, identity.provider_account_id) == (td_user.id, "td-google")
-        assert _sent(mock_send_email)[-1] == (
+        assert sent_emails(mock_send_email)[-1] == (
             "td@test.com",
             "Google was connected to your NEXUS account",
         )

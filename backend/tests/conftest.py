@@ -504,6 +504,11 @@ def discord_on(client, db, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def sent_emails(mock_send_email: AsyncMock) -> list[tuple[str, str]]:
+    """(recipient, subject) for each email the autouse email mock sent."""
+    return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
+
+
 def emailed_code() -> str:
     """The code in the last email sent through the autouse email mock."""
     from app.services import email_service
