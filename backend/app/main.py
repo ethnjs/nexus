@@ -97,7 +97,8 @@ def _configure_logging() -> None:
     for name in ("app", "discord", "alembic.runtime.migration"):
         logging.getLogger(name).setLevel(logging.INFO)
     # SQL_ECHO gives SQLAlchemy its own handler; without this, each statement would print twice.
-    logging.getLogger("sqlalchemy.engine.Engine").propagate = False
+    if get_settings().sql_echo:
+        logging.getLogger("sqlalchemy.engine.Engine").propagate = False
     client = logging.getLogger("discord.client")
     if _quiet_reconnects not in client.filters:
         client.addFilter(_quiet_reconnects)

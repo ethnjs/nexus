@@ -1,7 +1,10 @@
 import logging
 import sys
 
-from app.main import DISCORD_RECONNECT, QuietReconnects
+import pytest
+
+from app.core.config import get_settings
+from app.main import DISCORD_RECONNECT, QuietReconnects, _configure_logging
 
 
 def _record(msg: str, args: tuple, exc: Exception) -> logging.LogRecord:
@@ -36,3 +39,24 @@ def test_other_errors_keep_their_traceback():
     assert QuietReconnects().filter(record)
     assert record.levelno == logging.ERROR
     assert "Traceback" in logging.Formatter().format(record)
+
+
+# Echo off, SQLAlchemy adds no handler, so stopping propagation would drop its warnings from the
+# shared format.
+@pytest.mark.parametrize("echo", [False, True])
+def test_engine_logs_stop_propagating_only_while_sql_echo_is_on(monkeypatch, echo):
+    monkeypatch.setattr(get_settings(), "sql_echo", echo)
+    # _configure_logging changes these process-wide loggers; restore them after the test.
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    monkeypatch.setattr(logging.getLogger("discord.client"), "filters", [])
+    engine = logging.getLogger("sqlalchemy.engine.Engine")
+    monkeypatch.setattr(engine, "propagate", True)
+    # setLevel, unlike assigning the attribute, also clears the loggers' cached levels.
+    names = ("app", "discord", "alembic.runtime.migration")
+    levels = {name: logging.getLogger(name).level for name in names}
+    try:
+        _configure_logging()
+    finally:
+        for name, level in levels.items():
+            logging.getLogger(name).setLevel(level)
+    assert engine.propagate is not echo
