@@ -25,6 +25,10 @@ class AccountInactive(Exception):
     """The matched account can't sign in: deactivated, locked, or the like."""
 
 
+class AccountAgeLocked(AccountInactive):
+    """The account is locked for an under-13 date of birth."""
+
+
 class IdentityLinkError(Exception):
     def __init__(self, code: str):
         self.code = code
@@ -120,10 +124,14 @@ def _find_identity(db: Session, provider: OAuthProvider, account_id: str) -> OAu
 
 
 def find_google_user(db: Session, email: str, sub: str) -> User | None:
-    """The user this Google account signs in to, or None. Raises AccountInactive."""
+    """The user this Google account signs in to, or None. Raises AccountAgeLocked or
+    AccountInactive."""
     identity = _find_identity(db, OAuthProvider.google, sub)
     if identity is None:
         return None
+    # Like a correct password, a linked Google account proves who's asking, so it may learn this.
+    if identity.user.status == "locked" and identity.user.age_locked_at is not None:
+        raise AccountAgeLocked()
     if identity.user.status != "active":
         raise AccountInactive()
     if identity.email_at_provider != email:

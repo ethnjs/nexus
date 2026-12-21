@@ -21,6 +21,7 @@ from app.core.discord.marks import mark_account_everywhere
 from app.core.email_codes import require_recent_code, start_challenge
 from app.core.email_outbox import queue_email
 from app.core.oauth import (
+    AccountAgeLocked,
     AccountInactive,
     IdentityLinkError,
     discord_link_redirect_uri,
@@ -193,6 +194,8 @@ def _sign_in_with_google(
         email, sub = email_and_sub(claims)
         user = find_google_user(db, email, sub)
         target = google_sign_up_target(db, email) if user is None else None
+    except AccountAgeLocked:
+        return "/account-unavailable?reason=locked", None
     except AccountInactive:
         return _error_path("login", "google_account_inactive", saved_redirect), None
     except IdentityLinkError as exc:

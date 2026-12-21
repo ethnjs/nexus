@@ -1,7 +1,7 @@
 """Google OIDC start/callback. No network: metadata and token exchange are stubbed."""
 
 import time
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -42,7 +42,10 @@ def volunteer_no_password(db):
 
 @pytest.fixture
 def inactive_unlinked(db):
-    user = User(email="gone@test.com", role="user", status="deactivated")
+    # Age-locked, which an unlinked Google account mustn't learn.
+    user = User(
+        email="gone@test.com", role="user", status="locked", age_locked_at=datetime.now(UTC)
+    )
     db.add(user)
     db.commit()
     return user
@@ -454,13 +457,24 @@ class TestGoogleCallback:
         assert _enter_code(client, res).status_code == 400
         assert db.query(OAuthIdentity).count() == 0
 
-    def test_inactive_user_rejected(self, client, db, google_settings, monkeypatch):
+    # An age lock is told only to a linked Google account, as only a correct password learns it.
+    @pytest.mark.parametrize(
+        ("status", "age_locked", "path"),
+        [
+            ("deactivated", False, "/sign-in?error=google_account_inactive"),
+            ("locked", True, "/account-unavailable?reason=locked"),
+        ],
+    )
+    def test_inactive_user_rejected(
+        self, client, db, google_settings, monkeypatch, status, age_locked, path
+    ):
         user = User(
             email="gone@test.com",
             first_name="Gone",
             last_name="User",
             role="user",
-            status="deactivated",
+            status=status,
+            age_locked_at=datetime.now(UTC) if age_locked else None,
         )
         db.add(user)
         db.flush()
@@ -474,16 +488,8 @@ class TestGoogleCallback:
         )
         db.commit()
         _start(client)
-        res = _callback(
-            client,
-            monkeypatch,
-            {
-                "sub": "gone-sub",
-                "email": "gone@test.com",
-                "email_verified": True,
-            },
-        )
-        assert _location(res).endswith("/sign-in?error=google_account_inactive")
+        res = _callback(client, monkeypatch, {"sub": "gone-sub", "email": "gone@test.com"})
+        assert _location(res) == f"http://localhost:3000{path}"
 
     def test_provider_cancel(self, client, google_settings):
         _start(client, redirect="/dashboard")
