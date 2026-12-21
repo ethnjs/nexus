@@ -22,7 +22,7 @@ The rule: creating, claiming, or linking an account takes inbox proof, an emaile
 
 Taking over an account that was already active, with or without a password, is treated like Forgot password: verify emails the "Google connected" notice and signs out the account's sessions. An invite has never been used, so it gets neither.
 
-Each case marks the email verified. If the Google account was linked to another account, or this email's account was created, in the meantime, verify answers 409; starting with Google again works. A deactivated or locked account answers 400. Without a linked Google account nothing proves who's asking, so an age lock gets the same generic error as any inactive account.
+Each case looks at the account as it is at verify, so one created since the callback is linked like any existing one. Each marks the email verified. If the Google account was linked to another account in the meantime, or two inserts race, verify answers 409; starting with Google again works. A deactivated or locked account answers 400. Without a linked Google account nothing proves who's asking, so an age lock gets the same generic error as any inactive account.
 
 Identities are keyed on `sub`, not email. Google emails can change.
 
