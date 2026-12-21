@@ -327,6 +327,18 @@ def sign_up_code_email(code: str) -> Email:
     )
 
 
+def google_sign_up_code_email(code: str) -> Email:
+    return Email(
+        subject="Your NEXUS code to continue with Google",
+        heading="Continue with Google",
+        paragraphs=[
+            "Enter this code to finish signing in to NEXUS with Google. If this email already has a NEXUS account, your Google account will be connected to it.",
+        ],
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't try to sign in with Google, don't share this code, and {_CONTACT_SUPPORT}.",
+    )
+
+
 def step_up_code_email(code: str) -> Email:
     return Email(
         subject="Confirm it's you on NEXUS",

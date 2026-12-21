@@ -6,23 +6,30 @@ Google sign-in is an OIDC Authorization Code flow with PKCE and a nonce. FastAPI
 
 ## Sign-in and sign-up are one route
 
-`GET /auth/oauth/google/callback/` resolves in this order:
+The rule: creating, claiming, or linking an account takes inbox proof, an emailed code or link. Google's `email_verified` claim is never that proof, so the callback ignores it.
 
-1. An `oauth_identities` row for this Google `sub` is that user.
-2. No identity, but some user already has this email: redirect with `google_account_exists`. Do not create a second account and do not auto-link. Linking only happens from a signed-in session (Settings), which is what Auth.js and Firebase do, because an OAuth email claim is not proof that this person owns the existing account.
-3. Neither, and Google says it verified the email: create the user and the identity in one transaction. An unverified Google email redirects with `google_email_unverified` and creates nothing. Name is prefilled; onboarding still starts on the name step because phone and the rest are missing.
+`GET /auth/oauth/google/callback/` resolves in this order (`_sign_in_with_google`):
+
+1. An `oauth_identities` row for this Google `sub` signs in to that user, with a `sign_in` code sent to the account's own address, which can differ from the Google one.
+2. Otherwise nothing is created or linked yet. An account on this email that can't sign in redirects with `google_account_inactive`, and one already linked to a different Google account with `google_link_exists`, both before any code is sent. Any other case starts a `sign_up` challenge that carries the Google `sub` and name (`email_codes.google_sub`, `first_name`, `last_name`) and emails the "Continue with Google" code.
+
+`POST /auth/code/verify/` then looks at the account again, so a change since the callback counts (`finish_google_sign_up`):
+
+- No account: create it with the Google name, and link the identity.
+- An account with no password, such as an invited placeholder: link the identity and activate it, filling in a missing name.
+- An account with a password: link the identity, as Forgot password would let the same inbox take it over anyway, and email the "Google connected" notice.
+
+Each case marks the email verified. If the Google account was linked elsewhere, or the account was created, in the meantime, the insert fails and verify answers 409; starting with Google again works. A deactivated or locked account answers 400.
 
 Identities are keyed on `sub`, not email. Google emails can change.
 
 ## The emailed code
 
-A Google sign-in creates no session. Like a password sign-in, it starts a `sign_in` challenge (`start_challenge` in `core/email_codes.py`), emails the code to the account address, and redirects to `/sign-in` with the challenge in the URL fragment: `email`, `challenge_token`, `expires_in`, `resend_in`, and `email_undeliverable=1` when the address bounced ([email-bounces.md](email-bounces.md)). The fragment never reaches a server, and the sign-in page saves the challenge, clears the fragment, and shows the code step. `POST /auth/code/verify/` then creates the session.
+The callback creates no session. It redirects to `/sign-in` with the challenge in the URL fragment: `email`, `challenge_token`, `expires_in`, `resend_in`, `email_undeliverable=1` when the address bounced ([email-bounces.md](email-bounces.md)), and for a sign-up `google=link` or `google=sign_up`, which the code step uses to say whether Google will be connected to an existing account. The fragment never reaches a server, and the sign-in page saves the challenge, clears the fragment, and shows the code step. `POST /auth/code/verify/` then creates the session.
 
-A new account starts with `email_verified` false. Entering the code verifies it; Google's claim only decides whether the account may be created.
+A second attempt within a minute gets 429 from `start_challenge`, so the callback sends only `email` (and `google`), and the page reopens the challenge this tab saved, or says to wait a minute.
 
-A second attempt within a minute gets 429 from `start_challenge`, so the callback sends only `email`, and the page reopens the challenge this tab saved, or says to wait a minute.
-
-While `LOGIN_CODES_REQUIRED` is false, the callback signs in directly, as password sign-in does.
+While `LOGIN_CODES_REQUIRED` is false, a linked Google account signs in directly, as password sign-in does. A sign-up still needs the code. An admin-issued code works for a linked Google account's sign-in, but not for a sign-up.
 
 ## Link and unlink
 
@@ -30,7 +37,7 @@ Linking starts at `POST /auth/oauth/google/start/`, which returns the Google URL
 
 Linking and unlinking need a code entered in the last 10 minutes (`require_recent_code`), as Discord's do: a stolen session could otherwise attach an attacker's Google account and keep signing in after the victim signs out everywhere. Linking and unlinking each email the owner.
 
-Unlinking is also refused when `hashed_password` is null, since it would lock the account out. Google-only accounts set a password at `POST /auth/password/set/`, which requires a code entered in the last 10 minutes (`require_recent_code`), because there's no current password to confirm. Forgot password also works for them, as it does for any account with no password, so they aren't locked out while Google sign-in is down.
+Unlinking is also refused when the account has no password, since it would lock the account out. Google-only accounts set a password at `POST /auth/password/set/`, which requires a code entered in the last 10 minutes (`require_recent_code`), because there's no current password to confirm. Forgot password also works for them, as it does for any account with no password, so they aren't locked out while Google sign-in is down.
 
 ## Redirect URI
 

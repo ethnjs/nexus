@@ -99,7 +99,11 @@ class EmailCode(Base):
         Integer, ForeignKey("sessions.id", ondelete="CASCADE")
     )
     email: Mapped[str] = mapped_column(String(255), index=True)
+    # A pending sign-up: the password, or the Google account and its name, applied at verify.
     hashed_password: Mapped[str | None] = mapped_column(String(255))
+    google_sub: Mapped[str | None] = mapped_column(String(255))
+    first_name: Mapped[str | None] = mapped_column(String(100))
+    last_name: Mapped[str | None] = mapped_column(String(100))
     token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
     code_hash: Mapped[str] = mapped_column(String(255))
     attempts: Mapped[int] = mapped_column(Integer, default=0)

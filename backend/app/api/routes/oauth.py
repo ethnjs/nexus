@@ -4,12 +4,13 @@ tokens are used once and never stored."""
 
 import asyncio
 import secrets
+from collections.abc import Callable
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import _challenge_response
@@ -20,19 +21,19 @@ from app.core.discord.marks import mark_account_everywhere
 from app.core.email_codes import require_recent_code, start_challenge
 from app.core.email_outbox import queue_email
 from app.core.oauth import (
-    AccountExists,
     AccountInactive,
-    EmailUnverified,
     IdentityLinkError,
     discord_link_redirect_uri,
     email_and_sub,
+    find_google_user,
     frontend_redirect,
     get_google_oauth,
+    google_name,
     google_redirect_uri,
+    google_sign_up_target,
     is_discord_link_configured,
     is_google_configured,
     link_identity,
-    resolve_google_login,
     safe_redirect_path,
     with_query,
     with_redirect,
@@ -43,7 +44,9 @@ from app.models.models import OAuthIdentity, OAuthProvider, UserSession
 from app.schemas.auth import AuthorizeUrlResponse
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
+    Email,
     discord_linked_notice,
+    google_sign_up_code_email,
     identity_linked_notice,
     sign_in_code_email,
 )
@@ -181,48 +184,81 @@ def _sign_in_with_google(
     ip_address: str | None,
 ) -> tuple[str, str | None]:
     """
-    The redirect path, and the new session's raw token while codes are off. Otherwise it emails
-    a sign-in code, and the path hands the challenge to the sign-in page's code step
-    in its fragment, which never reaches a server log.
+    The redirect path, and the new session's raw token when a linked Google account signs in
+    while codes are off. Otherwise the path hands a code challenge to the sign-in page's code
+    step: sign-in for a linked Google account, and sign-up for any other, which creates, claims,
+    or links an account only once the code is entered.
     """
     try:
-        user, _created = resolve_google_login(db, claims)
-    except AccountExists:
-        return _error_path("login", "google_account_exists", saved_redirect), None
+        email, sub = email_and_sub(claims)
+        user = find_google_user(db, email, sub)
+        target = google_sign_up_target(db, email) if user is None else None
     except AccountInactive:
         return _error_path("login", "google_account_inactive", saved_redirect), None
-    except EmailUnverified:
-        return _error_path("login", "google_email_unverified", saved_redirect), None
-    except (ValueError, IntegrityError):
+    except IdentityLinkError as exc:
+        return _error_path("login", exc.code, saved_redirect), None
+    except ValueError:
         return _error_path("login", "google_failed", saved_redirect), None
+
+    if user is None:
+        path = _code_step(
+            db,
+            saved_redirect,
+            email,
+            "sign_up",
+            google_sign_up_code_email,
+            google="link" if target is not None and target.has_password else "sign_up",
+            google_sub=sub,
+            first_name=google_name(claims.get("given_name")),
+            last_name=google_name(claims.get("family_name")),
+        )
+        return path, None
 
     if not get_settings().login_codes_required:
         raw_token = create_session(db, user.id, user_agent=user_agent, ip_address=ip_address)
         if is_onboarding_complete(user, db=db):
             return saved_redirect or "/dashboard", raw_token
         return with_redirect("/onboarding", saved_redirect), raw_token
+    path = _code_step(db, saved_redirect, user.email, "sign_in", sign_in_code_email, user=user)
+    return path, None
 
+
+def _code_step(
+    db: Session,
+    saved_redirect: str | None,
+    email: str,
+    purpose: Literal["sign_in", "sign_up"],
+    code_email: Callable[[str], Email],
+    *,
+    google: str | None = None,
+    **challenge: Any,
+) -> str:
+    """Starts a challenge, emails its code, and returns the sign-in page path that hands it over
+    in the fragment, which never reaches a server log. `google` tells the page what the code
+    finishes."""
     sign_in = with_redirect("/sign-in", saved_redirect)
+    hint = {"google": google} if google else {}
     try:
-        challenge_token, code, row = start_challenge(db, "sign_in", user=user, email=user.email)
+        challenge_token, code, row = start_challenge(db, purpose, email=email, **challenge)
     except HTTPException as exc:
         if exc.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
             raise
         # A code went out under a minute ago; the page reopens it if this tab saved it.
-        return f"{sign_in}#{urlencode({'email': user.email})}", None
-    sent = queue_email(db, user.email, sign_in_code_email(code), email_code=row)
+        return f"{sign_in}#{urlencode({'email': email, **hint})}"
+    sent = queue_email(db, email, code_email(code), email_code=row)
     db.commit()
-    challenge = _challenge_response(challenge_token, row, sent)
+    response = _challenge_response(challenge_token, row, sent)
     fragment = urlencode(
         {
-            "email": user.email,
+            "email": email,
             "challenge_token": challenge_token,
-            "expires_in": challenge.expires_in,
-            "resend_in": challenge.resend_in,
-            **({"email_undeliverable": "1"} if challenge.email_undeliverable else {}),
+            "expires_in": response.expires_in,
+            "resend_in": response.resend_in,
+            **({"email_undeliverable": "1"} if response.email_undeliverable else {}),
+            **hint,
         }
     )
-    return f"{sign_in}#{fragment}", None
+    return f"{sign_in}#{fragment}"
 
 
 @router.post(

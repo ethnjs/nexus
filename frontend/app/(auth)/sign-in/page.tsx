@@ -32,16 +32,32 @@ export default function SignInPage() {
 
 const challengeKey = (email: string) => `signInChallenge:${email.trim().toLowerCase()}`;
 
+// What a Google code finishes when the Google account isn't linked yet: "link" connects it to an
+// account that has a password, and "sign_up" creates or claims one.
+type GoogleSignUp = "link" | "sign_up";
+
+const GOOGLE_SIGN_UP_SUBTITLES: Record<GoogleSignUp, string> = {
+  link: "Enter the code to connect Google to your NEXUS account and sign in.",
+  sign_up: "Enter the code to finish signing in with Google.",
+};
+
 // The Google callback is a redirect, so it hands over the code step in the URL fragment, which
 // never reaches a server. With no challenge_token, a code went out under a minute ago.
-function readGoogleHandoff(): { email: string; challenge: CodeChallenge | null } | null {
+function readGoogleHandoff(): {
+  email: string;
+  challenge: CodeChallenge | null;
+  googleSignUp: GoogleSignUp | null;
+} | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const email = params.get("email");
   if (!email) return null;
+  const google = params.get("google");
+  const googleSignUp = google === "link" || google === "sign_up" ? google : null;
   const token = params.get("challenge_token");
-  if (!token) return { email, challenge: loadOpenChallenge(challengeKey(email)) };
+  if (!token) return { email, challenge: loadOpenChallenge(challengeKey(email)), googleSignUp };
   return {
     email,
+    googleSignUp,
     challenge: onLocalClock({
       challenge_token: token,
       expires_in: Number(params.get("expires_in")),
@@ -65,6 +81,7 @@ function SignInContent() {
       : {},
   );
   const [challenge, setChallenge] = useState<CodeChallenge | null>(handoff?.challenge ?? null);
+  const [googleSignUp, setGoogleSignUp] = useState(handoff?.googleSignUp ?? null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -105,6 +122,7 @@ function SignInContent() {
       if (res.challenge) {
         saveChallenge(storageKey, res.challenge);
         setChallenge(res.challenge);
+        setGoogleSignUp(null);
         return;
       }
       window.location.href = redirect ?? "/dashboard";
@@ -115,6 +133,7 @@ function SignInContent() {
         error instanceof ApiError && error.status === 429 && loadOpenChallenge(storageKey);
       if (last) {
         setChallenge(last);
+        setGoogleSignUp(null);
       } else if (apiErrorCode(error) === "under_minimum_age") {
         leaveForAgeRestriction(true);
       } else if (error instanceof ApiError) {
@@ -134,12 +153,16 @@ function SignInContent() {
   if (challenge) {
     return (
       <div style={{ width: "100%" }}>
-        <AuthHeading title="Check your email" />
+        <AuthHeading
+          title="Check your email"
+          subtitle={googleSignUp ? GOOGLE_SIGN_UP_SUBTITLES[googleSignUp] : undefined}
+        />
         <CodeEntry
           challenge={challenge}
           email={email}
-          submitLabel="Sign in"
-          acceptsAdminCode
+          submitLabel={googleSignUp ? "Continue" : "Sign in"}
+          // A sign-up challenge takes only the emailed code.
+          acceptsAdminCode={!googleSignUp}
           onClosed={() => saveChallenge(storageKey, null)}
           onSubmit={async (challengeToken, code) => {
             await authApi.verifyCode(challengeToken, code);
@@ -152,6 +175,7 @@ function SignInContent() {
             type="button"
             onClick={() => {
               setChallenge(null);
+              setGoogleSignUp(null);
               setPassword("");
             }}
             className="link-subtle"

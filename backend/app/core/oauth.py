@@ -4,10 +4,9 @@
 state, PKCE, nonce, intent. It is not the login session. Login is still the
 `access_token` cookie backed by a `UserSession` row.
 
-Sign-in and sign-up share one resolution order:
-1. An identity row for this provider account id logs in.
-2. No identity, but a user already has this email: reject. Never auto-link.
-3. Neither: create the user and the identity together.
+A Google account with an identity row signs in to its user. Any other Google account creates,
+claims, or links an account only once the emailed code proves the inbox (`finish_google_sign_up`):
+Google's email claim alone is never proof.
 """
 
 from urllib.parse import urlencode
@@ -17,21 +16,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.models import OAuthIdentity, OAuthProvider, User
+from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User
 
 _oauth = None
 
 
-class AccountExists(Exception):
-    """A password (or otherwise) account already uses this email."""
-
-
 class AccountInactive(Exception):
-    """The matched account is not status='active'."""
-
-
-class EmailUnverified(Exception):
-    """Google hasn't verified the email, so it can't claim a new account."""
+    """The matched account can't sign in: deactivated, locked, or the like."""
 
 
 class IdentityLinkError(Exception):
@@ -100,7 +91,7 @@ def discord_install_redirect_uri() -> str:
     return frontend_redirect("/api/proxy/discord/install/callback")
 
 
-def _name(value: object) -> str | None:
+def google_name(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     value = value.strip()[:100]
@@ -128,58 +119,68 @@ def _find_identity(db: Session, provider: OAuthProvider, account_id: str) -> OAu
     )
 
 
-def resolve_google_login(db: Session, claims: dict) -> tuple[User, bool]:
-    """Returns (user, created). Raises AccountExists, AccountInactive, or EmailUnverified."""
-    email, sub = email_and_sub(claims)
+def find_google_user(db: Session, email: str, sub: str) -> User | None:
+    """The user this Google account signs in to, or None. Raises AccountInactive."""
     identity = _find_identity(db, OAuthProvider.google, sub)
-    if identity is not None:
-        user = identity.user
-        if user.status != "active":
-            raise AccountInactive()
-        if identity.email_at_provider != email:
-            identity.email_at_provider = email
-            db.commit()
-        return user, False
+    if identity is None:
+        return None
+    if identity.user.status != "active":
+        raise AccountInactive()
+    if identity.email_at_provider != email:
+        identity.email_at_provider = email
+        db.commit()
+    return identity.user
 
-    # A Google account can carry an address its owner never proved. Creating a NEXUS account for
-    # it would squat the address, and the real owner's password reset would hand them an account
-    # the squatter can still sign in to.
-    if claims.get("email_verified") is not True:
-        raise EmailUnverified()
-    existing = db.query(User).filter(User.email == email).first()
-    if existing is not None:
-        raise AccountExists()
 
-    # create_user() commits on its own, so a lost race on the identity insert
-    # would leave a user with no way to sign in. Both rows commit together.
-    user = User(
-        email=email,
-        first_name=_name(claims.get("given_name")),
-        last_name=_name(claims.get("family_name")),
-        hashed_password=None,
-        email_verified=False,
-        role="user",
-        status="active",
+def google_sign_up_target(db: Session, email: str) -> User | None:
+    """The account a Google sign-up for `email` would claim or link, or None to create one.
+    Raises AccountInactive, or IdentityLinkError when it has a different Google account."""
+    user = db.query(User).filter(User.email == email).first()
+    if user is None:
+        return None
+    if user.status not in ("active", "invited"):
+        raise AccountInactive()
+    has_google = (
+        db.query(OAuthIdentity)
+        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
+        .first()
     )
-    db.add(user)
+    if has_google is not None:
+        raise IdentityLinkError("google_link_exists")
+    return user
+
+
+def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
+    """
+    For a Google sign-up whose code was just entered: creates the account, claims one with no
+    password (activating an invite), or links one with a password. Flushes without committing,
+    and returns (user, whether it linked a password account). Raises AccountInactive, or
+    IdentityLinkError, after rolling back, when the account or Google account changed meanwhile.
+    """
+    assert row.google_sub is not None
+    user = google_sign_up_target(db, row.email)
+    linked_password_account = user is not None and user.has_password
+    if user is None:
+        user = User(email=row.email, role="user", status="active")
+        db.add(user)
+    user.status = "active"
+    user.first_name = user.first_name or row.first_name
+    user.last_name = user.last_name or row.last_name
     try:
         db.flush()
         db.add(
             OAuthIdentity(
                 user_id=user.id,
                 provider=OAuthProvider.google,
-                provider_account_id=sub,
-                email_at_provider=email,
+                provider_account_id=row.google_sub,
+                email_at_provider=row.email,
             )
         )
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
-        if db.query(User).filter(User.email == email).first() is not None:
-            raise AccountExists() from None
-        raise
-    db.refresh(user)
-    return user, True
+        raise IdentityLinkError("google_changed") from None
+    return user, linked_password_account
 
 
 def link_identity(

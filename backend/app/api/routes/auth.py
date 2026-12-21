@@ -42,6 +42,7 @@ from app.core.email_codes import (
 from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
+from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
 from app.core.users import (
     check_if_email_exists,
     claim_user,
@@ -69,8 +70,11 @@ from app.schemas.auth import (
 )
 from app.schemas.user import AdminUserSlimResponse
 from app.services.email_service import (
+    Email,
     email_change_email,
     email_change_requested_notice,
+    google_sign_up_code_email,
+    identity_linked_notice,
     password_changed_notice,
     password_reset_email,
     password_set_notice,
@@ -86,6 +90,16 @@ CODE_EMAILS = {
     "sign_up": sign_up_code_email,
     "step_up": step_up_code_email,
 }
+
+INACTIVE_ACCOUNT = "This account isn't active. Contact support if you think that's a mistake."
+GOOGLE_SIGN_UP_ERRORS = {
+    "google_link_exists": "Your NEXUS account is already connected to a different Google account.",
+    "google_changed": "Your account changed while you were signing in. Continue with Google again.",
+}
+
+
+def _code_email(row: EmailCode, code: str) -> Email:
+    return google_sign_up_code_email(code) if row.google_sub else CODE_EMAILS[row.purpose](code)
 
 
 def _challenge_response(raw_token: str, row: EmailCode, sent: bool) -> CodeChallengeResponse:
@@ -180,8 +194,8 @@ def login(
     "/auth/code/verify/",
     response_model=AdminUserSlimResponse,
     responses={
-        400: {"description": "Incorrect or expired code"},
-        409: {"description": "The sign-up's email was registered in the meantime"},
+        400: {"description": "Incorrect or expired code, or an inactive account"},
+        409: {"description": "The sign-up's account or Google account changed in the meantime"},
     },
 )
 def verify_code(
@@ -193,6 +207,7 @@ def verify_code(
     """
     Finishes a sign-in or sign-up with the emailed code. A sign-up creates the account here, or
     takes over an existing account that has no password yet, such as one a tournament imported.
+    A Google sign-up does the same, and also connects Google to an account that has a password.
     Sets an httpOnly session cookie on success and marks the email verified, unless the code
     came from an admin. Five wrong guesses at one code end the challenge.
     """
@@ -200,7 +215,16 @@ def verify_code(
         db, body.challenge_token, body.code, purposes=("sign_in", "sign_up")
     )
 
-    if row.purpose == "sign_up":
+    if row.google_sub is not None:
+        try:
+            user, linked_password_account = finish_google_sign_up(db, row)
+        except AccountInactive:
+            raise HTTPException(400, INACTIVE_ACCOUNT) from None
+        except IdentityLinkError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, GOOGLE_SIGN_UP_ERRORS[exc.code]) from None
+        if linked_password_account:
+            queue_email(db, user.email, identity_linked_notice(row.email))
+    elif row.purpose == "sign_up":
         claimable = find_claimable_user(db, row.email)
         if claimable is not None:
             assert row.hashed_password is not None
@@ -249,7 +273,7 @@ def resend_code(
 ):
     """Emails a new code for a challenge. The old code stops working; the expiry doesn't move."""
     code, row = resend_challenge(db, body.challenge_token)
-    sent = queue_email(db, row.email, CODE_EMAILS[row.purpose](code), email_code=row)
+    sent = queue_email(db, row.email, _code_email(row, code), email_code=row)
     db.commit()
     return _challenge_response(body.challenge_token, row, sent)
 

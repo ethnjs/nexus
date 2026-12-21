@@ -9,8 +9,20 @@ from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client.apps import StarletteOAuth2App
 
 from app.core.auth import create_session
-from app.models.models import EmailSuppression, OAuthIdentity, OAuthProvider, User, UserSession
+from app.models.models import (
+    EmailCode,
+    EmailSuppression,
+    OAuthIdentity,
+    OAuthProvider,
+    User,
+    UserSession,
+)
 from tests.conftest import emailed_code, login
+
+
+def _sent(mock_send_email) -> list[tuple[str, str]]:
+    """(recipient, subject) for each email sent."""
+    return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
 
 
 @pytest.fixture
@@ -25,6 +37,14 @@ def volunteer_no_password(db):
     db.add(user)
     db.commit()
     db.refresh(user)
+    return user
+
+
+@pytest.fixture
+def inactive_unlinked(db):
+    user = User(email="gone@test.com", role="user", status="deactivated")
+    db.add(user)
+    db.commit()
     return user
 
 
@@ -179,7 +199,8 @@ class TestGoogleLinkStart:
 
 
 class TestGoogleCallback:
-    def test_new_user_is_created_unverified_and_sent_to_the_code_step(
+    # Google's email_verified claim plays no part: only the emailed code proves the inbox.
+    def test_new_google_account_creates_nothing_until_the_code(
         self, client, db, google_settings, monkeypatch, mock_send_email
     ):
         _start(client, redirect="/join")
@@ -189,7 +210,6 @@ class TestGoogleCallback:
             {
                 "sub": "google-sub-1",
                 "email": "Ada@Example.com",
-                "email_verified": True,
                 "given_name": "Ada",
                 "family_name": "Lovelace",
             },
@@ -198,44 +218,42 @@ class TestGoogleCallback:
         assert _location(res).startswith("http://localhost:3000/sign-in?redirect=%2Fjoin#")
         fragment = _fragment(res)
         assert fragment["email"] == "ada@example.com"
+        assert fragment["google"] == "sign_up"
         assert 590 < int(fragment["expires_in"]) <= 600
         assert 50 < int(fragment["resend_in"]) <= 60
         assert "access_token" not in res.cookies
-        assert mock_send_email.call_args.args[0] == "ada@example.com"
-
-        user = db.query(User).filter(User.email == "ada@example.com").one()
-        assert user.email_verified is False
-        assert user.hashed_password is None
-        assert user.first_name == "Ada"
-        assert user.last_name == "Lovelace"
-        identity = db.query(OAuthIdentity).filter_by(user_id=user.id).one()
-        assert identity.provider == OAuthProvider.google
-        assert identity.provider_account_id == "google-sub-1"
-        assert "oauth_state" in res.headers.get("set-cookie", "")
+        assert _sent(mock_send_email) == [
+            ("ada@example.com", "Your NEXUS code to continue with Google")
+        ]
+        assert db.query(User).filter(User.email == "ada@example.com").count() == 0
+        assert db.query(OAuthIdentity).count() == 0
 
         verified = _enter_code(client, res)
         assert verified.status_code == 200
         assert "access_token" in verified.cookies
-        db.refresh(user)
+        user = db.query(User).filter(User.email == "ada@example.com").one()
+        assert (user.first_name, user.last_name) == ("Ada", "Lovelace")
         assert user.email_verified is True
+        assert user.hashed_password is None
+        identity = db.query(OAuthIdentity).filter_by(user_id=user.id).one()
+        assert identity.provider_account_id == "google-sub-1"
+        assert identity.email_at_provider == "ada@example.com"
 
-    @pytest.mark.parametrize("verified", [False, None])
-    def test_unverified_google_email_creates_no_account(
-        self, client, db, google_settings, monkeypatch, verified
+    def test_resend_sends_the_google_code_email(
+        self, client, db, google_settings, monkeypatch, mock_send_email
     ):
         _start(client)
-        claims = {
-            "sub": "google-sub-2",
-            "email": "unverified@example.com",
-            "given_name": "No",
-            "family_name": "Verify",
-        }
-        if verified is not None:
-            claims["email_verified"] = verified
-        res = _callback(client, monkeypatch, claims)
-        assert _location(res).endswith("/sign-in?error=google_email_unverified")
-        assert db.query(User).filter(User.email == "unverified@example.com").count() == 0
-        assert db.query(OAuthIdentity).filter_by(provider_account_id="google-sub-2").count() == 0
+        res = _callback(client, monkeypatch, {"sub": "new-sub", "email": "new@example.com"})
+        db.query(EmailCode).update({"last_sent_at": EmailCode.last_sent_at - timedelta(minutes=2)})
+        db.commit()
+        resent = client.post(
+            "/auth/code/resend/", json={"challenge_token": _fragment(res)["challenge_token"]}
+        )
+        assert resent.status_code == 200
+        assert _sent(mock_send_email)[-1] == (
+            "new@example.com",
+            "Your NEXUS code to continue with Google",
+        )
 
     def test_returning_user_gets_a_code_and_no_session(
         self, client, db, td_user, google_settings, monkeypatch
@@ -333,25 +351,107 @@ class TestGoogleCallback:
         assert "access_token" in res.cookies
         assert mock_send_email.await_count == 0
 
-    def test_existing_email_is_not_auto_linked(
-        self, client, db, td_user, google_settings, monkeypatch
+        # An unlinked Google account still needs the code, which proves the inbox.
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "new-sub", "email": "new@example.com"})
+        assert _fragment(res)["google"] == "sign_up"
+        assert "access_token" not in res.cookies
+        assert db.query(User).filter(User.email == "new@example.com").count() == 0
+
+    def test_password_account_is_linked_only_after_the_code(
+        self, client, db, td_user, google_settings, monkeypatch, mock_send_email
     ):
-        before = db.query(User).count()
         _start(client, redirect="/join?code=ABC")
+        res = _callback(client, monkeypatch, {"sub": "td-google", "email": "td@test.com"})
+        assert _location(res).startswith(
+            "http://localhost:3000/sign-in?redirect=%2Fjoin%3Fcode%3DABC#"
+        )
+        assert _fragment(res)["google"] == "link"
+        assert db.query(OAuthIdentity).count() == 0
+
+        assert _enter_code(client, res).status_code == 200
+        assert client.get("/users/me/").json()["email"] == "td@test.com"
+        identity = db.query(OAuthIdentity).one()
+        assert (identity.user_id, identity.provider_account_id) == (td_user.id, "td-google")
+        assert _sent(mock_send_email)[-1] == (
+            "td@test.com",
+            "Google was connected to your NEXUS account",
+        )
+        client.post("/auth/logout/")
+        assert login(client, "td@test.com", "tdpass").status_code == 200
+
+    @pytest.mark.parametrize("status", ["invited", "active"])
+    def test_passwordless_account_is_claimed_after_the_code(
+        self, client, db, google_settings, monkeypatch, status
+    ):
+        user = User(email="invitee@test.com", first_name="Invited", role="user", status=status)
+        db.add(user)
+        db.commit()
+        _start(client)
         res = _callback(
             client,
             monkeypatch,
-            {
-                "sub": "someone-else",
-                "email": "td@test.com",
-                "email_verified": True,
-            },
+            {"sub": "invitee-sub", "email": "invitee@test.com", "family_name": "Guest"},
         )
-        # The sign-in page keeps the redirect, so signing in with the password lands on the invite.
-        assert _location(res).endswith(
-            "/sign-in?error=google_account_exists&redirect=%2Fjoin%3Fcode%3DABC"
+        assert _fragment(res)["google"] == "sign_up"
+        db.refresh(user)
+        assert user.status == status
+
+        assert _enter_code(client, res).status_code == 200
+        db.refresh(user)
+        assert (user.status, user.email_verified) == ("active", True)
+        assert (user.first_name, user.last_name) == ("Invited", "Guest")
+        assert db.query(OAuthIdentity).filter_by(user_id=user.id).count() == 1
+        assert db.query(User).filter(User.email == "invitee@test.com").count() == 1
+
+    def test_account_with_another_google_account_is_refused_before_a_code(
+        self, client, db, td_user, google_settings, monkeypatch, mock_send_email
+    ):
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="old-sub"
+            )
         )
-        assert db.query(User).count() == before
+        db.commit()
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "new-sub", "email": "td@test.com"})
+        assert _location(res).endswith("/sign-in?error=google_link_exists")
+        mock_send_email.assert_not_called()
+
+    def test_inactive_account_is_refused_before_a_code(
+        self, client, db, inactive_unlinked, google_settings, monkeypatch, mock_send_email
+    ):
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "gone-sub", "email": "gone@test.com"})
+        assert _location(res).endswith("/sign-in?error=google_account_inactive")
+        mock_send_email.assert_not_called()
+
+    def test_google_account_linked_elsewhere_before_the_code(
+        self, client, db, td_user, google_settings, monkeypatch
+    ):
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "race-sub", "email": "new@example.com"})
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="race-sub"
+            )
+        )
+        db.commit()
+
+        verified = _enter_code(client, res)
+        assert verified.status_code == 409
+        assert "access_token" not in verified.cookies
+        assert db.query(User).filter(User.email == "new@example.com").count() == 0
+
+    def test_account_deactivated_before_the_code(
+        self, client, db, td_user, google_settings, monkeypatch
+    ):
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "td-google", "email": "td@test.com"})
+        td_user.status = "deactivated"
+        db.commit()
+
+        assert _enter_code(client, res).status_code == 400
         assert db.query(OAuthIdentity).count() == 0
 
     def test_inactive_user_rejected(self, client, db, google_settings, monkeypatch):
