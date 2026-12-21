@@ -18,7 +18,9 @@ The rule: creating, claiming, or linking an account takes inbox proof, an emaile
 - The Google account was linked to this email's account since the callback, say from Settings in another tab: sign in.
 - No account: create it with the Google name, and link the identity.
 - An account with no password, such as an invited placeholder: link the identity and activate it, filling in a missing name.
-- An account with a password: link the identity, as Forgot password would let the same inbox take it over anyway, and email the "Google connected" notice.
+- An account with a password: link the identity, as Forgot password would let the same inbox take it over anyway.
+
+Taking over an account that was already active, with or without a password, is treated like Forgot password: verify emails the "Google connected" notice and signs out the account's sessions. An invite has never been used, so it gets neither.
 
 Each case marks the email verified. If the Google account was linked to another account, or this email's account was created, in the meantime, verify answers 409; starting with Google again works. A deactivated or locked account answers 400. Without a linked Google account nothing proves who's asking, so an age lock gets the same generic error as any inactive account.
 

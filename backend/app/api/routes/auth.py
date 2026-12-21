@@ -217,13 +217,14 @@ def verify_code(
 
     if row.google_sub is not None:
         try:
-            user, linked_password_account = finish_google_sign_up(db, row)
+            user, took_over = finish_google_sign_up(db, row)
         except AccountInactive:
             raise HTTPException(400, INACTIVE_ACCOUNT) from None
         except IdentityLinkError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, GOOGLE_SIGN_UP_ERRORS[exc.code]) from None
-        if linked_password_account:
+        if took_over:
             queue_email(db, user.email, identity_linked_notice(row.email))
+            revoke_all_sessions(db, user.id)
     elif row.purpose == "sign_up":
         claimable = find_claimable_user(db, row.email)
         if claimable is not None:

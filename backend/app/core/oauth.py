@@ -162,7 +162,8 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     """
     For a Google sign-up whose code was just entered: creates the account, claims one with no
     password (activating an invite), or links one with a password. Flushes without committing,
-    and returns (user, whether it linked a password account). Raises AccountInactive, or
+    and returns (user, whether it took over an account already in use, which the caller treats
+    like Forgot password: tell the owner and sign out its sessions). Raises AccountInactive, or
     IdentityLinkError, after rolling back, when the account or Google account changed meanwhile.
     """
     assert row.google_sub is not None
@@ -174,7 +175,7 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
             raise IdentityLinkError("google_changed")
         return linked, False
     user = google_sign_up_target(db, row.email)
-    linked_password_account = user is not None and user.has_password
+    took_over = user is not None and user.status == "active"
     if user is None:
         user = User(email=row.email, role="user", status="active")
         db.add(user)
@@ -195,7 +196,7 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     except IntegrityError:
         db.rollback()
         raise IdentityLinkError("google_changed") from None
-    return user, linked_password_account
+    return user, took_over
 
 
 def link_identity(

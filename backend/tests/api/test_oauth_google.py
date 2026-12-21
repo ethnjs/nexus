@@ -359,6 +359,7 @@ class TestGoogleCallback:
     def test_password_account_is_linked_only_after_the_code(
         self, client, db, td_user, google_settings, monkeypatch, mock_send_email
     ):
+        other = create_session(db, td_user.id)
         _start(client, redirect="/join?code=ABC")
         res = _callback(client, monkeypatch, {"sub": "td-google", "email": "td@test.com"})
         assert _location(res).startswith(
@@ -375,16 +376,21 @@ class TestGoogleCallback:
             "td@test.com",
             "Google was connected to your NEXUS account",
         )
-        client.post("/auth/logout/")
+        # As with Forgot password, the code alone took the account over, so its devices sign out.
+        client.cookies.set("access_token", other)
+        assert client.get("/users/me/").status_code == 401
         assert login(client, "td@test.com", "tdpass").status_code == 200
 
-    @pytest.mark.parametrize("status", ["invited", "active"])
+    # An active account is in use, so taking it over tells its owner and signs out its sessions;
+    # an invite has never been used.
+    @pytest.mark.parametrize(("status", "in_use"), [("invited", False), ("active", True)])
     def test_passwordless_account_is_claimed_after_the_code(
-        self, client, db, google_settings, monkeypatch, status
+        self, client, db, google_settings, monkeypatch, mock_send_email, status, in_use
     ):
         user = User(email="invitee@test.com", first_name="Invited", role="user", status=status)
         db.add(user)
         db.commit()
+        other = create_session(db, user.id)
         _start(client)
         res = _callback(
             client,
@@ -401,6 +407,10 @@ class TestGoogleCallback:
         assert (user.first_name, user.last_name) == ("Invited", "Guest")
         assert db.query(OAuthIdentity).filter_by(user_id=user.id).count() == 1
         assert db.query(User).filter(User.email == "invitee@test.com").count() == 1
+        notice = ("invitee@test.com", "Google was connected to your NEXUS account")
+        assert (notice in sent_emails(mock_send_email)) is in_use
+        client.cookies.set("access_token", other)
+        assert (client.get("/users/me/").status_code == 401) is in_use
 
     def test_account_with_another_google_account_is_refused_before_a_code(
         self, client, db, td_user, google_settings, monkeypatch, mock_send_email
