@@ -73,8 +73,10 @@ export function ChangeEmailModal({
             marginBottom: "6px",
           }}
         >
-          Currently <strong>{currentEmail}</strong>. We'll send a confirmation link to the new
-          address. Your email won't change until you click it.
+          Currently <strong>{currentEmail}</strong>.
+          <br />
+          We'll send a confirmation link to the new address. Your email won't change until you click
+          it.
         </p>
 
         <Input
@@ -114,9 +116,11 @@ export function ChangeEmailModal({
               marginTop: "8px",
             }}
           >
+            Verification sent to {pendingChange.new_email}.
+            <br />
             {onCooldown
-              ? `Verification sent to ${pendingChange.new_email}. Didn't receive it? Try again in ${cooldownSeconds}s.`
-              : `Verification sent to ${pendingChange.new_email}. Didn't receive it? You can resend now.`}
+              ? `Didn't receive it? Try again in ${cooldownSeconds}s.`
+              : "Didn't receive it? You can resend now."}
           </p>
         )}
       </div>

@@ -870,8 +870,9 @@ export default function AdminUsersPage() {
           confirmLabel="Send email"
           description={
             <>
-              Email a password reset link to <strong>{pending.user.email}</strong>? Their current
-              password keeps working until they use it.
+              Email a password reset link to <strong>{pending.user.email}</strong>?
+              <br />
+              Their current password keeps working until they use it.
             </>
           }
           onConfirm={() =>
