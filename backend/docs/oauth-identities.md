@@ -16,7 +16,7 @@ Identities are keyed on `sub`, not email. Google emails can change.
 
 ## The emailed code
 
-A Google sign-in creates no session. Like a password sign-in, it starts a `sign_in` challenge (`start_challenge` in `core/email_codes.py`), emails the code to the account address, and redirects to `/sign-in` with the challenge in the URL fragment: `email`, `challenge_token`, `expires_in`, and `resend_in`. The fragment never reaches a server, and the sign-in page saves the challenge, clears the fragment, and shows the code step. `POST /auth/code/verify/` then creates the session.
+A Google sign-in creates no session. Like a password sign-in, it starts a `sign_in` challenge (`start_challenge` in `core/email_codes.py`), emails the code to the account address, and redirects to `/sign-in` with the challenge in the URL fragment: `email`, `challenge_token`, `expires_in`, `resend_in`, and `email_undeliverable=1` when the address bounced ([email-bounces.md](email-bounces.md)). The fragment never reaches a server, and the sign-in page saves the challenge, clears the fragment, and shows the code step. `POST /auth/code/verify/` then creates the session.
 
 A new account starts with `email_verified` false. Entering the code verifies it; Google's claim only decides whether the account may be created.
 
@@ -34,7 +34,7 @@ Unlinking is also refused when `hashed_password` is null, since it would lock th
 
 ## Redirect URI
 
-The redirect URI is `FRONTEND_URL` plus `/api/proxy/auth/oauth/google/callback` (`google_redirect_uri()` in `core/oauth.py`), and Google's console must list it exactly. It goes through the Next.js proxy so `oauth_state` and the session cookie stay first-party. It has no trailing slash, because Next.js strips one before the route handler runs and the proxy adds it back toward the backend.
+The redirect URI is `FRONTEND_URL` plus `/api/proxy/auth/oauth/google/callback` (`google_redirect_uri()` in `core/oauth.py`), and Google's console must list it exactly. It goes through the Next.js proxy so `oauth_state` and the session cookie stay first-party, and so the callback carries the API key `RequestGate` requires; it isn't a public path. It has no trailing slash, because Next.js strips one before the route handler runs and the proxy adds it back toward the backend.
 
 `oauth_state` is `SameSite=Lax`. `Strict` would drop the cookie on the cross-site return from Google.
 

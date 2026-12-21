@@ -43,7 +43,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 - Discord OAuth with scope `identify` links accounts; it never signs anyone in. The access token is used once in the callback and never stored. The link is an `oauth_identities` row with `provider='discord'` and the Discord user id in `provider_account_id`.
 - One Discord account per NEXUS account and the reverse, both unique. Relinking the account you already have refreshes the stored username.
-- A new link emails the owner (`send_discord_linked_notice`), as linking Google does: a stolen session could otherwise attach an attacker's Discord, which keeps the victim's roles and staff channels after they sign out everywhere. Unlinking emails too; relinking sends nothing.
+- A new link emails the owner (`discord_linked_notice`), as linking Google does: a stolen session could otherwise attach an attacker's Discord, which keeps the victim's roles and staff channels after they sign out everywhere. Unlinking emails too; relinking sends nothing.
 - Linking and unlinking need a code entered in the last 10 minutes (`require_recent_code`), since a link hands out the account's Discord roles, Administrator included for a TD. So `POST /auth/oauth/discord/start/` returns the Discord URL as JSON, and the frontend runs it through `useStepUp` first. Unlinking needs no password, since Discord can't sign in.
 - `/connect/discord` is where lobot's link buttons point: it signs you in if needed, asks for a code if needed, then goes to Discord.
 
