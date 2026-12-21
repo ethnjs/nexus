@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload
 
@@ -19,6 +20,8 @@ from app.core.auth import (
 )
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
+from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocking_suppression, find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
@@ -78,10 +81,10 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.email_service import (
-    send_discord_unlinked_notice,
-    send_identity_unlinked_notice,
-    send_in_background,
-    send_password_reset_email,
+    discord_unlinked_notice,
+    identity_unlinked_notice,
+    password_reset_email,
+    remove_from_ses_suppression_list,
 )
 
 logger = logging.getLogger(__name__)
@@ -108,6 +111,7 @@ def list_users(
             selectinload(User.competition_experience),
             selectinload(User.volunteer_experience),
             selectinload(User.oauth_identities),
+            selectinload(User.email_suppression),
         )
         .order_by(User.last_name, User.first_name)
         .all()
@@ -304,6 +308,42 @@ def admin_delete_user(
 
 
 # ---------------------------------------------------------------------------
+# DELETE /admin/users/{user_id}/email-suppression/ — admin only
+# ---------------------------------------------------------------------------
+@router.delete(
+    "/admin/users/{user_id}/email-suppression/",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={502: {"description": "SES couldn't remove the address from its suppression list"}},
+)
+def admin_clear_email_suppression(
+    user_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """
+    Lets email reach a user's address again after a bounce or complaint, once they confirm it
+    works. Also removes the address from the SES account suppression list, which would
+    otherwise keep dropping it. Does nothing if the address isn't suppressed.
+    """
+    user = find_user_by_id(db, user_id)
+    suppression = find_suppression(db, user.email)
+    if suppression is None:
+        return
+
+    try:
+        remove_from_ses_suppression_list(user.email)
+    except (BotoCoreError, ClientError) as e:
+        logger.exception("Couldn't remove %s from the SES suppression list", user.email)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
+        ) from e
+
+    db.delete(suppression)
+    db.commit()
+    logger.warning("Admin %s cleared the email suppression for user %s", admin.id, user.id)
+
+
+# ---------------------------------------------------------------------------
 # POST /admin/users/{user_id}/password-reset/ — admin only
 # ---------------------------------------------------------------------------
 @router.post(
@@ -311,12 +351,12 @@ def admin_delete_user(
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
     responses={
+        409: {"description": "Email to the user's address has bounced"},
         429: {"description": "Reset requested too recently"},
     },
 )
 def admin_send_password_reset(
     user_id: int,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
@@ -330,8 +370,15 @@ def admin_send_password_reset(
     of the reset-then-reactivate sequence.
     """
     user = find_user_by_id(db, user_id)
+    if blocking_suppression(db, user.email):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Email to {user.email} has bounced, so no reset email was sent. Choose Allow email "
+            "again once they confirm the address works.",
+        )
     token = create_verification_token(db, user.id, "password_reset")
-    send_in_background(background_tasks, send_password_reset_email, user.email, token)
+    queue_email(db, user.email, password_reset_email(token), link_token=token)
+    db.commit()
 
     return {"detail": "Password reset email sent"}
 
@@ -633,7 +680,6 @@ def list_my_identities(
     },
 )
 def unlink_google(
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -648,9 +694,7 @@ def unlink_google(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
-    send_in_background(
-        background_tasks, send_identity_unlinked_notice, user.email, row.email_at_provider
-    )
+    queue_email(db, user.email, identity_unlinked_notice(row.email_at_provider))
     db.delete(row)
     db.commit()
     return {"detail": "Google disconnected"}
@@ -666,7 +710,6 @@ def unlink_google(
     },
 )
 def unlink_discord(
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     _: UserSession = Depends(require_recent_code),
@@ -680,9 +723,7 @@ def unlink_discord(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Discord is not connected")
     # The old account's managed roles are stripped; it's no longer linked to anyone.
     mark_account_everywhere(db, user.id, int(row.provider_account_id))
-    send_in_background(
-        background_tasks, send_discord_unlinked_notice, user.email, row.username_at_provider
-    )
+    queue_email(db, user.email, discord_unlinked_notice(row.username_at_provider))
     db.delete(row)
     db.commit()
     return {"detail": "Discord disconnected"}

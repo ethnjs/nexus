@@ -51,7 +51,7 @@ You can use two third-party services with NEXUS, and your use of each is governe
 - **Discord**, if you link your Discord account or use a tournament's Discord server; and
 - **Google**, if you sign in with Google or import from Google Sheets or Google Forms.
 
-We also rely on Vercel (website hosting and analytics), Railway (backend hosting and database), and Resend and Amazon Web Services (sending email) to run NEXUS. The [Privacy Policy](/privacy#who-can-see-your-information) explains what these services handle.
+We also rely on Vercel (website hosting and analytics), Railway (backend hosting and database), and Amazon Web Services (sending email) to run NEXUS. The [Privacy Policy](/privacy#who-can-see-your-information) explains what these services handle.
 
 **Never enter passwords** (including your NEXUS password), Social Security numbers, other government ID numbers, bank or credit card details, or other sensitive personal information into a form, even if the form asks for it.
 

@@ -5,13 +5,11 @@
 Run from backend/. See docs/email-previews.md.
 """
 
-import asyncio
 from html import escape
 from pathlib import Path
-from unittest.mock import patch
 
 from app.core.config import get_settings
-from app.services import email_service
+from app.services import email_service as es
 
 OUT = Path(__file__).resolve().parents[1] / "tmp_emails"
 TO = "volunteer@example.com"
@@ -25,36 +23,31 @@ FORM_ID = "AbCdEfGhIjKl"
 Sent = tuple[str, str, str, str]
 
 
-async def _render_all() -> list[Sent]:
-    sent: list[Sent] = []
-
-    async def capture(to: str, subject: str, text: str, html: str) -> None:
-        sent.append((to, subject, text, html))
-
+def _render_all() -> list[Sent]:
     join_url = f"{get_settings().frontend_url.rstrip('/')}/join?code=ABC123"
-    with patch.object(email_service, "_send", capture):
-        await email_service.send_sign_in_code_email(TO, CODE)
-        await email_service.send_sign_up_code_email(TO, CODE)
-        await email_service.send_step_up_code_email(TO, CODE)
-        await email_service.send_email_change_email(NEW, TOKEN)
-        await email_service.send_email_change_requested_notice(OLD, NEW, TOKEN)
-        await email_service.send_password_reset_email(TO, TOKEN)
-        await email_service.send_identity_linked_notice(TO, NEW)
-        await email_service.send_identity_unlinked_notice(TO, NEW)
-        await email_service.send_discord_linked_notice(TO, "tdhandle")
-        await email_service.send_discord_unlinked_notice(TO, "tdhandle")
-        await email_service.send_password_changed_notice(TO)
-        await email_service.send_invite_email(TO, TOURNAMENT, join_url, ["Event Supervisor"])
-        await email_service.send_invitation_sign_up_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view")
-        await email_service.send_invitation_sign_in_email(
-            TO, TOURNAMENT, "/dashboard/tournaments/1"
-        )
-    return sent
+    emails = [
+        (TO, es.sign_in_code_email(CODE)),
+        (TO, es.sign_up_code_email(CODE)),
+        (TO, es.step_up_code_email(CODE)),
+        (NEW, es.email_change_email(TOKEN)),
+        (OLD, es.email_change_requested_notice(NEW, TOKEN)),
+        (TO, es.password_reset_email(TOKEN)),
+        (TO, es.identity_linked_notice(NEW)),
+        (TO, es.identity_unlinked_notice(NEW)),
+        (TO, es.discord_linked_notice("tdhandle")),
+        (TO, es.discord_unlinked_notice("tdhandle")),
+        (TO, es.password_changed_notice()),
+        (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),
+        (TO, es.invitation_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view", "sign_up")),
+        (TO, es.invitation_email(TO, TOURNAMENT, "/dashboard/tournaments/1", "sign_in")),
+    ]
+    return [(to, *es.render(email)) for to, email in emails]
 
 
 def _write_files(sent: list[Sent]) -> None:
     OUT.mkdir(exist_ok=True)
     (OUT / ".gitignore").write_text("*\n", encoding="utf-8")
+    sender = get_settings().email_from_address
     cards = []
     for i, (to, subject, text, body_html) in enumerate(sent, start=1):
         slug = f"{i:02d}"
@@ -63,9 +56,13 @@ def _write_files(sent: list[Sent]) -> None:
             f"To: {to}\nSubject: {subject}\n\n{text}", encoding="utf-8"
         )
         cards.append(
-            f"<section><h2>{escape(subject)}</h2><p>To: {escape(to)}</p>"
-            f'<iframe src="{slug}.html" title="{escape(subject)}"></iframe>'
-            f"<details><summary>Plain text</summary><pre>{escape(text)}</pre></details>"
+            f"<section><h2>{i}. {escape(subject)}</h2>"
+            f'<p class="meta">From: {escape(sender)}<br>To: {escape(to)}</p>'
+            # srcdoc shares this page's origin, so onload can size the frame to fit (src can't on file://).
+            f'<iframe srcdoc="{escape(body_html)}" title="{escape(subject)}" scrolling="no"'
+            " onload=\"this.style.height='0';this.style.height=this.contentDocument.documentElement.scrollHeight+'px'\">"
+            "</iframe>"
+            f"<h3>Plain-text version</h3><pre>{escape(text)}</pre>"
             "</section>"
         )
 
@@ -76,8 +73,20 @@ def _write_files(sent: list[Sent]) -> None:
   main { max-width: 640px; margin: 0 auto; padding: 32px 16px 64px; }
   h1 { font-size: 22px; }
   section { margin: 40px 0; }
-  iframe { width: 100%; height: 720px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
-  pre { white-space: pre-wrap; font-size: 13px; }
+  h2 { font-size: 18px; margin-bottom: 4px; }
+  h3 { font-size: 14px; margin: 16px 0 6px; }
+  .meta { margin: 0 0 12px; font-size: 13px; color: #555; }
+  iframe { display: block; width: 100%; height: 720px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
+  pre { white-space: pre-wrap; font-size: 12px; margin: 0; padding: 12px; border: 1px solid #e2e2de; border-radius: 10px; background: white; }
+  @page { margin: 0.3in; }
+  @media print {
+    body { background: white; }
+    main { padding: 0; }
+    section { margin: 0; break-inside: avoid; }
+    h1 + p { margin-bottom: 8px; }
+    pre { font-size: 11px; }
+    section + section { break-before: page; }
+  }
 </style></head><body><main>
 <h1>NEXUS email previews</h1>
 <p>Placeholder recipient, token, and links. These were not sent.</p>
@@ -89,7 +98,7 @@ def _write_files(sent: list[Sent]) -> None:
 
 
 def main() -> None:
-    sent = asyncio.run(_render_all())
+    sent = _render_all()
     _write_files(sent)
     print(f"Wrote {len(sent)} emails to {OUT / 'index.html'}")
 

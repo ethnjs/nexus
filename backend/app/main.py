@@ -2,8 +2,9 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
 from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
 from uvicorn.logging import DefaultFormatter
@@ -19,6 +20,7 @@ from app.api.routes import (
     universities,
     user_experience,
     users,
+    webhooks,
 )
 from app.api.routes import chapter as chapter_core
 from app.api.routes import tournament as tournament_core
@@ -45,6 +47,7 @@ from app.api.routes.tournament import shifts as tournament_shifts
 from app.api.routes.tournament import tracks as tournament_tracks
 from app.api.routes.tournament import zones as tournament_zones
 from app.core.config import DEV_OAUTH_STATE_SECRET, get_settings
+from app.core.request_gate import RequestGate
 from app.core.security import verify_api_key
 from app.db.init_db import init_db, seed_dev_data
 
@@ -179,10 +182,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Paths RequestGate lets through without the API key: routes that check a caller's signature
+# themselves, and the API reference.
+PUBLIC_PATHS = {path for path in (app.openapi_url, app.docs_url) if path}
+if app.docs_url and app.swagger_ui_oauth2_redirect_url:
+    PUBLIC_PATHS.add(app.swagger_ui_oauth2_redirect_url)
+
+
+def include_public_router(router: APIRouter) -> None:
+    """Registers a router whose routes take no API key."""
+    for route in router.routes:
+        assert isinstance(route, APIRoute)
+        # shortcut: exact-path match only; match routes when a public one needs path parameters.
+        if "{" in route.path:
+            raise RuntimeError(f"Public route {route.path} has a path parameter")
+        PUBLIC_PATHS.add(route.path)
+    app.include_router(router)
+
+
+# RequestGate enforces the key; the dependency also lists it in /openapi.json.
 api_key_dependency = Depends(verify_api_key)
 
-# Every route requires the API key, auth included, except Discord's interactions endpoint.
-# In development with API_KEY unset, security.py skips the check automatically.
 app.include_router(auth.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(oauth.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(join.router, prefix="", dependencies=[api_key_dependency])
@@ -230,12 +250,16 @@ app.include_router(forms.admin_router, prefix="", dependencies=[api_key_dependen
 app.include_router(form_imports.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_guilds.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_admin.router, prefix="", dependencies=[api_key_dependency])
-app.include_router(discord_interactions.router, prefix="")
+include_public_router(discord_interactions.router)
+include_public_router(webhooks.router)
 
 
 @app.get("/health", tags=["meta"])
 def health_check():
     return {"status": "ok", "env": settings.app_env}
+
+
+PUBLIC_PATHS.add("/health")
 
 
 if DEV_DOCS:
@@ -246,3 +270,9 @@ if DEV_DOCS:
             openapi_url="/openapi.json",
             title="NEXUS API Reference",
         )
+
+    PUBLIC_PATHS.add("/reference")
+
+# Added last so it runs first, before CORS and before any route reads the body, and once
+# every public path is known.
+app.add_middleware(RequestGate, public_paths=frozenset(PUBLIC_PATHS))

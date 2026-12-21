@@ -2,7 +2,7 @@ import os
 from functools import lru_cache
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import PositiveFloat, PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Production startup refuses this value. See main.py.
@@ -27,7 +27,18 @@ class Settings(BaseSettings):
 
     api_key: str = ""  # For direct API access / Swagger only
 
-    resend_api_key: str = ""  # set in .env file for dev or env vars in prod, never commit here
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region: str = "us-west-2"
+    email_from_address: str = "NEXUS <notifications@nexus.socalscioly.org>"
+    # Blank sends no Reply-To, so replies go to the From address.
+    email_reply_to: str = "support@nexus.socalscioly.org"
+    ses_max_send_rate: PositiveFloat = 1.0
+    ses_max_attempts: PositiveInt = 4
+    ses_configuration_set: str = ""
+    # /webhooks/ses/ accepts SNS messages only from this topic; blank rejects them all.
+    ses_sns_topic_arn: str = ""
+
     frontend_url: str = "http://localhost:3000/"  # remember to set to actual url in prod
 
     # Web OAuth client for Google sign-in — not the service account above.
@@ -49,9 +60,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def require_email_in_production(self) -> Self:
-        # Emails send in the background, so a missing key would otherwise only show in logs.
-        if self.app_env == "production" and not self.resend_api_key:
-            raise ValueError("RESEND_API_KEY must be set in production")
+        # Emails send in the background, and bounces arrive only through the configuration set
+        # and topic, so a missing value would otherwise only show in logs.
+        required = {
+            "AWS_ACCESS_KEY_ID": self.aws_access_key_id,
+            "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
+            "SES_CONFIGURATION_SET": self.ses_configuration_set,
+            "SES_SNS_TOPIC_ARN": self.ses_sns_topic_arn,
+            "EMAIL_FROM_ADDRESS": self.email_from_address,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if self.app_env == "production" and missing:
+            raise ValueError(f"{', '.join(missing)} must be set in production")
         return self
 
 
