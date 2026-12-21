@@ -11,9 +11,9 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 ## Layout
 
-- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The one exception is Discord's interactions endpoint, which Discord calls directly and which checks Discord's signature instead.
+- `app/api/routes/`: routers, with `tournament/`, `chapter/`, and `discord/` subpackages, one file per resource. Routers aren't auto-discovered: register a new one in `app/main.py` with `dependencies=[api_key_dependency]`. The exceptions are Discord's interactions endpoint and the SES webhook (`/webhooks/ses/`), which Discord and Amazon SNS call directly and which check their signatures instead.
 - `app/models/models.py`: every NEXUS model, in one file. The Discord tables are in `app/models/discord.py`, which `app/models/__init__.py` imports so they're always registered.
-- `app/services/`: email (Resend), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. Every email goes through `email_service._send()`, or `_send_batch()` for bulk sends such as import invitations, which Resend takes 100 per request to stay under its rate limit. The tests' autouse `mock_send_email` patches both; keep new senders going through them.
+- `app/services/`: email (Amazon SES), the Discord protocol code (`services/discord/`; see `docs/discord.md`), and the Google Sheets and Forms reader for imports. `email_service` builds each email and holds `_send()`, the only call to SES, which only the outbox drain makes (`app/core/email_outbox.py`; see `docs/email-outbox.md`). The tests' autouse `mock_send_email` patches `_send`. Bounces and complaints are recorded from SNS; see `docs/email-bounces.md`.
 - `app/db/`: session, startup seeding, and dev scripts (`seed_members.py`, `anonymize_users.py`, documented in `backend/docs/`).
 - `scripts/render_emails.py`: renders every email to `tmp_emails/` for previewing without sending; see `docs/email-previews.md`. Add new senders to it.
 
@@ -21,7 +21,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 - Every path ends in `/`. With `redirect_slashes=False`, a request without the trailing slash gets a 404.
 - Routes are sync `def` with a sync `Session` from `Depends(get_db)`. Queries use `db.query(...)` throughout; match that rather than mixing in `select()`.
-- Routes send email with `email_service.send_in_background()`, which runs after the response goes out, so create any token first and pass the sender only plain values, never `db`. Only when the response needs the send's result (invite emails) does a route wait for it, with `anyio.from_thread.run()`.
+- Routes send email with `queue_email(db, to, some_email(...))` from `app/core/email_outbox.py`, in the same transaction as the change, then commit; the leader sends it. Pass `email_code=` or `link_token=` for an email carrying a code or link, so it's dropped once that's dead. It returns `False` for a bounced address. No route waits for a send.
 - Declare `response_model`. Schemas exist per *audience* (who may see the data), not per screen or caller.
 - Prefer fewer, query-shaped routes over one route per screen. Before adding a route, check whether a query parameter on an existing one covers it. When callers want different amounts of the same data, add a `fields` query: omitting it returns everything, and an unrequested group is absent from the JSON, while `null` always means "no value".
 - Gate access on the route with permission dependencies. Don't build a full response and redact it afterwards.
@@ -63,7 +63,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 ## Config and startup
 
 - Read settings with `get_settings()`, which is cached; never instantiate `Settings()`. `app_env` is `development`, `preview`, `production` or `test`.
-- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` hourly at :05) and the Discord gateway. Production migrates in the `Procfile` before starting.
+- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` hourly at :05, `purge_finished` for the email outbox at :35), the email outbox drain, and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests
 

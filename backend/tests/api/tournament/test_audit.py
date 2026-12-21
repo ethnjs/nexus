@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.tournament.audit import (
     DATA_EXPORTED,
+    INVITE_EMAIL_SENT,
     JOIN_CODE_CREATED,
     ROLE_CREATED,
     ROLE_DELETED,
@@ -146,6 +147,47 @@ def test_list_audit_log_paging_walks_every_entry_once(client, td_user, td_tourna
             break
 
     assert seen == [e.id for e in reversed(entries)]
+
+
+def test_list_audit_log_shows_an_invite_batch_once_with_every_recipient(
+    client, td_user, td_tournament, db
+):
+    def invite(email):
+        return _log(
+            db,
+            td_tournament.id,
+            td_user.id,
+            INVITE_EMAIL_SENT,
+            extra_data={"batch": "b1", "recipients": [{"email": email, "status": "sent"}]},
+        )
+
+    older = _log(db, td_tournament.id, td_user.id)
+    invite("a@example.com")
+    invite("b@example.com")
+    newer = _log(db, td_tournament.id, td_user.id)
+    newest_invite = invite("c@example.com")
+    login(client, "td@test.com", "tdpass")
+
+    # Paged two at a time, the second page would hold only the batch's older entries.
+    seen, cursor = [], None
+    while True:
+        url = f"/tournaments/{td_tournament.id}/audit-log/?limit=2"
+        if cursor is not None:
+            url += f"&before_id={cursor}"
+        data = client.get(url).json()
+        # "Load more" must always add something while there's more to load.
+        assert data["items"] or data["next_before_id"] is None
+        seen.extend(data["items"])
+        cursor = data["next_before_id"]
+        if cursor is None:
+            break
+
+    assert [i["id"] for i in seen] == [newest_invite.id, newer.id, older.id]
+    assert [r["email"] for r in seen[0]["extra_data"]["recipients"]] == [
+        "c@example.com",
+        "b@example.com",
+        "a@example.com",
+    ]
 
 
 def test_list_audit_log_partial_page_has_no_cursor(client, td_user, td_tournament, db):

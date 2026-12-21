@@ -7,7 +7,7 @@ import secrets
 from urllib.parse import urlencode
 
 from authlib.integrations.base_client import OAuthError
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from app.core.config import get_settings
 from app.core.discord.deps import discord_is_enabled, require_discord_enabled
 from app.core.discord.marks import mark_account_everywhere
 from app.core.email_codes import require_recent_code, start_challenge
+from app.core.email_outbox import queue_email
 from app.core.oauth import (
     AccountExists,
     AccountInactive,
@@ -41,10 +42,9 @@ from app.models.models import OAuthIdentity, OAuthProvider, UserSession
 from app.schemas.auth import AuthorizeUrlResponse
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
-    send_discord_linked_notice,
-    send_identity_linked_notice,
-    send_in_background,
-    send_sign_in_code_email,
+    discord_linked_notice,
+    identity_linked_notice,
+    sign_in_code_email,
 )
 
 router = APIRouter(tags=["auth"])
@@ -103,7 +103,6 @@ async def google_start(
 @router.get("/auth/oauth/google/callback/")
 async def google_callback(
     request: Request,
-    background_tasks: BackgroundTasks,
     access_token: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
 ):
@@ -124,12 +123,10 @@ async def google_callback(
 
     claims = token.get("userinfo") or {}
     if intent == "link":
-        path, notice = await asyncio.to_thread(_link_google, db, access_token, link_user_id, claims)
-        if notice is not None:
-            send_in_background(background_tasks, send_identity_linked_notice, notice[0], notice[1])
+        path = await asyncio.to_thread(_link_google, db, access_token, link_user_id, claims)
         return _bounce(request, path)
 
-    path, raw_token, sign_in_code = await asyncio.to_thread(
+    path, raw_token = await asyncio.to_thread(
         _sign_in_with_google,
         db,
         claims,
@@ -137,10 +134,6 @@ async def google_callback(
         request.headers.get("user-agent"),
         get_client_ip(request),
     )
-    if sign_in_code is not None:
-        send_in_background(
-            background_tasks, send_sign_in_code_email, sign_in_code[0], sign_in_code[1]
-        )
     return _bounce(request, path, raw_token=raw_token)
 
 
@@ -149,19 +142,21 @@ async def google_callback(
 
 def _link_google(
     db: Session, access_token: str | None, link_user_id: int | None, claims: dict
-) -> tuple[str, tuple[str, str | None] | None]:
-    """The redirect path, and the (account email, Google email) to notify if it linked."""
+) -> str:
+    """Links Google to the signed-in account, emails its owner if it did, and returns the
+    redirect path."""
     session_row = get_active_session(db, access_token) if access_token else None
     if session_row is None or session_row.user_id != link_user_id:
-        return _error_path("link", "google_failed"), None
+        return _error_path("link", "google_failed")
     try:
         email, sub = email_and_sub(claims)
         identity = link_identity(db, session_row.user, OAuthProvider.google, sub, email=email)
     except (IdentityLinkError, ValueError) as exc:
         code = exc.code if isinstance(exc, IdentityLinkError) else "google_failed"
-        return _error_path("link", code), None
-    notice = (session_row.user.email, identity.email_at_provider)
-    return "/settings/security?linked=google", notice
+        return _error_path("link", code)
+    queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
+    db.commit()
+    return "/settings/security?linked=google"
 
 
 def _sign_in_with_google(
@@ -170,28 +165,28 @@ def _sign_in_with_google(
     saved_redirect: str | None,
     user_agent: str | None,
     ip_address: str | None,
-) -> tuple[str, str | None, tuple[str, str] | None]:
+) -> tuple[str, str | None]:
     """
-    The redirect path, plus either the new session's raw token (only while codes are off) or the
-    (account email, code) to send. The path hands the challenge to the sign-in page's code step
+    The redirect path, and the new session's raw token while codes are off. Otherwise it emails
+    a sign-in code, and the path hands the challenge to the sign-in page's code step
     in its fragment, which never reaches a server log.
     """
     try:
         user, _created = resolve_google_login(db, claims)
     except AccountExists:
-        return _error_path("login", "google_account_exists"), None, None
+        return _error_path("login", "google_account_exists"), None
     except AccountInactive:
-        return _error_path("login", "google_account_inactive"), None, None
+        return _error_path("login", "google_account_inactive"), None
     except EmailUnverified:
-        return _error_path("login", "google_email_unverified"), None, None
+        return _error_path("login", "google_email_unverified"), None
     except (ValueError, IntegrityError):
-        return _error_path("login", "google_failed"), None, None
+        return _error_path("login", "google_failed"), None
 
     if not get_settings().login_codes_required:
         raw_token = create_session(db, user.id, user_agent=user_agent, ip_address=ip_address)
         if is_onboarding_complete(user, db=db):
-            return saved_redirect or "/dashboard", raw_token, None
-        return with_redirect("/onboarding", saved_redirect), raw_token, None
+            return saved_redirect or "/dashboard", raw_token
+        return with_redirect("/onboarding", saved_redirect), raw_token
 
     sign_in = with_redirect("/sign-in", saved_redirect)
     try:
@@ -200,17 +195,20 @@ def _sign_in_with_google(
         if exc.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
             raise
         # A code went out under a minute ago; the page reopens it if this tab saved it.
-        return f"{sign_in}#{urlencode({'email': user.email})}", None, None
-    challenge = _challenge_response(challenge_token, row)
+        return f"{sign_in}#{urlencode({'email': user.email})}", None
+    sent = queue_email(db, user.email, sign_in_code_email(code), email_code=row)
+    db.commit()
+    challenge = _challenge_response(challenge_token, row, sent)
     fragment = urlencode(
         {
             "email": user.email,
             "challenge_token": challenge_token,
             "expires_in": challenge.expires_in,
             "resend_in": challenge.resend_in,
+            **({"email_undeliverable": "1"} if challenge.email_undeliverable else {}),
         }
     )
-    return f"{sign_in}#{fragment}", None, (user.email, code)
+    return f"{sign_in}#{fragment}", None
 
 
 @router.post(
@@ -250,7 +248,6 @@ def discord_start(
 @router.get("/auth/oauth/discord/callback/", dependencies=[Depends(require_discord_enabled)])
 def discord_callback(
     request: Request,
-    background_tasks: BackgroundTasks,
     code: str | None = None,
     state: str | None = None,
     error: str | None = None,
@@ -284,9 +281,8 @@ def discord_callback(
         # Before link_identity, so its commit carries the marks with the link.
         mark_account_everywhere(db, session_row.user_id, int(account_id))
         link_identity(db, session_row.user, OAuthProvider.discord, account_id, username=username)
-        send_in_background(
-            background_tasks, send_discord_linked_notice, session_row.user.email, username
-        )
+        queue_email(db, session_row.user.email, discord_linked_notice(username))
+        db.commit()
     except IdentityLinkError as exc:
         own = (
             db.query(OAuthIdentity)

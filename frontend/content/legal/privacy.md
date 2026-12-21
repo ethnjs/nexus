@@ -45,6 +45,7 @@ lobot does not read or store the messages people send in a server.
 
 - **Session information:** when you sign in, we record the IP address and browser for that session, along with when it was created and last used. You can see and sign out of your active sessions from your account settings.
 - **Activity records:** NEXUS keeps an audit log of changes made within a tournament (for example, role changes, join code updates, imports, invitations sent, accepted, or declined, changes to a guest's details, and data exports) and who made them. Some entries include names or email addresses.
+- **Email delivery problems:** if an email we send to your address bounces permanently, or you mark one as spam, Amazon Web Services tells us. We keep a record of the address and which of these happened, so that we stop emailing it: after a bounce we send it nothing, and after a spam report we stop sending it invitations. Administrators can see this record on your account. It stays if you delete your account, so that we keep honoring it; email [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org) to have it removed.
 - **Usage analytics:** we use Vercel Web Analytics to count page views and understand how the Service is used. It does not use cookies and does not identify you personally.
 - **Server logs:** like most websites, our hosting providers automatically log requests to the Service, including your IP address, browser, and the pages you request. We use these logs only to operate, secure, and troubleshoot the Service.
 
@@ -100,7 +101,6 @@ Some browsers can send a "Do Not Track" or Global Privacy Control signal. NEXUS 
 - **Service providers** that host or support NEXUS, under their own privacy and security terms:
   - Railway (backend hosting and database)
   - Vercel (website hosting and analytics)
-  - Resend (sending email)
   - Amazon Web Services (sending email)
   - Google (Google sign-in, and reading the spreadsheets and forms that Organizers import)
 - **Discord:** if a tournament uses a Discord server, lobot sends Discord the nicknames, roles, and help requests described in "[Information from Google and Discord](#information-from-google-and-discord)". Discord handles them under its own terms and privacy policy.

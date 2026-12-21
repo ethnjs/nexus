@@ -243,6 +243,25 @@ const CELL_TEXT = {
   whiteSpace: "nowrap",
 } as const;
 
+const STATUS_BADGES = {
+  queued: {
+    variant: "pending",
+    label: "Queued",
+    title: "Waiting to go out. Its time is when it was queued.",
+  },
+  sent: {
+    variant: "confirmed",
+    label: "Sent",
+    title: "Accepted by the email provider. It can still bounce.",
+  },
+  failed: {
+    variant: "declined",
+    label: "Failed",
+    title:
+      "It couldn't be sent: the address bounced or reported spam, the invite was turned off, or the email provider refused it.",
+  },
+} as const;
+
 function SentEmailsTable({ rows }: { rows: InviteEmailRecipient[] }) {
   return (
     <Card
@@ -321,15 +340,11 @@ function SentEmailsTable({ rows }: { rows: InviteEmailRecipient[] }) {
               {formatDateTime(row.sent_at)}
             </span>
             <Badge
-              variant={row.status === "sent" ? "confirmed" : "declined"}
-              title={
-                row.status === "sent"
-                  ? "Accepted by the email provider. It can still bounce."
-                  : "The email provider refused this address."
-              }
+              variant={STATUS_BADGES[row.status].variant}
+              title={STATUS_BADGES[row.status].title}
               style={{ justifySelf: "center" }}
             >
-              {row.status === "sent" ? "Sent" : "Failed"}
+              {STATUS_BADGES[row.status].label}
             </Badge>
           </div>
         ))}

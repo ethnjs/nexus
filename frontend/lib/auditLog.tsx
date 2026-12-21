@@ -524,17 +524,33 @@ const DESCRIBERS: Record<
   }),
 
   invite_email_sent: (e) => {
-    const recipients = (e.recipients as { email: string; status: "sent" | "failed" }[]) ?? [];
+    const recipients = (e.recipients as InviteRecipient[]) ?? [];
     const failed = recipients.filter((r) => r.status === "failed").length;
+    // Older entries have no batch_size: they list every address of their request.
+    const total = typeof e.batch_size === "number" ? e.batch_size : recipients.length;
+    const code = <CodeBadge code={e.join_code as string} />;
+    if (total === 1 && recipients.length === 1) {
+      return {
+        summary: (
+          <>
+            Emailed invite {code} to {recipients[0].email}
+            {failed > 0 ? " (failed)" : ""}
+          </>
+        ),
+      };
+    }
+    const count =
+      recipients.length < total
+        ? `${recipients.length} of ${total} people so far`
+        : `${total} people`;
     return {
       summary: (
         <>
-          Emailed invite <CodeBadge code={e.join_code as string} /> to {recipients.length}{" "}
-          {recipients.length === 1 ? "person" : "people"}
+          Emailed invite {code} to {count}
           {failed > 0 ? ` (${failed} failed)` : ""}
         </>
       ),
-      details: recipients.map((r) => (r.status === "failed" ? `✗ ${r.email} — failed` : r.email)),
+      details: recipients.map((r) => (r.status === "failed" ? `${r.email} (failed)` : r.email)),
     };
   },
 
@@ -678,6 +694,8 @@ export function auditActorName(entry: AuditLogEntry): string {
   if (entry.actor.user_id === null && entry.actor_name) return entry.actor_name;
   return personName(entry.actor);
 }
+
+type InviteRecipient = { email: string; status: "sent" | "failed" };
 
 export function describeAuditLogEntry(entry: AuditLogEntry): AuditLogDescription {
   const describe = DESCRIBERS[entry.action];

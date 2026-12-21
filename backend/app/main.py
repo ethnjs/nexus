@@ -19,6 +19,7 @@ from app.api.routes import (
     universities,
     user_experience,
     users,
+    webhooks,
 )
 from app.api.routes import chapter as chapter_core
 from app.api.routes import tournament as tournament_core
@@ -231,6 +232,7 @@ app.include_router(form_imports.router, prefix="", dependencies=[api_key_depende
 app.include_router(discord_guilds.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_admin.router, prefix="", dependencies=[api_key_dependency])
 app.include_router(discord_interactions.router, prefix="")
+app.include_router(webhooks.router, prefix="")
 
 
 @app.get("/health", tags=["meta"])

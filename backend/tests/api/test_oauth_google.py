@@ -9,7 +9,7 @@ from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client.apps import StarletteOAuth2App
 
 from app.core.auth import create_session
-from app.models.models import OAuthIdentity, OAuthProvider, User
+from app.models.models import EmailSuppression, OAuthIdentity, OAuthProvider, User
 from tests.conftest import emailed_code, login
 
 
@@ -224,6 +224,27 @@ class TestGoogleCallback:
 
         assert _enter_code(client, res).status_code == 200
         assert client.get("/users/me/").json()["email"] == "td@test.com"
+
+    def test_bounced_address_gets_no_code_and_says_so(
+        self, client, db, td_user, google_settings, monkeypatch, mock_send_email
+    ):
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="td-sub",
+                email_at_provider="td@test.com",
+            )
+        )
+        db.add(EmailSuppression(email="td@test.com", reason="bounce"))
+        db.commit()
+        _start(client)
+        res = _callback(
+            client, monkeypatch, {"sub": "td-sub", "email": "td@test.com", "email_verified": True}
+        )
+
+        assert _fragment(res)["email_undeliverable"] == "1"
+        mock_send_email.assert_not_called()
 
     def test_second_attempt_within_a_minute_reopens_the_open_code(
         self, client, db, td_user, google_settings, monkeypatch, mock_send_email

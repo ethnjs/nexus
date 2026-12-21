@@ -129,7 +129,7 @@ export function InviteEmailForm({
               color: "var(--color-text-primary)",
             }}
           >
-            {result.sent.length} invite{result.sent.length === 1 ? "" : "s"} sent
+            {result.queued.length} invite{result.queued.length === 1 ? "" : "s"} on the way
           </p>
           <p
             style={{
@@ -140,8 +140,8 @@ export function InviteEmailForm({
             }}
           >
             {allSucceeded
-              ? "Accepted for delivery. A bad address can still bounce later."
-              : `${result.failed.length} couldn't be sent`}
+              ? "They go out within a few minutes. Sent emails shows how each one went."
+              : `${result.failed.length} couldn't be sent: the address bounced or reported spam before`}
           </p>
         </div>
 
@@ -153,7 +153,7 @@ export function InviteEmailForm({
           }}
         >
           {[
-            ...result.sent.map((email) => ({ email, ok: true })),
+            ...result.queued.map((email) => ({ email, ok: true })),
             ...result.failed.map((email) => ({ email, ok: false })),
           ].map(({ email, ok }, i, arr) => (
             <div
