@@ -199,16 +199,24 @@ def link_identity(
     *,
     email: str | None = None,
     username: str | None = None,
-) -> OAuthIdentity:
+) -> tuple[OAuthIdentity, bool]:
     """Attach a provider account to an already-signed-in user, and commit. No email match.
+    Returns the identity and whether it's new: relinking the same account only refreshes its
+    email and username.
 
-    Raises IdentityLinkError with `<provider>_link_exists` when the user already has an
+    Raises IdentityLinkError with `<provider>_link_exists` when the user already has a different
     account for this provider, or `<provider>_already_linked` when another user has this one.
     """
     existing = _find_identity(db, provider, account_id)
     if existing is not None:
-        same_user = existing.user_id == user.id
-        raise IdentityLinkError(f"{provider}_{'link_exists' if same_user else 'already_linked'}")
+        if existing.user_id != user.id:
+            raise IdentityLinkError(f"{provider}_already_linked")
+        if email is not None:
+            existing.email_at_provider = email
+        if username is not None:
+            existing.username_at_provider = username
+        db.commit()
+        return existing, False
 
     owned = (
         db.query(OAuthIdentity)
@@ -232,7 +240,7 @@ def link_identity(
         db.rollback()
         raise IdentityLinkError(f"{provider}_already_linked") from None
     db.refresh(row)
-    return row
+    return row, True
 
 
 def with_query(path: str, **params: str) -> str:

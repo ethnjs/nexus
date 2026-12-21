@@ -41,7 +41,7 @@ from app.core.oauth import (
 )
 from app.core.profile_status import is_onboarding_complete
 from app.db.session import get_db
-from app.models.models import OAuthIdentity, OAuthProvider, UserSession
+from app.models.models import OAuthProvider, UserSession
 from app.schemas.auth import AuthorizeUrlResponse
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
@@ -100,7 +100,7 @@ async def google_start(request: Request, redirect: str | None = None):
 async def google_link_start(
     request: Request,
     session_row: UserSession = Depends(require_recent_code),
-):
+) -> dict[str, str]:
     """
     Starts linking a Google account to the signed-in user: send the browser to the returned
     Google URL. Google returns to Security settings with `?linked=google` or `?error=`.
@@ -161,19 +161,22 @@ async def google_callback(
 def _link_google(
     db: Session, access_token: str | None, link_user_id: int | None, claims: dict
 ) -> str:
-    """Links Google to the signed-in account, emails its owner if it did, and returns the
-    redirect path."""
+    """Links Google to the signed-in account, emails its owner if it's a new link, and returns
+    the redirect path."""
     session_row = get_active_session(db, access_token) if access_token else None
     if session_row is None or session_row.user_id != link_user_id:
         return _error_path("link", "google_failed")
     try:
         email, sub = email_and_sub(claims)
-        identity = link_identity(db, session_row.user, OAuthProvider.google, sub, email=email)
+        identity, created = link_identity(
+            db, session_row.user, OAuthProvider.google, sub, email=email
+        )
     except (IdentityLinkError, ValueError) as exc:
         code = exc.code if isinstance(exc, IdentityLinkError) else "google_failed"
         return _error_path("link", code)
-    queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
-    db.commit()
+    if created:
+        queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
+        db.commit()
     return "/settings/security?linked=google"
 
 
@@ -333,20 +336,12 @@ def discord_callback(
     try:
         # Before link_identity, so its commit carries the marks with the link.
         mark_account_everywhere(db, session_row.user_id, int(account_id))
-        link_identity(db, session_row.user, OAuthProvider.discord, account_id, username=username)
-        queue_email(db, session_row.user.email, discord_linked_notice(username))
-        db.commit()
-    except IdentityLinkError as exc:
-        own = (
-            db.query(OAuthIdentity)
-            .filter(
-                OAuthIdentity.user_id == session_row.user_id,
-                OAuthIdentity.provider == OAuthProvider.discord,
-            )
-            .first()
+        _identity, created = link_identity(
+            db, session_row.user, OAuthProvider.discord, account_id, username=username
         )
-        if own is None or own.provider_account_id != account_id:
-            return fail(exc.code)
-        own.username_at_provider = username
+    except IdentityLinkError as exc:
+        return fail(exc.code)
+    if created:
+        queue_email(db, session_row.user.email, discord_linked_notice(username))
         db.commit()
     return _bounce(request, with_query(dest, linked="discord"))

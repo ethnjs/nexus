@@ -598,6 +598,26 @@ class TestGoogleLink:
         )
         assert _location(res).endswith("/settings/security?error=google_link_exists")
 
+    def test_relinking_the_same_account_succeeds_quietly(
+        self, client, db, td_user, google_settings, monkeypatch, mock_send_email
+    ):
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="td-sub",
+                email_at_provider="old@gmail.com",
+            )
+        )
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        mock_send_email.reset_mock()
+        _link_start(client)
+        res = _callback(client, monkeypatch, {"sub": "td-sub", "email": "new@gmail.com"})
+        assert _location(res).endswith("/settings/security?linked=google")
+        assert db.query(OAuthIdentity).one().email_at_provider == "new@gmail.com"
+        mock_send_email.assert_not_called()
+
     def test_session_changed_between_start_and_callback(
         self, client, db, td_user, other_user, google_settings, monkeypatch
     ):
