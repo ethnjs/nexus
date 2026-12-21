@@ -10,6 +10,7 @@ import { TermsAgreement } from "@/components/auth/TermsAgreement";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
 import { safeRedirectPath, takeLinkedEmail } from "@/lib/auth";
+import { useAuthEmail } from "@/lib/useAuthEmail";
 
 export default function SignUpPage() {
   return (
@@ -23,7 +24,7 @@ function SignUpContent() {
   const searchParams = useSearchParams();
   // An invitation email links here with the address its account was created under.
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useAuthEmail();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
@@ -35,7 +36,7 @@ function SignUpContent() {
       setLinkedEmail(linked);
       setEmail(linked);
     }
-  }, []);
+  }, [setEmail]);
 
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const onboardingHref = redirect

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
@@ -17,6 +17,7 @@ import {
   validateEmail,
 } from "@/lib/auth";
 import { loadOpenChallenge, saveChallenge } from "@/lib/codeChallengeStore";
+import { useAuthEmail } from "@/lib/useAuthEmail";
 import { useIsClient } from "@/lib/useIsClient";
 import { useOneTimeParams } from "@/lib/useOneTimeParams";
 
@@ -77,7 +78,11 @@ function SignInContent() {
   // An invitation email links here with the address the member was matched by.
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
   const [handoff] = useState(readGoogleHandoff);
-  const [email, setEmail] = useState(handoff?.email ?? "");
+  const [email, setEmail] = useAuthEmail();
+  // Before paint, so the code step never shows an empty address.
+  useLayoutEffect(() => {
+    if (handoff) setEmail(handoff.email);
+  }, [handoff, setEmail]);
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<{ email?: string; password?: string; form?: string }>(
@@ -95,7 +100,7 @@ function SignInContent() {
       setLinkedEmail(linked);
       setEmail(linked);
     }
-  }, []);
+  }, [setEmail]);
 
   const router = useRouter();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
