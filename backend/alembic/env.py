@@ -7,7 +7,6 @@ Alembic env.py — configured for Nexus.
 """
 
 import logging
-from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -16,6 +15,7 @@ import app.models.models  # noqa: F401 — ensures all models are registered on 
 
 # Load app settings + models
 from app.core.config import get_settings
+from app.core.log_handler import log_handler
 from app.db.session import Base
 
 settings = get_settings()
@@ -23,10 +23,11 @@ settings = get_settings()
 # Alembic Config object — provides access to alembic.ini values
 config = context.config
 
-# Only for the alembic CLI: when the app migrates at startup (init_db), logging is already set up,
-# and alembic.ini's root handler would print everything after it in a second format.
-if config.config_file_name is not None and not logging.getLogger().handlers:
-    fileConfig(config.config_file_name, disable_existing_loggers=False)
+# Only for the alembic CLI (the Procfile's migrate step): when the app migrates at startup
+# (init_db), main.py has already attached the handler.
+if not logging.getLogger().handlers:
+    logging.getLogger().addHandler(log_handler)
+    logging.getLogger("alembic").setLevel(logging.INFO)
 
 # Override sqlalchemy.url with value from .env
 config.set_main_option("sqlalchemy.url", settings.database_url)
