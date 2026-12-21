@@ -104,14 +104,13 @@ async def test_send_builds_ses_request(use_settings, ses_factory):
     )
 
 
-async def test_send_uses_configuration_set_and_omits_blank_reply_to(use_settings, ses_factory):
-    use_settings(ses_configuration_set="nexus-events", email_reply_to="")
+async def test_send_uses_configuration_set(use_settings, ses_factory):
+    use_settings(ses_configuration_set="nexus-events")
 
     await email_service._send("volunteer@example.com", "s", "t", "h")
 
     kwargs = ses_factory.return_value.send_email.call_args.kwargs
     assert kwargs["ConfigurationSetName"] == "nexus-events"
-    assert "ReplyToAddresses" not in kwargs
 
 
 @pytest.mark.parametrize("code", [None, "NotFoundException"])
@@ -299,6 +298,8 @@ async def test_nexus_dev_sent_in_production(use_settings, ses_factory):
         ses_configuration_set="nexus-events",
         ses_sns_topic_arn="arn:aws:sns:us-west-2:123:ses-events",
         oauth_state_secret="secret",
+        frontend_url="https://nexus.example",
+        database_url="postgresql://nexus:secret@db.internal:5432/nexus",
     )
 
     await email_service._send("user1@nexus.dev", "Subject", "Text", "<p></p>")

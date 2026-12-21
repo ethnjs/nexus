@@ -15,14 +15,26 @@ _PRODUCTION_EMAIL: dict[str, Any] = {
     "aws_secret_access_key": "secret",
     "ses_configuration_set": "nexus-events",
     "ses_sns_topic_arn": "arn:aws:sns:us-west-2:123:ses-events",
-    "email_from_address": "NEXUS <noreply@nexus.example>",
+}
+
+# Optional, but all or nothing in preview and production.
+_FEATURE_GROUPS: dict[str, Any] = {
+    "google_oauth_client_id": "id",
+    "google_oauth_client_secret": "secret",
+    "discord_application_id": "123",
+    "discord_public_key": "key",
+    "discord_client_secret": "secret",
 }
 
 VALID_PRODUCTION: dict[str, Any] = {
     "app_env": "production",
     "api_key": "key",
     "oauth_state_secret": "a-real-secret",
+    "frontend_url": "https://nexus.example",
+    "database_url": "postgresql://nexus:secret@db.internal:5432/nexus",
+    "discord_bot_token": "token",
     **_PRODUCTION_EMAIL,
+    **_FEATURE_GROUPS,
 }
 
 
@@ -33,8 +45,10 @@ def test_production_starts_with_every_required_setting():
 @pytest.mark.parametrize(
     ("override", "name"),
     [
-        *(({name: ""}, name.upper()) for name in _PRODUCTION_EMAIL),
+        *(({name: ""}, name.upper()) for name in (*_PRODUCTION_EMAIL, *_FEATURE_GROUPS)),
         ({"api_key": ""}, "API_KEY"),
+        ({"frontend_url": "http://localhost:3000"}, "FRONTEND_URL"),
+        ({"database_url": "postgresql://nexus:nexus@127.0.0.1:5432/nexus"}, "DATABASE_URL"),
         ({"oauth_state_secret": " "}, "OAUTH_STATE_SECRET"),
         ({"oauth_state_secret": DEV_OAUTH_STATE_SECRET}, "OAUTH_STATE_SECRET"),
         ({"discord_dev_guild_id": "123"}, "DISCORD_DEV_GUILD_ID"),
@@ -45,10 +59,25 @@ def test_production_refuses_each_bad_setting(override, name):
         Settings(_env_file=None, **{**VALID_PRODUCTION, **override})
 
 
-def test_preview_needs_only_an_api_key():
+def test_preview_needs_an_api_key_and_whole_feature_groups():
     with pytest.raises(ValidationError, match="API_KEY must be set in preview"):
         Settings(_env_file=None, app_env="preview", api_key="")
+    with pytest.raises(ValidationError, match="GOOGLE_OAUTH_CLIENT_SECRET must be set in preview"):
+        Settings(_env_file=None, app_env="preview", api_key="key", google_oauth_client_id="id")
     assert Settings(_env_file=None, app_env="preview", api_key="key", aws_access_key_id="").api_key
+
+
+@pytest.mark.parametrize("url", ["nexus.example", "ftp://nexus.example", "https://"])
+def test_frontend_url_must_be_an_http_url(url):
+    with pytest.raises(ValidationError, match="frontend_url"):
+        Settings(_env_file=None, frontend_url=url)
+
+
+def test_blank_variable_takes_the_default(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "")
+    monkeypatch.setenv("SES_MAX_SEND_RATE", "")
+    settings = Settings(_env_file=None)
+    assert (settings.aws_region, settings.ses_max_send_rate) == ("us-west-2", 1.0)
 
 
 def test_development_starts_without_production_settings():

@@ -3,8 +3,9 @@ import os
 import sys
 from functools import lru_cache
 from typing import Literal, Self
+from urllib.parse import urlparse
 
-from pydantic import PositiveFloat, PositiveInt, ValidationError, model_validator
+from pydantic import PositiveFloat, PositiveInt, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.log_handler import log_handler
@@ -13,8 +14,14 @@ from app.core.log_handler import log_handler
 DEV_OAUTH_STATE_SECRET = "dev-oauth-state-secret-change-in-production"
 
 
+def _missing(required: dict[str, str], app_env: str) -> list[str]:
+    return [f"{name} must be set in {app_env}" for name, value in required.items() if not value]
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+    )
 
     app_env: Literal["development", "preview", "production", "test"] = "development"
     app_host: str = "0.0.0.0"
@@ -37,7 +44,6 @@ class Settings(BaseSettings):
     aws_secret_access_key: str = ""
     aws_region: str = "us-west-2"
     email_from_address: str = "NEXUS <notifications@nexus.socalscioly.org>"
-    # Blank sends no Reply-To, so replies go to the From address.
     email_reply_to: str = "support@nexus.socalscioly.org"
     ses_max_send_rate: PositiveFloat = 1.0
     ses_max_attempts: PositiveInt = 4
@@ -65,12 +71,35 @@ class Settings(BaseSettings):
     # Emergency switch for email outages: false skips sign-in and step-up codes.
     login_codes_required: bool = True
 
+    @field_validator("frontend_url")
+    @classmethod
+    def require_http_url(cls, value: str) -> str:
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("must be an http or https URL, such as https://nexus.socalscioly.org")
+        return value
+
     @model_validator(mode="after")
     def require_deployed_settings(self) -> Self:
         problems = []
-        # RequestGate refuses every request outside development and test while it's blank.
-        if self.app_env in ("preview", "production") and not self.api_key:
-            problems.append(f"API_KEY must be set in {self.app_env}")
+        if self.app_env in ("preview", "production"):
+            # RequestGate refuses every request outside development and test while it's blank.
+            if not self.api_key:
+                problems.append(f"API_KEY must be set in {self.app_env}")
+            # Half a group would otherwise switch the feature off or fail only when it's used.
+            google = {
+                "GOOGLE_OAUTH_CLIENT_ID": self.google_oauth_client_id,
+                "GOOGLE_OAUTH_CLIENT_SECRET": self.google_oauth_client_secret,
+            }
+            if any(google.values()):
+                problems += _missing(google, self.app_env)
+            if self.discord_bot_token:
+                discord = {
+                    "DISCORD_APPLICATION_ID": self.discord_application_id,
+                    "DISCORD_PUBLIC_KEY": self.discord_public_key,
+                    "DISCORD_CLIENT_SECRET": self.discord_client_secret,
+                }
+                problems += _missing(discord, self.app_env)
         if self.app_env == "production":
             # Emails send in the background, and bounces arrive only through the configuration set
             # and topic, so a missing value would otherwise only show in logs.
@@ -79,11 +108,15 @@ class Settings(BaseSettings):
                 "AWS_SECRET_ACCESS_KEY": self.aws_secret_access_key,
                 "SES_CONFIGURATION_SET": self.ses_configuration_set,
                 "SES_SNS_TOPIC_ARN": self.ses_sns_topic_arn,
-                "EMAIL_FROM_ADDRESS": self.email_from_address,
             }
-            problems += [
-                f"{name} must be set in production" for name, value in email.items() if not value
-            ]
+            problems += _missing(email, self.app_env)
+            # Both default to this machine, which production never is.
+            for name, url in (
+                ("DATABASE_URL", self.database_url),
+                ("FRONTEND_URL", self.frontend_url),
+            ):
+                if urlparse(url).hostname in ("localhost", "127.0.0.1"):
+                    problems.append(f"{name} must be set in production")
             if self.oauth_state_secret.strip() in ("", DEV_OAUTH_STATE_SECRET):
                 problems.append("OAUTH_STATE_SECRET must be set in production")
             if self.discord_dev_guild_id:

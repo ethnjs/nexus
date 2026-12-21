@@ -4,17 +4,10 @@ import re
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Self
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
-
-os.environ.setdefault("APP_ENV", "development")
-os.environ.setdefault("API_KEY", "")
-# Overrides .env, where a developer may have switched codes off; the codes_off fixture tests that.
-os.environ["LOGIN_CODES_REQUIRED"] = "true"
-
-from unittest.mock import AsyncMock, MagicMock
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from pwdlib import PasswordHash

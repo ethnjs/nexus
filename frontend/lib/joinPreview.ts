@@ -1,8 +1,8 @@
 import type { JoinPreviewResponse, JoinPreviewTournament } from "@/lib/api";
 import { tournamentYear } from "@/lib/tournamentDisplay";
 
-const API_URL = process.env.API_URL ?? "http://localhost:8000";
-const API_KEY = process.env.API_KEY ?? "";
+const API_URL = process.env.API_URL || "http://localhost:8000";
+const API_KEY = process.env.API_KEY || "";
 
 /**
  * Server-only: the tournament an invite code points at, or null for a chapter code

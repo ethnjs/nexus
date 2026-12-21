@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-const API_URL = process.env.API_URL ?? "http://localhost:8000";
-const API_KEY = process.env.API_KEY ?? "";
+const API_URL = process.env.API_URL || "http://localhost:8000";
+const API_KEY = process.env.API_KEY || "";
 
 async function proxy(
   req: NextRequest,
