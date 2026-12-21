@@ -1447,6 +1447,7 @@ class TestSetPassword:
     def test_set_password_then_login(self, client, db, volunteer_no_password, mock_send_email):
         from app.core.auth import create_session
 
+        other = create_session(db, volunteer_no_password.id)
         token = create_session(db, volunteer_no_password.id, code_verified=True)
         client.cookies.set("access_token", token)
         assert client.get("/users/me/").json()["has_password"] is False
@@ -1459,8 +1460,9 @@ class TestSetPassword:
         assert _sent(mock_send_email) == [
             ("vol@test.com", "A password was added to your NEXUS account")
         ]
+        client.cookies.set("access_token", other)
+        assert client.get("/users/me/").status_code == 401
 
-        client.post("/auth/logout/")
         assert login(client, "vol@test.com", VALID_PASSWORD).status_code == 200
 
     def test_set_password_needs_a_recent_code(self, client, db, volunteer_no_password):

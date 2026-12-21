@@ -595,12 +595,13 @@ def change_password(
 def set_password(
     body: PasswordSetRequest,
     user: User = Depends(get_current_user),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
     db: Session = Depends(get_db),
-):
+) -> dict[str, str]:
     """
-    Sets the first password on an account that signed up with Google. There's no current
-    password to confirm, so the session must have entered an emailed code in the last 10 minutes.
+    Sets the first password on an account that signed up with Google, and signs out its other
+    sessions. There's no current password to confirm, so the session must have entered an
+    emailed code in the last 10 minutes.
     """
     if user.has_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A password is already set")
@@ -608,6 +609,8 @@ def set_password(
     user.hashed_password = hash_password(body.new_password)
     queue_email(db, user.email, password_set_notice())
     db.commit()
+
+    revoke_all_other_sessions(db, user.id, session.id)
     return {"detail": "Password successfully set"}
 
 
