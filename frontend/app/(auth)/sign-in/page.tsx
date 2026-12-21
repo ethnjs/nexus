@@ -30,11 +30,14 @@ export default function SignInPage() {
   );
 }
 
-const challengeKey = (email: string) => `signInChallenge:${email.trim().toLowerCase()}`;
-
 // What a Google code finishes when the Google account isn't linked yet: "link" connects it to an
 // account that has a password, and "sign_up" creates or claims one.
 type GoogleSignUp = "link" | "sign_up";
+
+// A Google sign-up is a different challenge from a password or Google sign-in, so each kind is
+// saved under its own key and a reopened challenge always matches its kind.
+const challengeKey = (email: string, googleSignUp: GoogleSignUp | null) =>
+  `${googleSignUp ? "googleSignUpChallenge" : "signInChallenge"}:${email.trim().toLowerCase()}`;
 
 const GOOGLE_SIGN_UP_SUBTITLES: Record<GoogleSignUp, string> = {
   link: "Enter the code to connect Google to your NEXUS account and sign in.",
@@ -54,7 +57,9 @@ function readGoogleHandoff(): {
   const google = params.get("google");
   const googleSignUp = google === "link" || google === "sign_up" ? google : null;
   const token = params.get("challenge_token");
-  if (!token) return { email, challenge: loadOpenChallenge(challengeKey(email)), googleSignUp };
+  if (!token) {
+    return { email, challenge: loadOpenChallenge(challengeKey(email, googleSignUp)), googleSignUp };
+  }
   return {
     email,
     googleSignUp,
@@ -95,11 +100,13 @@ function SignInContent() {
   const router = useRouter();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const googleError = googleAuthErrorMessage(useOneTimeParams("error").error);
-  const storageKey = challengeKey(email);
+  const storageKey = challengeKey(email, googleSignUp);
 
   useEffect(() => {
     if (!handoff) return;
-    if (handoff.challenge) saveChallenge(challengeKey(handoff.email), handoff.challenge);
+    if (handoff.challenge) {
+      saveChallenge(challengeKey(handoff.email, handoff.googleSignUp), handoff.challenge);
+    }
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
   }, [handoff]);
 
@@ -120,7 +127,7 @@ function SignInContent() {
     try {
       const res = await authApi.login(email, password);
       if (res.challenge) {
-        saveChallenge(storageKey, res.challenge);
+        saveChallenge(challengeKey(email, null), res.challenge);
         setChallenge(res.challenge);
         setGoogleSignUp(null);
         return;
@@ -130,7 +137,9 @@ function SignInContent() {
       // A 429 comes only after a correct password, when this account's code went out under a
       // minute ago. If that was from this tab, reopen it: the emailed code still works.
       const last =
-        error instanceof ApiError && error.status === 429 && loadOpenChallenge(storageKey);
+        error instanceof ApiError &&
+        error.status === 429 &&
+        loadOpenChallenge(challengeKey(email, null));
       if (last) {
         setChallenge(last);
         setGoogleSignUp(null);
