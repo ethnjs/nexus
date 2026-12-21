@@ -707,10 +707,19 @@ class TestRegister:
         assert login(client, "new@test.com", "First@123").status_code == 401
         assert login(client, "new@test.com", "Second@123").status_code == 200
 
-    @pytest.mark.parametrize("fixture", ["invited_user", "volunteer_no_password"])
-    def test_code_claims_passwordless_account(self, client, db, request, fixture):
+    # An active account with no password is in use (a Google-only one, say), so claiming it signs
+    # out its sessions and tells its owner, as Forgot password does.
+    @pytest.mark.parametrize(
+        ("fixture", "notified"), [("invited_user", False), ("volunteer_no_password", True)]
+    )
+    def test_code_claims_passwordless_account(
+        self, client, db, request, mock_send_email, fixture, notified
+    ):
+        from app.core.auth import create_session
+
         user = request.getfixturevalue(fixture)
         first_name = user.first_name
+        other = create_session(db, user.id)
         token = self._register(client, email=user.email.upper()).json()["challenge_token"]
         res = _verify(client, token, emailed_code())
         assert res.status_code == 200
@@ -719,7 +728,12 @@ class TestRegister:
         assert (user.status, user.email_verified, user.first_name) == ("active", True, first_name)
         assert user.terms_version == TERMS_VERSION
         assert db.query(User).filter_by(email=user.email).count() == 1
-        client.post("/auth/logout/")
+        added = (user.email, "A password was added to your NEXUS account")
+        assert (added in sent_emails(mock_send_email)) is notified
+        assert client.get("/users/me/").status_code == 200
+
+        client.cookies.set("access_token", other)
+        assert client.get("/users/me/").status_code == 401
         assert login(client, user.email, VALID_PASSWORD).status_code == 200
 
     def test_register_deactivated_passwordless_account_rejected(self, client, db):

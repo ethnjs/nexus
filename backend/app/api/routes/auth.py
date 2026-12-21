@@ -228,7 +228,12 @@ def verify_code(
         claimable = find_claimable_user(db, row.email)
         if claimable is not None:
             assert row.hashed_password is not None
+            # As with Forgot password: an account already in use, such as a Google-only one, has
+            # its owner told and its other devices signed out. An invite has neither.
+            if claimable.status == "active":
+                queue_email(db, claimable.email, password_set_notice())
             claim_user(claimable, row.hashed_password)
+            revoke_all_sessions(db, claimable.id)
             user = claimable
         else:
             check_if_email_exists(db, row.email)
