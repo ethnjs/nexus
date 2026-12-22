@@ -9,8 +9,12 @@ Run directly:
     python -m app.db.seed_events
 """
 
+import logging
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
 
 CATEGORIES = [
     "Life, Personal & Social Science",
@@ -232,11 +236,12 @@ def seed_events_and_categories(db: Session) -> None:
     db.execute(stmt)
     db.commit()
 
-    print(f"Seeded/verified {len(CATEGORIES)} categories and {len(EVENTS)} events.")
+    logger.info("Seeded/verified %d categories and %d events.", len(CATEGORIES), len(EVENTS))
 
 
 if __name__ == "__main__":
     from app.db.session import SessionLocal
 
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     with SessionLocal() as db:
         seed_events_and_categories(db)

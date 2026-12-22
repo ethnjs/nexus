@@ -5,10 +5,12 @@ import { Suspense, useEffect, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { CredentialsForm } from "@/components/auth/CredentialsForm";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { TermsAgreement } from "@/components/auth/TermsAgreement";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
 import { safeRedirectPath, takeLinkedEmail } from "@/lib/auth";
+import { useAuthEmail } from "@/lib/useAuthEmail";
 
 export default function SignUpPage() {
   return (
@@ -22,7 +24,7 @@ function SignUpContent() {
   const searchParams = useSearchParams();
   // An invitation email links here with the address its account was created under.
   const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useAuthEmail();
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
@@ -34,7 +36,7 @@ function SignUpContent() {
       setLinkedEmail(linked);
       setEmail(linked);
     }
-  }, []);
+  }, [setEmail]);
 
   const redirect = safeRedirectPath(searchParams.get("redirect"));
   const onboardingHref = redirect
@@ -89,6 +91,7 @@ function SignUpContent() {
             title="Create your account"
             subtitle="Volunteer at tournaments, or run your own."
           />
+          <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
           <CredentialsForm
             // Remounts once the linked email is read, so the password field takes focus.
             key={linkedEmail ?? ""}

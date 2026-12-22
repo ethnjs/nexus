@@ -4,12 +4,13 @@ tokens are used once and never stored."""
 
 import asyncio
 import secrets
+from collections.abc import Callable
+from typing import Any, Literal
 from urllib.parse import urlencode
 
 from authlib.integrations.base_client import OAuthError
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import _challenge_response
@@ -20,29 +21,33 @@ from app.core.discord.marks import mark_account_everywhere
 from app.core.email_codes import require_recent_code, start_challenge
 from app.core.email_outbox import queue_email
 from app.core.oauth import (
-    AccountExists,
+    AccountAgeLocked,
     AccountInactive,
-    EmailUnverified,
     IdentityLinkError,
     discord_link_redirect_uri,
     email_and_sub,
+    find_google_user,
     frontend_redirect,
     get_google_oauth,
+    google_name,
+    google_redirect_uri,
+    google_sign_up_target,
     is_discord_link_configured,
     is_google_configured,
     link_identity,
-    resolve_google_login,
     safe_redirect_path,
     with_query,
     with_redirect,
 )
 from app.core.profile_status import is_onboarding_complete
 from app.db.session import get_db
-from app.models.models import OAuthIdentity, OAuthProvider, UserSession
+from app.models.models import OAuthProvider, UserSession
 from app.schemas.auth import AuthorizeUrlResponse
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
+    Email,
     discord_linked_notice,
+    google_sign_up_code_email,
     identity_linked_notice,
     sign_in_code_email,
 )
@@ -58,46 +63,59 @@ def _bounce(request: Request, path: str, *, raw_token: str | None = None) -> Red
     return response
 
 
-def _error_path(intent: str | None, code: str) -> str:
-    base = "/settings/security" if intent == "link" else "/sign-in"
-    return f"{base}?error={code}"
+def _error_path(intent: str | None, code: str, redirect: str | None = None) -> str:
+    if intent == "link":
+        return with_query("/settings/security", error=code)
+    return with_redirect(with_query("/sign-in", error=code), redirect)
 
 
 # The Google routes are async, unlike the rest, because authlib's Starlette client is; their
 # database work runs in threads.
 @router.get("/auth/oauth/google/start/")
-async def google_start(
-    request: Request,
-    intent: str = "login",
-    redirect: str | None = None,
-    access_token: str | None = Cookie(default=None),
-    db: Session = Depends(get_db),
-):
-    if intent not in ("login", "link"):
-        intent = "login"
+async def google_start(request: Request, redirect: str | None = None):
     if not is_google_configured():
         return RedirectResponse(
-            frontend_redirect("/sign-in?error=google_unavailable"), status_code=302
+            frontend_redirect(
+                _error_path("login", "google_unavailable", safe_redirect_path(redirect))
+            ),
+            status_code=302,
         )
-
-    if intent == "link":
-        session_row = (
-            await asyncio.to_thread(get_active_session, db, access_token) if access_token else None
-        )
-        if session_row is None:
-            return RedirectResponse(
-                frontend_redirect("/sign-in?redirect=/settings/security"),
-                status_code=302,
-            )
-        request.session["oauth_link_user_id"] = session_row.user_id
-
-    request.session["oauth_intent"] = intent
+    request.session["oauth_intent"] = "login"
     request.session["oauth_redirect"] = safe_redirect_path(redirect)
     return await get_google_oauth().google.authorize_redirect(
         request,
-        get_settings().google_oauth_redirect_uri,
+        google_redirect_uri(),
         prompt="select_account",
     )
+
+
+@router.post(
+    "/auth/oauth/google/start/",
+    response_model=AuthorizeUrlResponse,
+    responses={
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+        503: {"description": "Google sign-in isn't configured"},
+    },
+)
+async def google_link_start(
+    request: Request,
+    session_row: UserSession = Depends(require_recent_code),
+) -> dict[str, str]:
+    """
+    Starts linking a Google account to the signed-in user: send the browser to the returned
+    Google URL. Google returns to Security settings with `?linked=google` or `?error=`.
+    """
+    if not is_google_configured():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Google sign-in isn't available right now."
+        )
+    redirect_uri = google_redirect_uri()
+    google = get_google_oauth().google
+    authorization = await google.create_authorization_url(redirect_uri, prompt="select_account")
+    request.session.clear()
+    request.session.update({"oauth_intent": "link", "oauth_link_user_id": session_row.user_id})
+    await google.save_authorize_data(request, redirect_uri=redirect_uri, **authorization)
+    return {"url": authorization["url"]}
 
 
 @router.get("/auth/oauth/google/callback/")
@@ -113,13 +131,13 @@ async def google_callback(
     provider_error = request.query_params.get("error")
     if provider_error:
         code = "google_cancelled" if provider_error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code))
+        return _bounce(request, _error_path(intent, code, saved_redirect))
 
     try:
         token = await get_google_oauth().google.authorize_access_token(request)
     except OAuthError as exc:
         code = "google_cancelled" if exc.error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code))
+        return _bounce(request, _error_path(intent, code, saved_redirect))
 
     claims = token.get("userinfo") or {}
     if intent == "link":
@@ -143,19 +161,22 @@ async def google_callback(
 def _link_google(
     db: Session, access_token: str | None, link_user_id: int | None, claims: dict
 ) -> str:
-    """Links Google to the signed-in account, emails its owner if it did, and returns the
-    redirect path."""
+    """Links Google to the signed-in account, emails its owner if it's a new link, and returns
+    the redirect path."""
     session_row = get_active_session(db, access_token) if access_token else None
     if session_row is None or session_row.user_id != link_user_id:
         return _error_path("link", "google_failed")
     try:
         email, sub = email_and_sub(claims)
-        identity = link_identity(db, session_row.user, OAuthProvider.google, sub, email=email)
+        identity, created = link_identity(
+            db, session_row.user, OAuthProvider.google, sub, email=email
+        )
     except (IdentityLinkError, ValueError) as exc:
         code = exc.code if isinstance(exc, IdentityLinkError) else "google_failed"
         return _error_path("link", code)
-    queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
-    db.commit()
+    if created:
+        queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
+        db.commit()
     return "/settings/security?linked=google"
 
 
@@ -167,48 +188,83 @@ def _sign_in_with_google(
     ip_address: str | None,
 ) -> tuple[str, str | None]:
     """
-    The redirect path, and the new session's raw token while codes are off. Otherwise it emails
-    a sign-in code, and the path hands the challenge to the sign-in page's code step
-    in its fragment, which never reaches a server log.
+    The redirect path, and the new session's raw token when a linked Google account signs in
+    while codes are off. Otherwise the path hands a code challenge to the sign-in page's code
+    step: sign-in for a linked Google account, and sign-up for any other, which creates, claims,
+    or links an account only once the code is entered.
     """
     try:
-        user, _created = resolve_google_login(db, claims)
-    except AccountExists:
-        return _error_path("login", "google_account_exists"), None
+        email, sub = email_and_sub(claims)
+        user = find_google_user(db, email, sub)
+        target = google_sign_up_target(db, email) if user is None else None
+    except AccountAgeLocked:
+        return "/account-unavailable?reason=locked", None
     except AccountInactive:
-        return _error_path("login", "google_account_inactive"), None
-    except EmailUnverified:
-        return _error_path("login", "google_email_unverified"), None
-    except (ValueError, IntegrityError):
-        return _error_path("login", "google_failed"), None
+        return _error_path("login", "google_account_inactive", saved_redirect), None
+    except IdentityLinkError as exc:
+        return _error_path("login", exc.code, saved_redirect), None
+    except ValueError:
+        return _error_path("login", "google_failed", saved_redirect), None
+
+    if user is None:
+        path = _code_step(
+            db,
+            saved_redirect,
+            email,
+            "sign_up",
+            google_sign_up_code_email,
+            google="link" if target is not None and target.has_password else "sign_up",
+            google_sub=sub,
+            first_name=google_name(claims.get("given_name")),
+            last_name=google_name(claims.get("family_name")),
+        )
+        return path, None
 
     if not get_settings().login_codes_required:
         raw_token = create_session(db, user.id, user_agent=user_agent, ip_address=ip_address)
         if is_onboarding_complete(user, db=db):
             return saved_redirect or "/dashboard", raw_token
         return with_redirect("/onboarding", saved_redirect), raw_token
+    path = _code_step(db, saved_redirect, user.email, "sign_in", sign_in_code_email, user=user)
+    return path, None
 
+
+def _code_step(
+    db: Session,
+    saved_redirect: str | None,
+    email: str,
+    purpose: Literal["sign_in", "sign_up"],
+    code_email: Callable[[str], Email],
+    *,
+    google: str | None = None,
+    **challenge: Any,
+) -> str:
+    """Starts a challenge, emails its code, and returns the sign-in page path that hands it over
+    in the fragment, which never reaches a server log. `google` tells the page what the code
+    finishes."""
     sign_in = with_redirect("/sign-in", saved_redirect)
+    hint = {"google": google} if google else {}
     try:
-        challenge_token, code, row = start_challenge(db, "sign_in", user=user, email=user.email)
+        challenge_token, code, row = start_challenge(db, purpose, email=email, **challenge)
     except HTTPException as exc:
         if exc.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
             raise
         # A code went out under a minute ago; the page reopens it if this tab saved it.
-        return f"{sign_in}#{urlencode({'email': user.email})}", None
-    sent = queue_email(db, user.email, sign_in_code_email(code), email_code=row)
+        return f"{sign_in}#{urlencode({'email': email, **hint})}"
+    sent = queue_email(db, email, code_email(code), email_code=row)
     db.commit()
-    challenge = _challenge_response(challenge_token, row, sent)
+    response = _challenge_response(challenge_token, row, sent)
     fragment = urlencode(
         {
-            "email": user.email,
+            "email": email,
             "challenge_token": challenge_token,
-            "expires_in": challenge.expires_in,
-            "resend_in": challenge.resend_in,
-            **({"email_undeliverable": "1"} if challenge.email_undeliverable else {}),
+            "expires_in": response.expires_in,
+            "resend_in": response.resend_in,
+            **({"email_undeliverable": "1"} if response.email_undeliverable else {}),
+            **hint,
         }
     )
-    return f"{sign_in}#{fragment}", None
+    return f"{sign_in}#{fragment}"
 
 
 @router.post(
@@ -280,20 +336,12 @@ def discord_callback(
     try:
         # Before link_identity, so its commit carries the marks with the link.
         mark_account_everywhere(db, session_row.user_id, int(account_id))
-        link_identity(db, session_row.user, OAuthProvider.discord, account_id, username=username)
-        queue_email(db, session_row.user.email, discord_linked_notice(username))
-        db.commit()
-    except IdentityLinkError as exc:
-        own = (
-            db.query(OAuthIdentity)
-            .filter(
-                OAuthIdentity.user_id == session_row.user_id,
-                OAuthIdentity.provider == OAuthProvider.discord,
-            )
-            .first()
+        _identity, created = link_identity(
+            db, session_row.user, OAuthProvider.discord, account_id, username=username
         )
-        if own is None or own.provider_account_id != account_id:
-            return fail(exc.code)
-        own.username_at_provider = username
+    except IdentityLinkError as exc:
+        return fail(exc.code)
+    if created:
+        queue_email(db, session_row.user.email, discord_linked_notice(username))
         db.commit()
     return _bounce(request, with_query(dest, linked="discord"))

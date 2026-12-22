@@ -130,7 +130,8 @@ export function CodeEntry({
             margin: 0,
           }}
         >
-          We emailed a {CODE_LENGTH}-digit code to <strong>{email}</strong>.{" "}
+          We emailed a {CODE_LENGTH}-digit code to <strong>{email}</strong>.
+          <br />
           {expiresIn > 0
             ? `It expires in ${expiresIn} minute${expiresIn === 1 ? "" : "s"}.`
             : "It has expired, so start again for a new one."}

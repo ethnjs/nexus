@@ -33,8 +33,8 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 ## Configuration and Discord applications
 
 - **Feature switch:** Discord is on only when `DISCORD_BOT_TOKEN` is set and pytest isn't running (`discord_enabled()`). Off, the Discord routes return 404 and nothing connects, except the account-link start, which answers 503 with a message the Connect buttons show. Preview deploys leave it off.
-- **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses the default).
-- **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server and update instantly; blank, they're global. Production startup refuses it (`main.py`).
+- **Settings:** `DISCORD_APPLICATION_ID`, `DISCORD_PUBLIC_KEY`, `DISCORD_BOT_TOKEN`, `DISCORD_CLIENT_SECRET`, `DISCORD_DEV_GUILD_ID`, and `OAUTH_STATE_SECRET` (shared with Google; production refuses it blank or at the default).
+- **`DISCORD_DEV_GUILD_ID` is dev only.** Set, slash commands register on that one server and update instantly; blank, they're global. Production refuses it at startup (`require_deployed_settings` in `core/config.py`).
 - **Applications:** production's is named `lobot`; each developer makes their own, `lobot-dev`, with a test server. Applications belong to a Discord **Team** whose members all have 2FA, because Discord blocks a bot's moderation actions in servers requiring 2FA unless the owner has it.
 - **Portal settings:** Server Members intent on (the client asks for it and `GET /guilds/{id}/members` needs it), Requires OAuth2 Code Grant on (so the bot can only be added through "Add to Discord"), Public Bot on.
 - **URLs:** both OAuth redirect URIs are frontend proxy URLs built from `FRONTEND_URL` (`core/oauth.py`), so the session cookie stays first-party, registered without a trailing slash (the proxy adds it back). The interactions URL points at the backend and keeps its trailing slash. CONTRIBUTING's "Discord dev setup" has the tunnel steps.
@@ -43,7 +43,7 @@ NEXUS links tournament Discord servers to tracks and keeps their roles and chann
 
 - Discord OAuth with scope `identify` links accounts; it never signs anyone in. The access token is used once in the callback and never stored. The link is an `oauth_identities` row with `provider='discord'` and the Discord user id in `provider_account_id`.
 - One Discord account per NEXUS account and the reverse, both unique. Relinking the account you already have refreshes the stored username.
-- A new link emails the owner (`send_discord_linked_notice`), as linking Google does: a stolen session could otherwise attach an attacker's Discord, which keeps the victim's roles and staff channels after they sign out everywhere. Unlinking emails too; relinking sends nothing.
+- A new link emails the owner (`discord_linked_notice`), as linking Google does: a stolen session could otherwise attach an attacker's Discord, which keeps the victim's roles and staff channels after they sign out everywhere. Unlinking emails too; relinking sends nothing.
 - Linking and unlinking need a code entered in the last 10 minutes (`require_recent_code`), since a link hands out the account's Discord roles, Administrator included for a TD. So `POST /auth/oauth/discord/start/` returns the Discord URL as JSON, and the frontend runs it through `useStepUp` first. Unlinking needs no password, since Discord can't sign in.
 - `/connect/discord` is where lobot's link buttons point: it signs you in if needed, asks for a code if needed, then goes to Discord.
 

@@ -1,3 +1,18 @@
+const GOOGLE_AUTH_ERRORS: Record<string, string> = {
+  google_account_inactive:
+    "This account isn't active. Contact support if you think that's a mistake.",
+  google_failed: "Google didn't finish. Please try again.",
+  google_cancelled: "Google was cancelled before it finished.",
+  google_unavailable: "Google sign-in isn't available right now.",
+  google_already_linked: "That Google account is already connected to a different NEXUS account.",
+  google_link_exists: "Your NEXUS account is already connected to a different Google account.",
+};
+
+export function googleAuthErrorMessage(code: string | null | undefined): string | null {
+  if (!code?.startsWith("google_")) return null;
+  return GOOGLE_AUTH_ERRORS[code] ?? GOOGLE_AUTH_ERRORS.google_failed;
+}
+
 // A redirect target from a query param is untrusted input — only accept a
 // same-origin relative path (single leading '/', no protocol-relative "//"
 // trick, no embedded scheme) so it can't be used as an open redirect.
@@ -5,6 +20,8 @@
 export function safeRedirectPath(path: string | null | undefined): string | null {
   if (!path) return null;
   if (!path.startsWith("/") || path.startsWith("//") || path.includes("://")) return null;
+  // Browsers read a backslash as "/" and drop tabs and newlines, so either can turn "/" into "//".
+  if (path.includes("\\") || [...path].some((char) => char < " ")) return null;
   return path;
 }
 

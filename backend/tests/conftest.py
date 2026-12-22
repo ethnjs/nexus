@@ -4,17 +4,10 @@ import re
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Self
+from unittest.mock import AsyncMock, MagicMock
 from zoneinfo import ZoneInfo
 
 import pytest
-
-os.environ.setdefault("APP_ENV", "development")
-os.environ.setdefault("API_KEY", "")
-# Overrides .env, where a developer may have switched codes off; the codes_off fixture tests that.
-os.environ["LOGIN_CODES_REQUIRED"] = "true"
-
-from unittest.mock import AsyncMock, MagicMock
-
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from pwdlib import PasswordHash
@@ -509,6 +502,11 @@ def discord_on(client, db, monkeypatch):
 # ---------------------------------------------------------------------------
 # Auth helper
 # ---------------------------------------------------------------------------
+
+
+def sent_emails(mock_send_email: AsyncMock) -> list[tuple[str, str]]:
+    """(recipient, subject) for each email the autouse email mock sent."""
+    return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
 
 
 def emailed_code() -> str:

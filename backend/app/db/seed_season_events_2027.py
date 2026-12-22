@@ -10,10 +10,14 @@ Run directly:
     python -m app.db.seed_season_events_2027
 """
 
+import logging
+
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.seed_canon_events import seed_events_and_categories
+
+logger = logging.getLogger(__name__)
 
 YEAR = 2027
 
@@ -144,13 +148,18 @@ def seed_season_events_2027(db: Session) -> None:
     db.execute(stmt)
     db.commit()
 
-    print(
-        f"Seeded {len(rows)} season_events rows for {YEAR} (Division B: {len(DIVISION_B_EVENTS)}, Division C: {len(DIVISION_C_EVENTS)})."
+    logger.info(
+        "Seeded %d season_events rows for %d (Division B: %d, Division C: %d).",
+        len(rows),
+        YEAR,
+        len(DIVISION_B_EVENTS),
+        len(DIVISION_C_EVENTS),
     )
 
 
 if __name__ == "__main__":
     from app.db.session import SessionLocal
 
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     with SessionLocal() as db:
         seed_season_events_2027(db)

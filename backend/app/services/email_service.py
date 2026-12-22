@@ -261,12 +261,11 @@ async def _send(to: str, subject: str, text: str, html: str) -> str | None:
         if settings.ses_configuration_set
         else {}
     )
-    reply_to = {"ReplyToAddresses": [settings.email_reply_to]} if settings.email_reply_to else {}
     # The lambda builds the cached client in the thread too: creating one reads its model from disk.
     response = await asyncio.to_thread(
         lambda **kwargs: _ses_client().send_email(**kwargs),
         **configuration_set,
-        **reply_to,
+        ReplyToAddresses=[settings.email_reply_to],
         FromEmailAddress=settings.email_from_address,
         Destination={"ToAddresses": [to]},
         Content={
@@ -312,7 +311,7 @@ def sign_in_code_email(code: str) -> Email:
         heading="Your sign-in code",
         paragraphs=["Enter this code to finish signing in to NEXUS."],
         code=code,
-        footnote=f"This code expires in 10 minutes. If you didn't try to sign in, someone may know your password. Secure your account by changing your password, and {_CONTACT_SUPPORT} if you have any questions.",
+        footnote=f"This code expires in 10 minutes. If you didn't try to sign in, someone may know your password or have access to your Google account. Change your password or secure your Google account, and {_CONTACT_SUPPORT} if you have any questions.",
     )
 
 
@@ -328,13 +327,25 @@ def sign_up_code_email(code: str) -> Email:
     )
 
 
+def google_sign_up_code_email(code: str) -> Email:
+    return Email(
+        subject="Your NEXUS code to continue with Google",
+        heading="Continue with Google",
+        paragraphs=[
+            "Enter this code to finish signing in to NEXUS with Google. If this email already has a NEXUS account, your Google account will be connected to it.",
+        ],
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't try to sign in with Google, don't share this code, and {_CONTACT_SUPPORT}.",
+    )
+
+
 def step_up_code_email(code: str) -> Email:
     return Email(
         subject="Confirm it's you on NEXUS",
         heading="Confirm it's you",
         paragraphs=["Enter this code in NEXUS to continue with the change you're making."],
         code=code,
-        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Change your password and {_CONTACT_SUPPORT}.",
+        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Choose Log out everywhere else in Settings → Security, and {_CONTACT_SUPPORT}.",
     )
 
 
@@ -446,6 +457,24 @@ def password_changed_notice() -> Email:
         paragraphs=[
             "The password on your NEXUS account was just changed.",
             _Bold("If you made this change, no action is needed."),
+            "If this wasn't you, please secure your account below.",
+        ],
+        cta_label="Secure your account",
+        cta_url=_cta_url("/forgot-password"),
+        footnote=f"If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
+def password_set_notice() -> Email:
+    return Email(
+        subject="A password was added to your NEXUS account",
+        heading="A password was added",
+        paragraphs=[
+            "Your NEXUS account now has a password, so you can sign in with it.",
+            (
+                _Bold("If you added it, no action is needed."),
+                "You can safely ignore this email.",
+            ),
             "If this wasn't you, please secure your account below.",
         ],
         cta_label="Secure your account",

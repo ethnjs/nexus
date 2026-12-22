@@ -93,7 +93,8 @@ function RevertEmailChangeContent() {
               marginBottom: "20px",
             }}
           >
-            The email change was reverted and every session was signed out. Please sign in again.
+            The email change was reverted, every session was signed out, and any connected Google
+            account was disconnected. Please sign in again.
           </p>
           <Button onClick={() => router.push("/sign-in")}>Sign in</Button>
         </div>

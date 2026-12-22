@@ -4,10 +4,9 @@
 state, PKCE, nonce, intent. It is not the login session. Login is still the
 `access_token` cookie backed by a `UserSession` row.
 
-Sign-in and sign-up share one resolution order:
-1. An identity row for this provider account id logs in.
-2. No identity, but a user already has this email: reject. Never auto-link.
-3. Neither: create the user and the identity together.
+A Google account with an identity row signs in to its user. Any other Google account creates,
+claims, or links an account only once the emailed code proves the inbox (`finish_google_sign_up`):
+Google's email claim alone is never proof.
 """
 
 from urllib.parse import urlencode
@@ -17,21 +16,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.models import OAuthIdentity, OAuthProvider, User
+from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User
 
 _oauth = None
 
 
-class AccountExists(Exception):
-    """A password (or otherwise) account already uses this email."""
-
-
 class AccountInactive(Exception):
-    """The matched account is not status='active'."""
+    """The matched account can't sign in: deactivated, locked, or the like."""
 
 
-class EmailUnverified(Exception):
-    """Google hasn't verified the email, so it can't claim a new account."""
+class AccountAgeLocked(AccountInactive):
+    """The account is locked for an under-13 date of birth."""
 
 
 class IdentityLinkError(Exception):
@@ -42,11 +37,7 @@ class IdentityLinkError(Exception):
 
 def is_google_configured() -> bool:
     settings = get_settings()
-    return bool(
-        settings.google_oauth_client_id
-        and settings.google_oauth_client_secret
-        and settings.google_oauth_redirect_uri
-    )
+    return bool(settings.google_oauth_client_id and settings.google_oauth_client_secret)
 
 
 def is_discord_link_configured() -> bool:
@@ -79,17 +70,23 @@ def safe_redirect_path(path: str | None) -> str | None:
         return None
     if not path.startswith("/") or path.startswith("//") or "://" in path:
         return None
+    # Browsers read a backslash as "/" and drop tabs and newlines, so either can turn "/" into "//".
+    if "\\" in path or any(char < " " for char in path):
+        return None
     return path
 
 
 def frontend_redirect(path: str) -> str:
-    # frontend_url is stored with a trailing slash.
     base = get_settings().frontend_url.rstrip("/")
     return base + path
 
 
-# Discord's OAuth redirects go through the frontend proxy, so the session cookie stays
-# first-party. They must match the Developer Portal's exactly, with no trailing slash.
+# OAuth redirects go through the frontend proxy, so the session cookie stays first-party.
+# They must match the provider's registered URIs exactly, with no trailing slash.
+def google_redirect_uri() -> str:
+    return frontend_redirect("/api/proxy/auth/oauth/google/callback")
+
+
 def discord_link_redirect_uri() -> str:
     return frontend_redirect("/api/proxy/auth/oauth/discord/callback")
 
@@ -98,7 +95,7 @@ def discord_install_redirect_uri() -> str:
     return frontend_redirect("/api/proxy/discord/install/callback")
 
 
-def _name(value: object) -> str | None:
+def google_name(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     value = value.strip()[:100]
@@ -126,58 +123,80 @@ def _find_identity(db: Session, provider: OAuthProvider, account_id: str) -> OAu
     )
 
 
-def resolve_google_login(db: Session, claims: dict) -> tuple[User, bool]:
-    """Returns (user, created). Raises AccountExists, AccountInactive, or EmailUnverified."""
-    email, sub = email_and_sub(claims)
+def find_google_user(db: Session, email: str, sub: str) -> User | None:
+    """The user this Google account signs in to, or None. Raises AccountAgeLocked or
+    AccountInactive."""
     identity = _find_identity(db, OAuthProvider.google, sub)
-    if identity is not None:
-        user = identity.user
-        if user.status != "active":
-            raise AccountInactive()
-        if identity.email_at_provider != email:
-            identity.email_at_provider = email
-            db.commit()
-        return user, False
+    if identity is None:
+        return None
+    # Like a correct password, a linked Google account proves who's asking, so it may learn this.
+    if identity.user.status == "locked" and identity.user.age_locked_at is not None:
+        raise AccountAgeLocked()
+    if identity.user.status != "active":
+        raise AccountInactive()
+    if identity.email_at_provider != email:
+        identity.email_at_provider = email
+        db.commit()
+    return identity.user
 
-    # A Google account can carry an address its owner never proved. Creating a NEXUS account for
-    # it would squat the address, and the real owner's password reset would hand them an account
-    # the squatter can still sign in to.
-    if claims.get("email_verified") is not True:
-        raise EmailUnverified()
-    existing = db.query(User).filter(User.email == email).first()
-    if existing is not None:
-        raise AccountExists()
 
-    # create_user() commits on its own, so a lost race on the identity insert
-    # would leave a user with no way to sign in. Both rows commit together.
-    user = User(
-        email=email,
-        first_name=_name(claims.get("given_name")),
-        last_name=_name(claims.get("family_name")),
-        hashed_password=None,
-        email_verified=False,
-        role="user",
-        status="active",
+def google_sign_up_target(db: Session, email: str) -> User | None:
+    """The account a Google sign-up for `email` would claim or link, or None to create one.
+    Raises AccountInactive, or IdentityLinkError when it has a different Google account."""
+    user = db.query(User).filter(User.email == email).first()
+    if user is None:
+        return None
+    if user.status not in ("active", "invited"):
+        raise AccountInactive()
+    has_google = (
+        db.query(OAuthIdentity)
+        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
+        .first()
     )
-    db.add(user)
+    if has_google is not None:
+        raise IdentityLinkError("google_link_exists")
+    return user
+
+
+def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
+    """
+    For a Google sign-up whose code was just entered: creates the account, claims one with no
+    password (activating an invite), or links one with a password. Flushes without committing,
+    and returns (user, whether it took over an account already in use, which the caller treats
+    like Forgot password: tell the owner and sign out its sessions). Raises AccountInactive, or
+    IdentityLinkError, after rolling back, when the account or Google account changed meanwhile.
+    """
+    assert row.google_sub is not None
+    # Linked since the callback, say from Settings in another tab: the code still proves the
+    # inbox, so sign in to that account, but never to another email's.
+    linked = find_google_user(db, row.email, row.google_sub)
+    if linked is not None:
+        if linked.email != row.email:
+            raise IdentityLinkError("google_changed")
+        return linked, False
+    user = google_sign_up_target(db, row.email)
+    took_over = user is not None and user.status == "active"
+    if user is None:
+        user = User(email=row.email, role="user", status="active")
+        db.add(user)
+    user.status = "active"
+    user.first_name = user.first_name or row.first_name
+    user.last_name = user.last_name or row.last_name
     try:
         db.flush()
         db.add(
             OAuthIdentity(
                 user_id=user.id,
                 provider=OAuthProvider.google,
-                provider_account_id=sub,
-                email_at_provider=email,
+                provider_account_id=row.google_sub,
+                email_at_provider=row.email,
             )
         )
-        db.commit()
+        db.flush()
     except IntegrityError:
         db.rollback()
-        if db.query(User).filter(User.email == email).first() is not None:
-            raise AccountExists() from None
-        raise
-    db.refresh(user)
-    return user, True
+        raise IdentityLinkError("google_changed") from None
+    return user, took_over
 
 
 def link_identity(
@@ -188,16 +207,24 @@ def link_identity(
     *,
     email: str | None = None,
     username: str | None = None,
-) -> OAuthIdentity:
+) -> tuple[OAuthIdentity, bool]:
     """Attach a provider account to an already-signed-in user, and commit. No email match.
+    Returns the identity and whether it's new: relinking the same account only refreshes its
+    email and username.
 
-    Raises IdentityLinkError with `<provider>_link_exists` when the user already has an
+    Raises IdentityLinkError with `<provider>_link_exists` when the user already has a different
     account for this provider, or `<provider>_already_linked` when another user has this one.
     """
     existing = _find_identity(db, provider, account_id)
     if existing is not None:
-        same_user = existing.user_id == user.id
-        raise IdentityLinkError(f"{provider}_{'link_exists' if same_user else 'already_linked'}")
+        if existing.user_id != user.id:
+            raise IdentityLinkError(f"{provider}_already_linked")
+        if email is not None:
+            existing.email_at_provider = email
+        if username is not None:
+            existing.username_at_provider = username
+        db.commit()
+        return existing, False
 
     owned = (
         db.query(OAuthIdentity)
@@ -221,7 +248,7 @@ def link_identity(
         db.rollback()
         raise IdentityLinkError(f"{provider}_already_linked") from None
     db.refresh(row)
-    return row
+    return row, True
 
 
 def with_query(path: str, **params: str) -> str:

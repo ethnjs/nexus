@@ -6,6 +6,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import styles from "@/components/layout/CenteredCard.module.css";
 import { IconArrowLeft } from "@/components/ui/Icons";
 import { safeRedirectPath } from "@/lib/auth";
+import { AuthEmailProvider } from "@/lib/useAuthEmail";
 
 // The two ways in, each offering the other under the card. Only they get
 // "Back to home"; the rest are reached from an email link.
@@ -20,37 +21,39 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
   const isEntry = pathname in SWITCHES;
 
   return (
-    <AuthShell
-      wide={pathname === "/join"}
-      backLink={
-        isEntry && (
-          <button
-            type="button"
-            onClick={() => router.push("/")}
-            className={`link-subtle ${styles.backLink} ${styles.cloud}`}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "6px",
-              fontFamily: "var(--font-sans)",
-              fontSize: "14px",
-            }}
-          >
-            <IconArrowLeft />
-            Back to home
-          </button>
-        )
-      }
-      footer={
-        isEntry && (
-          <Suspense fallback={null}>
-            <AuthSwitch pathname={pathname} />
-          </Suspense>
-        )
-      }
-    >
-      {children}
-    </AuthShell>
+    <AuthEmailProvider>
+      <AuthShell
+        wide={pathname === "/join"}
+        backLink={
+          isEntry && (
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className={`link-subtle ${styles.backLink} ${styles.cloud}`}
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "6px",
+                fontFamily: "var(--font-sans)",
+                fontSize: "14px",
+              }}
+            >
+              <IconArrowLeft />
+              Back to home
+            </button>
+          )
+        }
+        footer={
+          isEntry && (
+            <Suspense fallback={null}>
+              <AuthSwitch pathname={pathname} />
+            </Suspense>
+          )
+        }
+      >
+        {children}
+      </AuthShell>
+    </AuthEmailProvider>
   );
 }
 

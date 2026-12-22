@@ -49,6 +49,9 @@ def start_challenge(
     user: User | None = None,
     session: UserSession | None = None,
     hashed_password: str | None = None,
+    google_sub: str | None = None,
+    first_name: str | None = None,
+    last_name: str | None = None,
 ) -> tuple[str, str, EmailCode]:
     """
     Commits a new challenge and returns (raw_token, code, row). Invalidates older open
@@ -88,6 +91,9 @@ def start_challenge(
         session_id=session.id if session else None,
         email=email,
         hashed_password=hashed_password,
+        google_sub=google_sub,
+        first_name=first_name,
+        last_name=last_name,
         token_hash=_hash_token(raw_token),
         code_hash=_code_hash(raw_token, code),
         created_at=now,
