@@ -91,6 +91,16 @@ class MembershipCoordinatorUpdate(BaseModel):
     is_guest: bool | None = None
 
 
+class MemberInvitesCreate(BaseModel):
+    membership_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class MemberInviteRead(BaseModel):
+    membership_id: int
+    # `not_found` includes someone who declined or was removed since the caller's list loaded.
+    result: InviteResult | Literal["not_pending", "outranked", "not_found"]
+
+
 class MembersQuery(BaseModel):
     # The display_config surface to render for: drops hidden items and, when `fields` is
     # absent, decides which groups to load.

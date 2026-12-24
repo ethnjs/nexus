@@ -3349,6 +3349,56 @@ def test_staff_add_edit_and_switch_a_guest(
     assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
 
 
+def test_invite_members_again(
+    client, db, td_user, td_tournament, other_user, other_tournament, mock_send_email
+):
+    pending = _pending_member(db, td_tournament, other_user)
+    unclaimed = User(email="new@example.com", status="invited")
+    db.add(unclaimed)
+    db.flush()
+    invited = _make_membership(db, td_tournament.id, unclaimed.id, accepted_at=null())
+    db.add(
+        MembershipPerson(
+            membership=invited, tournament_id=td_tournament.id, email="new@example.com"
+        )
+    )
+    elsewhere = _owner_membership(db, other_tournament)
+    db.commit()
+    pending_id, invited_id, elsewhere_id = pending.id, invited.id, elsewhere.id
+    td_id = _owner_membership(db, td_tournament).id
+
+    login(client, "td@test.com", "tdpass")
+    guest = client.post(
+        f"/tournaments/{td_tournament.id}/members/",
+        json={"person": {"first_name": "Pat", "email": "pat@example.com"}},
+    ).json()
+    mock_send_email.reset_mock()
+    url = f"/tournaments/{td_tournament.id}/members/invites/"
+
+    def invite(*ids: int) -> list[tuple[int, str]]:
+        res = client.post(url, json={"membership_ids": list(ids)})
+        assert res.status_code == 200
+        return [(r["membership_id"], r["result"]) for r in res.json()]
+
+    assert invite(pending_id) == [(pending_id, "queued")]
+    # The ones who can't be invited don't stop the one who can.
+    assert invite(elsewhere_id, td_id, guest["id"], pending_id, invited_id) == [
+        (elsewhere_id, "not_found"),
+        (td_id, "not_pending"),
+        (guest["id"], "not_pending"),
+        (pending_id, "recently_invited"),
+        (invited_id, "queued"),
+    ]
+    sent = {call.args[0].lower(): call.args[2] for call in mock_send_email.call_args_list}
+    assert mock_send_email.call_count == 2
+    assert "/sign-in?" in sent["other@test.com"] and "/sign-up?" in sent["new@example.com"]
+    entries = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
+    assert {(e.actor_id, e.target_id, e.extra_data["source"]) for e in entries} == {
+        (td_user.id, pending_id, "members"),
+        (td_user.id, invited_id, "members"),
+    }
+
+
 def test_guest_isnt_mistaken_for_a_missing_owner(client, db, td_user, td_tournament):
     """A guest has no account, nor does an ownerless tournament's owner: no match."""
     td_tournament.owner_id = None
@@ -3470,13 +3520,15 @@ def test_delete_membership_not_found(client, td_user, td_tournament):
     assert client.delete(f"/tournaments/{td_tournament.id}/members/9999/").status_code == 404
 
 
-def test_delete_membership_requires_manage_members(client, td_user, other_tournament, db):
+def test_delete_and_invite_require_manage_members(client, td_user, other_tournament, db):
     u = _make_user(db)
     m = _make_membership(db, other_tournament.id, u["id"])
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
-    response = client.delete(f"/tournaments/{other_tournament.id}/members/{m.id}/")
-    assert response.status_code == 403
+    members_url = f"/tournaments/{other_tournament.id}/members/"
+    assert client.delete(f"{members_url}{m.id}/").status_code == 403
+    invite = client.post(f"{members_url}invites/", json={"membership_ids": [m.id]})
+    assert invite.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -3554,7 +3606,7 @@ def test_delete_membership_owner_target_forbidden_even_when_owner_has_no_role(
 
 
 @pytest.mark.parametrize("pending", [False, True])
-def test_delete_membership_target_outranks_actor_forbidden(
+def test_delete_or_invite_target_outranks_actor_forbidden(
     client, td_user, other_tournament, db, pending
 ):
     """A non-owner target who's strictly senior to the actor is protected, even before they
@@ -3575,8 +3627,13 @@ def test_delete_membership_target_outranks_actor_forbidden(
     grant_role(db, other_tournament, td_user, "Weak Staff")
     login(client, "td@test.com", "tdpass")
 
-    response = client.delete(f"/tournaments/{other_tournament.id}/members/{target_membership.id}/")
-    assert response.status_code == 403
+    members_url = f"/tournaments/{other_tournament.id}/members/"
+    assert client.delete(f"{members_url}{target_membership.id}/").status_code == 403
+    if pending:
+        invite = client.post(
+            f"{members_url}invites/", json={"membership_ids": [target_membership.id]}
+        )
+        assert [r["result"] for r in invite.json()] == ["outranked"]
 
 
 def test_delete_membership_tied_rank_target_allowed(client, td_user, other_tournament, db):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -89,6 +90,9 @@ from app.schemas.tournament.membership import (
     AcceptInvitationRequest,
     AgeDisclosureRequest,
     GuestCreate,
+    InviteResult,
+    MemberInviteRead,
+    MemberInvitesCreate,
     MembershipAvailabilityRead,
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
@@ -607,6 +611,69 @@ def add_guest(
     return JSONResponse(
         membership_detail(db, tournament_id, m.id, current_user.id, None, None),
         status_code=status.HTTP_201_CREATED,
+    )
+
+
+# ---------------------------------------------------------------------------
+# POST /tournaments/{tournament_id}/members/invites/ — manage_members (rank-bound)
+# ---------------------------------------------------------------------------
+@router.post("/invites/", response_model=list[MemberInviteRead])
+def invite_members_again(
+    tournament_id: int,
+    payload: MemberInvitesCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
+):
+    """Email pending members their invitation again. Each member gets their own result, so one who
+    can't be emailed doesn't stop the rest. Only `queued` means an email will go out: an address
+    invited to this tournament in the last 24 hours isn't emailed again."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+
+    # In id order, so two overlapping requests lock the rows in the same order.
+    members = (
+        db.query(TournamentMembership)
+        .options(
+            selectinload(TournamentMembership.user),
+            selectinload(TournamentMembership.person),
+            selectinload(TournamentMembership.track_assignments),
+        )
+        .filter(
+            TournamentMembership.tournament_id == tournament_id,
+            TournamentMembership.id.in_(payload.membership_ids),
+        )
+        .order_by(TournamentMembership.id)
+        .all()
+    )
+    results = {m.id: _invite_again(db, tournament, m, current_user) for m in members}
+    db.commit()
+    return [
+        MemberInviteRead(membership_id=id_, result=results.get(id_, "not_found"))
+        for id_ in dict.fromkeys(payload.membership_ids)
+    ]
+
+
+def _invite_again(
+    db: Session, tournament: Tournament, m: TournamentMembership, actor: User
+) -> InviteResult | Literal["not_pending", "outranked"]:
+    if not m.is_pending:
+        return "not_pending"
+    try:
+        validate_member_target(actor, tournament, m, db)
+    except HTTPException:
+        return "outranked"
+    person = audit_person(m)
+    # Whatever makes someone pending requires an email.
+    assert person["email"] is not None
+    return queue_invitation(
+        db,
+        tournament,
+        actor.id,
+        m.id,
+        email=person["email"],
+        name=person["name"] or "",
+        kind="sign_up" if m.is_invited else "sign_in",
+        source="members",
     )
 
 

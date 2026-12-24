@@ -24,6 +24,7 @@ Two CHECK constraints on `tournament_memberships` hold the shape: a guest has no
 - Accepting (`POST /members/me/accept/`) sets `accepted_at` (and `age_consented_at` when the tournament collects age), and deletes the `MembershipPerson`, so staff see the member's own profile from then on. Joining by code while a pending membership waits for you accepts that one instead of making a second. Claiming an invited account by signing up accepts nothing.
 - Declining is leaving (`DELETE /members/me/`), which deletes the membership and, through the cascade, its responses. Its `membership_declined` audit entry names the person as entered, never the account.
 - `queue_invitation` (`core/tournament/invitations.py`) sends every invitation. An address gets one per tournament every 24 hours, counting `member_invite_sent` entries with status `sent` and invitations still queued in the outbox, but not failed ones. Skipping the email never blocks the change that asked for it.
+- `POST /members/invites/` invites pending members again, with Remove's rank check, and returns each one's result: `queued`, or why nothing was sent.
 
 ## Guests
 
