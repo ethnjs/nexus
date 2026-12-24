@@ -388,6 +388,7 @@ def _status_clause(values: list[str]):
         & exists().where((user.id == TournamentMembership.user_id) & (user.status == "invited")),
         "pending": pending,
         "guest": TournamentMembership.is_guest,
+        "declined": TournamentMembership.declined_at.is_not(None),
     }
     chosen = [clauses[value] for value in values if value in clauses]
     return or_(*chosen) if chosen else None

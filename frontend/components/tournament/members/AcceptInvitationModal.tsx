@@ -30,7 +30,7 @@ export function AcceptInvitationModal({
   onResolved,
 }: AcceptInvitationModalProps) {
   const router = useRouter();
-  const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [confirmingDecline, setConfirmingDecline] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const [ageConsent, setAgeConsent] = useState(false);
@@ -50,7 +50,7 @@ export function AcceptInvitationModal({
 
   const accept = () =>
     run(async () => onResolved(await membersApi.acceptMe(tournamentId, ageConsent)));
-  const leave = () =>
+  const decline = () =>
     run(async () => {
       await membersApi.leaveMe(tournamentId);
       router.replace("/dashboard");
@@ -62,10 +62,10 @@ export function AcceptInvitationModal({
     </p>
   );
 
-  if (confirmingLeave) {
+  if (confirmingDecline) {
     return (
       <Modal
-        title="Leave this tournament?"
+        title="Decline this invitation?"
         onClose={() => {}}
         closeOnOverlayClick={false}
         variant="danger"
@@ -73,8 +73,9 @@ export function AcceptInvitationModal({
       >
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <p style={bodyStyle}>
-            This can&apos;t be undone. You&apos;ll be removed from {name} and your responses to its
-            forms are deleted.
+            Your account will be unlinked from {name}, and any form responses you submitted are
+            deleted. The details and responses its staff added for you stay with them, marked as
+            declined, until they remove them.
           </p>
           {errorLine}
           <div style={{ display: "flex", gap: "10px" }}>
@@ -83,14 +84,14 @@ export function AcceptInvitationModal({
               fullWidth
               onClick={() => {
                 setError(undefined);
-                setConfirmingLeave(false);
+                setConfirmingDecline(false);
               }}
               disabled={submitting}
             >
               Cancel
             </Button>
-            <Button variant="danger" fullWidth loading={submitting} onClick={leave}>
-              Leave
+            <Button variant="danger" fullWidth loading={submitting} onClick={decline}>
+              Decline
             </Button>
           </div>
         </div>
@@ -139,10 +140,10 @@ export function AcceptInvitationModal({
           <Button
             variant="secondary"
             fullWidth
-            onClick={() => setConfirmingLeave(true)}
+            onClick={() => setConfirmingDecline(true)}
             disabled={submitting}
           >
-            Leave
+            Decline
           </Button>
           <Button
             fullWidth

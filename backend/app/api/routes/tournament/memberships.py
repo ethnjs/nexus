@@ -21,6 +21,8 @@ from app.core.tournament import (
 from app.core.tournament.audit import (
     MEMBER_ADDED,
     MEMBER_DETAILS_UPDATED,
+    MEMBER_LEFT,
+    MEMBER_REMOVED,
     MEMBER_SWITCHED,
     MEMBERSHIP_ACCEPTED,
     MEMBERSHIP_DECLINED,
@@ -50,11 +52,12 @@ from app.core.tournament.field_groups import (
 from app.core.tournament.guests import (
     audit_person,
     guests_also_members,
+    make_declined,
     make_guest,
     make_pending,
     set_person,
 )
-from app.core.tournament.invitations import queue_invitation
+from app.core.tournament.invitations import queue_invitation, recently_invited
 from app.core.tournament.member_filters import (
     apply_member_filter,
     apply_role_bounds,
@@ -351,8 +354,7 @@ def set_my_age_disclosure(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The tournament owner can't decline age disclosure.",
             )
-        mark_users(db, tournament_id, [current_user.id], [None])
-        db.delete(membership)
+        _leave(db, membership, current_user)
         db.commit()
         return _no_membership_response(db, tournament, current_user)
 
@@ -365,7 +367,7 @@ def set_my_age_disclosure(
 
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/members/me/accept/ — self-service
-# Declining is leaving: DELETE .../members/me/.
+# Declining is DELETE .../members/me/.
 # ---------------------------------------------------------------------------
 @router.post("/me/accept/", response_model=MembershipMeResponse)
 def accept_my_membership(
@@ -504,7 +506,7 @@ def update_membership(
     `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
     the account with that email is linked, or an invited account is made from the details. They're
     then emailed to sign up or sign in and accept, and `invite_result` says whether that was
-    queued: an address invited to this tournament in the last 24 hours isn't emailed again."""
+    queued."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -625,8 +627,8 @@ def invite_members_again(
     current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
 ):
     """Email pending members their invitation again. Each member gets their own result, so one who
-    can't be emailed doesn't stop the rest. Only `queued` means an email will go out: an address
-    invited to this tournament in the last 24 hours isn't emailed again."""
+    can't be emailed doesn't stop the rest. Only `queued` means an email will go out. An address
+    invited to this tournament in the last 24 hours, by any means, isn't emailed again."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -655,7 +657,7 @@ def invite_members_again(
 
 def _invite_again(
     db: Session, tournament: Tournament, m: TournamentMembership, actor: User
-) -> InviteResult | Literal["not_pending", "outranked"]:
+) -> InviteResult | Literal["recently_invited", "not_pending", "outranked"]:
     if not m.is_pending:
         return "not_pending"
     try:
@@ -665,6 +667,12 @@ def _invite_again(
     person = audit_person(m)
     # Whatever makes someone pending requires an email.
     assert person["email"] is not None
+    # Locked until the commit, so of two requests at once, the second sees the first's invitation.
+    db.query(TournamentMembership.id).filter(TournamentMembership.id == m.id).with_for_update(
+        key_share=True
+    ).one()
+    if recently_invited(db, tournament.id, person["email"]):
+        return "recently_invited"
     return queue_invitation(
         db,
         tournament,
@@ -700,6 +708,9 @@ def leave_tournament(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Leave the tournament, deleting your membership and your responses to its forms. For an
+    invitation you haven't accepted, this declines it: your account is unlinked, and what the
+    tournament's staff entered or imported stays with them, marked as declined."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -713,17 +724,28 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
-    mark_users(db, tournament_id, [current_user.id], [None])
+    _leave(db, m, current_user)
+    db.commit()
+
+
+def _leave(db: Session, m: TournamentMembership, user: User) -> None:
+    """Takes `user` out of the tournament at their own request: a pending member declines and
+    becomes a guest, and a member's membership is deleted."""
+    mark_users(db, m.tournament_id, [user.id], [None])
     if m.is_pending:
         # Staff never saw this account, so the entry names the person as entered.
         entry = log_action(
-            db, tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
+            db, m.tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
         )
         person = audit_person(m)
         entry.actor_name = person["name"] or person["email"]
         entry.actor_email = person["email"]
-    db.delete(m)
-    db.commit()
+        make_declined(db, m)
+    else:
+        log_action(
+            db, m.tournament_id, user.id, MEMBER_LEFT, target_type="membership", target_id=m.id
+        )
+        db.delete(m)
 
 
 # ---------------------------------------------------------------------------
@@ -750,5 +772,18 @@ def delete_membership(
     # account to send back.
     if m.user_id is not None:
         mark_users(db, tournament_id, [m.user_id], [None])
+    person = m.member_user
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        MEMBER_REMOVED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={
+            "name": f"{person.first_name or ''} {person.last_name or ''}".strip() if person else "",
+            "email": person.email if person else None,
+        },
+    )
     db.delete(m)
     db.commit()

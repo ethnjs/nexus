@@ -13,9 +13,8 @@ from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
 from app.schemas.user import STUDENT_STATUS, MemberUserRead, UserFullResponse
 
-# What became of an invitation: in the outbox, or not sent because the person was invited within the
-# last 24 hours or their address bounced or complained.
-type InviteResult = Literal["queued", "recently_invited", "undeliverable"]
+# What became of an invitation: in the outbox, or not sent because the address bounced or complained.
+type InviteResult = Literal["queued", "undeliverable"]
 
 
 class AgeDisclosureRequest(BaseModel):
@@ -97,8 +96,8 @@ class MemberInvitesCreate(BaseModel):
 
 class MemberInviteRead(BaseModel):
     membership_id: int
-    # `not_found` includes someone who declined or was removed since the caller's list loaded.
-    result: InviteResult | Literal["not_pending", "outranked", "not_found"]
+    # `recently_invited` is an invitation in the last 24 hours, or one still queued.
+    result: InviteResult | Literal["recently_invited", "not_pending", "outranked", "not_found"]
 
 
 class MembersQuery(BaseModel):
@@ -394,6 +393,8 @@ class MembershipFullResponse(MembershipBaseResponse):
     # Invited and not yet accepted: `user` is the details entered for them.
     is_pending: bool = False
     is_guest: bool = False
+    # A guest who declined their last invitation.
+    is_declined: bool = False
     # A guest whose entered email is a member's account email here: likely one person twice.
     also_member: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
