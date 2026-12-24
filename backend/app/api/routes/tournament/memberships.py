@@ -11,13 +11,11 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
-from app.core.email_outbox import queue_email
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
     get_scoped_or_404,
     get_tournament,
     require_not_archived,
-    tournament_display_name,
 )
 from app.core.tournament.audit import (
     MEMBER_ADDED,
@@ -55,6 +53,7 @@ from app.core.tournament.guests import (
     make_pending,
     set_person,
 )
+from app.core.tournament.invitations import queue_invitation
 from app.core.tournament.member_filters import (
     apply_member_filter,
     apply_role_bounds,
@@ -94,10 +93,10 @@ from app.schemas.tournament.membership import (
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
     MembershipMeResponse,
+    MembershipUpdateResponse,
     MembersQuery,
 )
 from app.schemas.user import UserFullResponse
-from app.services.email_service import invitation_email
 
 
 def _no_membership_response(
@@ -488,7 +487,7 @@ def membership_detail(
 # Notes, and a guest's details or guest/pending switch. Form answers have no
 # write path here: they come through the form write-through flow.
 # ---------------------------------------------------------------------------
-@router.patch("/{membership_id}/", response_model=MembershipFullResponse)
+@router.patch("/{membership_id}/", response_model=MembershipUpdateResponse)
 def update_membership(
     tournament_id: int,
     membership_id: int,
@@ -499,8 +498,9 @@ def update_membership(
     """Edit a member's notes, and for a guest the details entered for them (`person`).
 
     `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
-    the account with that email is linked, or an invited account is made from the details. With
-    `send_email`, they're emailed to sign up or sign in and accept."""
+    the account with that email is linked, or an invited account is made from the details. They're
+    then emailed to sign up or sign in and accept, and `invite_result` says whether that was
+    queued: an address invited to this tournament in the last 24 hours isn't emailed again."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -528,25 +528,19 @@ def update_membership(
                 target_id=m.id,
                 extra_data={**audit_person(m), "changes": changes},
             )
-    invite = None
+    invite_result = None
     if payload.is_guest is not None and payload.is_guest != m.is_guest:
         if not (m.is_guest or m.is_pending):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A member who has accepted can't become a guest.",
             )
+        kind = None
         if payload.is_guest:
             make_guest(m)
         else:
-            invite = make_pending(db, m)
-        emailed = False
-        if invite is not None and payload.send_email:
-            # make_pending refuses a person without an email.
-            assert m.person is not None and m.person.email is not None
-            email = m.person.email
-            redirect = f"/dashboard/tournaments/{tournament_id}/overview"
-            name = tournament_display_name(tournament)
-            emailed = queue_email(db, email, invitation_email(email, name, redirect, invite))
+            kind = make_pending(db, m)
+        person = audit_person(m)
         log_action(
             db,
             tournament_id,
@@ -554,14 +548,24 @@ def update_membership(
             MEMBER_SWITCHED,
             target_type="membership",
             target_id=m.id,
-            extra_data={
-                **audit_person(m),
-                "to": "guest" if payload.is_guest else "pending",
-                "emailed": emailed,
-            },
+            extra_data={**person, "to": "guest" if payload.is_guest else "pending"},
         )
+        if kind is not None:
+            # make_pending refuses a person without an email.
+            assert person["email"] is not None
+            invite_result = queue_invitation(
+                db,
+                tournament,
+                current_user.id,
+                m.id,
+                email=person["email"],
+                name=person["name"] or "",
+                kind=kind,
+                source="switch",
+            )
     db.commit()
-    return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
+    detail = membership_detail(db, tournament_id, m.id, current_user.id, None, None)
+    return JSONResponse({**detail, "invite_result": invite_result})
 
 
 # ---------------------------------------------------------------------------

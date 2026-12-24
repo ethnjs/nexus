@@ -23,9 +23,10 @@ Two CHECK constraints on `tournament_memberships` hold the shape: a guest has no
 - A pending member's roles grant nothing until they accept: `get_user_permissions` and `get_highest_rank` count only an accepted membership, so staff can assign roles ahead of time without handing over permissions, and lobot's eligibility, `/whoami` and Verify treat them the same way (see `discord.md`).
 - Accepting (`POST /members/me/accept/`) sets `accepted_at` (and `age_consented_at` when the tournament collects age), and deletes the `MembershipPerson`, so staff see the member's own profile from then on. Joining by code while a pending membership waits for you accepts that one instead of making a second. Claiming an invited account by signing up accepts nothing.
 - Declining is leaving (`DELETE /members/me/`), which deletes the membership and, through the cascade, its responses. Its `membership_declined` audit entry names the person as entered, never the account.
+- `queue_invitation` (`core/tournament/invitations.py`) sends every invitation. An address gets one per tournament every 24 hours, counting `member_invite_sent` entries with status `sent` and invitations still queued in the outbox, but not failed ones. Skipping the email never blocks the change that asked for it.
 
 ## Guests
 
 - A guest never has an account and is never looked up by email, so their email is only contact info: it can't link them, invite them, or show them the tournament. Staff add guests with `POST /members/`, or an import adds them when `ImportSource.as_guests` is on.
 - Only a guest's details can be edited (`PATCH /members/{id}/` with `person`). A pending member's come from their invitation; a member edits their own profile.
-- `PATCH /members/{id}/` with `is_guest` switches between guest and pending. Becoming pending needs an email (`make_pending`) and can send the invitation (`send_email`). Becoming a guest unlinks the account (`make_guest`); an invited one stays in the admin users table.
+- `PATCH /members/{id}/` with `is_guest` switches between guest and pending. Becoming pending needs an email (`make_pending`) and always sends the invitation (`queue_invitation`), and the response's `invite_result` says whether it was queued. Becoming a guest unlinks the account (`make_guest`); an invited one stays in the admin users table.

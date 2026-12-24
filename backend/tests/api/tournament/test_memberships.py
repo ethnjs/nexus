@@ -3286,46 +3286,60 @@ def test_staff_add_edit_and_switch_a_guest(
     # Inviting them needs an email, which gets an invited account made and linked.
     assert client.patch(url, json={"is_guest": False}).status_code == 422
     client.patch(url, json={"person": {"first_name": "Pat", "email": "Pat@Example.com"}})
-    switched = client.patch(url, json={"is_guest": False, "send_email": True}).json()
+    switched = client.patch(url, json={"is_guest": False}).json()
     assert (switched["is_guest"], switched["is_pending"], switched["is_invited"]) == (
         False,
         True,
         True,
     )
+    assert switched["invite_result"] == "queued"
     invited = db.query(User).filter_by(email="pat@example.com").one()
     assert (invited.status, invited.first_name) == ("invited", "Pat")
     assert mock_send_email.call_args.args[0] == "pat@example.com"
     assert "/sign-up?" in mock_send_email.call_args.args[2]
 
-    # Back to a guest unlinks the invited account, and inviting them again links it again.
+    # Back to a guest unlinks the invited account, and inviting them again links it again, but
+    # emails them only once a day has passed.
+    mock_send_email.reset_mock()
     back = client.patch(url, json={"is_guest": True}).json()
-    assert (back["is_guest"], back["user"]["id"]) == (True, None)
+    assert (back["is_guest"], back["user"]["id"], back["invite_result"]) == (True, None, None)
     again = client.patch(url, json={"is_guest": False}).json()
     assert (again["is_pending"], again["is_invited"]) == (True, True)
+    assert again["invite_result"] == "recently_invited"
+    mock_send_email.assert_not_called()
     assert db.get(TournamentMembership, guest["id"]).user_id == invited.id
     switches = db.query(AuditLogEntry).filter_by(action="member_switched").all()
-    assert [
-        (e.extra_data["name"], e.extra_data["email"], e.extra_data["to"], e.extra_data["emailed"])
-        for e in switches
-    ] == [
-        ("Pat", "pat@example.com", "pending", True),
-        ("Pat", "pat@example.com", "guest", False),
-        ("Pat", "pat@example.com", "pending", False),
+    assert [e.extra_data for e in switches] == [
+        {"name": "Pat", "email": "pat@example.com", "to": to}
+        for to in ("pending", "guest", "pending")
     ]
+    invite = db.query(AuditLogEntry).filter_by(action="member_invite_sent").one()
+    assert (invite.target_id, invite.extra_data) == (
+        guest["id"],
+        {
+            "email": "pat@example.com",
+            "name": "Pat",
+            "kind": "sign_up",
+            "source": "switch",
+            "status": "sent",
+        },
+    )
+
     # Once they mark an invite as spam, inviting them again sends nothing.
+    invite.created_at = utcnow() - timedelta(hours=25)
     db.add(EmailSuppression(email="pat@example.com", reason="complaint"))
     db.commit()
-    mock_send_email.reset_mock()
     client.patch(url, json={"is_guest": True})
-    client.patch(url, json={"is_guest": False, "send_email": True})
+    blocked = client.patch(url, json={"is_guest": False}).json()
+    assert blocked["invite_result"] == "undeliverable"
     mock_send_email.assert_not_called()
-    last = (
-        db.query(AuditLogEntry)
-        .filter_by(action="member_switched")
-        .order_by(AuditLogEntry.id.desc())
-        .first()
-    )
-    assert last is not None and last.extra_data["emailed"] is False
+
+    # That failure doesn't start another day's wait.
+    db.query(EmailSuppression).delete()
+    db.commit()
+    client.patch(url, json={"is_guest": True})
+    assert client.patch(url, json={"is_guest": False}).json()["invite_result"] == "queued"
+    mock_send_email.assert_called_once()
     # An accepted member can't become a guest.
     td_row = next(
         m
