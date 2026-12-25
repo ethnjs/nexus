@@ -1,23 +1,29 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
-from app.core.tournament.audit import DATA_EXPORTED, INVITE_EMAIL_SENT, log_action
+from app.core.tournament.audit import (
+    DATA_EXPORTED,
+    INVITE_EMAIL_SENT,
+    MEMBER_INVITE_SENT,
+    log_action,
+)
 from app.core.tournament.memberships import resolve_person_refs
 from app.core.tournament.permissions import MANAGE_MEMBERS, MANAGE_TOURNAMENT, require_permission
 from app.db.session import get_db
-from app.models.models import AuditLogEntry, TournamentRole, User
+from app.models.models import AuditLogEntry, OutboxEmail, TournamentRole, User
 from app.schemas.tournament.audit import (
     AuditLogActor,
     AuditLogEntryRead,
     AuditLogPage,
     DataExportLog,
+    TournamentEmailRead,
 )
 from app.schemas.tournament.role import RoleRead
 
@@ -180,6 +186,92 @@ def _merge_invite_batches(
             kept.append(entry)
             merged[entry.id] = {**entry.extra_data, "recipients": recipients[batch]}
     return kept, merged
+
+
+_EMAIL_ACTIONS = (INVITE_EMAIL_SENT, MEMBER_INVITE_SENT)
+
+
+@router.get("/emails/", response_model=list[TournamentEmailRead])
+def list_emails(
+    tournament_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(MANAGE_TOURNAMENT)),
+):
+    """Every invite and invitation email the tournament has sent, one row per recipient: those
+    still queued, then the rest newest first."""
+    queued = (
+        db.query(OutboxEmail)
+        .filter(
+            OutboxEmail.tournament_id == tournament_id,
+            OutboxEmail.status == "queued",
+            OutboxEmail.audit["action"].as_string().in_(_EMAIL_ACTIONS),
+        )
+        .order_by(OutboxEmail.created_at.desc(), OutboxEmail.id.desc())
+        .all()
+    )
+    entries = (
+        db.query(AuditLogEntry)
+        .filter(
+            AuditLogEntry.tournament_id == tournament_id,
+            AuditLogEntry.action.in_(_EMAIL_ACTIONS),
+        )
+        .order_by(AuditLogEntry.created_at.desc(), AuditLogEntry.id.desc())
+        .all()
+    )
+    senders = resolve_person_refs(db, tournament_id, {row.actor_id for row in [*queued, *entries]})
+
+    emails = []
+    for row in queued:
+        assert row.audit is not None
+        extra = row.audit["extra_data"]
+        emails.append(
+            TournamentEmailRead(
+                email=row.to_email,
+                status="queued",
+                sender=senders[row.actor_id],
+                at=row.created_at,
+                **_email_purpose(row.audit["action"], extra),
+            )
+        )
+    for entry in entries:
+        extra = entry.extra_data or {}
+        # An invite entry from before the outbox lists every address of its request.
+        recipients = extra.get("recipients", []) if entry.action == INVITE_EMAIL_SENT else [extra]
+        for recipient in recipients:
+            emails.append(
+                TournamentEmailRead(
+                    email=recipient.get("email"),
+                    status=_email_status(recipient["status"], extra.get("report")),
+                    sender=senders[entry.actor_id],
+                    sender_name=entry.actor_name,
+                    at=entry.created_at,
+                    **_email_purpose(entry.action, extra),
+                )
+            )
+    return emails
+
+
+def _email_status(
+    status: Literal["sent", "failed"], report: Literal["bounce", "complaint"] | None
+) -> Literal["sent", "failed", "bounced", "complained"]:
+    if report is None:
+        return status
+    return "bounced" if report == "bounce" else "complained"
+
+
+def _email_purpose(action: str, extra: dict[str, Any]) -> dict[str, Any]:
+    """The fields of TournamentEmailRead saying what an email was for and who it's to."""
+    if action == INVITE_EMAIL_SENT:
+        return {
+            "purpose": "join_code",
+            "join_code": extra.get("join_code"),
+            "join_code_label": extra.get("label"),
+        }
+    return {
+        "purpose": extra["source"],
+        "name": extra.get("name"),
+        "form_name": extra.get("form_name"),
+    }
 
 
 # Exports are built in the browser, which reports each one here after copying

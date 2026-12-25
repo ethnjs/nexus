@@ -13,13 +13,14 @@ from app.core.tournament.audit import (
     DATA_EXPORTED,
     INVITE_EMAIL_SENT,
     JOIN_CODE_CREATED,
+    MEMBER_INVITE_SENT,
     ROLE_CREATED,
     ROLE_DELETED,
     ROLE_UPDATED,
     log_action,
 )
 from app.models.models import AuditLogEntry, TournamentRole, User
-from tests.conftest import grant_role, login
+from tests.conftest import deliver_emails, grant_role, login
 
 
 def _log(db, tournament_id, actor_id, action=ROLE_CREATED, **kwargs):
@@ -539,3 +540,91 @@ def test_log_data_export_rejects_unknown_output(client, td_user, td_tournament):
         json={**EXPORT_BODY, "output": "pdf"},
     )
     assert response.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# GET /audit-log/emails/ — manage_tournament
+# ---------------------------------------------------------------------------
+
+
+def test_list_emails_covers_every_kind_newest_first(
+    client, td_user, td_tournament, other_tournament, other_user, db
+):
+    now = datetime.now(UTC)
+
+    def email(minutes_ago, action, extra, tournament_id=td_tournament.id, actor=td_user):
+        entry = log_action(db, tournament_id, actor.id, action, extra_data=extra)
+        entry.created_at = now - timedelta(minutes=minutes_ago)
+
+    def invitation(address, source, **extra):
+        return {"email": address, "name": "Ann", "status": "sent", "source": source, **extra}
+
+    email(1, MEMBER_INVITE_SENT, invitation("a@example.com", "import", form_name="Signup"))
+    email(2, MEMBER_INVITE_SENT, invitation("b@example.com", "members", report="bounce"))
+    # Logged last but sent earlier, like the entries migration 09438f58a6be added.
+    email(4, MEMBER_INVITE_SENT, invitation(None, "switch", report="complaint"))
+    # An entry from before the outbox, listing its whole request.
+    old_recipients = [
+        {"email": "c@example.com", "status": "sent"},
+        {"email": "d@example.com", "status": "failed"},
+    ]
+    email(
+        3,
+        INVITE_EMAIL_SENT,
+        {"join_code": "CODE0001", "label": "Vols", "recipients": old_recipients},
+    )
+    email(0, ROLE_CREATED, {"label": "Not an email"})
+    email(
+        0,
+        MEMBER_INVITE_SENT,
+        invitation("x@example.com", "members"),
+        other_tournament.id,
+        other_user,
+    )
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    rows = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/").json()
+
+    assert [(r["email"], r["purpose"], r["status"]) for r in rows] == [
+        ("a@example.com", "import", "sent"),
+        ("b@example.com", "members", "bounced"),
+        ("c@example.com", "join_code", "sent"),
+        ("d@example.com", "join_code", "failed"),
+        (None, "switch", "complained"),
+    ]
+    assert (rows[0]["name"], rows[0]["form_name"]) == ("Ann", "Signup")
+    assert (rows[2]["join_code"], rows[2]["join_code_label"]) == ("CODE0001", "Vols")
+    assert {r["sender"]["user_id"] for r in rows} == {td_user.id}
+
+
+def test_list_emails_shows_queued_until_sent(client, td_user, td_tournament, db, hold_emails):
+    login(client, "td@test.com", "tdpass")
+    code = client.post(f"/tournaments/{td_tournament.id}/join-codes/", json={}).json()
+    hold_emails()
+    client.post(
+        f"/tournaments/{td_tournament.id}/join-codes/{code['id']}/emails/",
+        json={"emails": ["a@example.com"]},
+    )
+    url = f"/tournaments/{td_tournament.id}/audit-log/emails/"
+
+    [queued] = client.get(url).json()
+    assert (queued["email"], queued["status"]) == ("a@example.com", "queued")
+    assert (queued["purpose"], queued["join_code"]) == ("join_code", code["code"])
+    assert queued["sender"]["user_id"] == td_user.id
+
+    deliver_emails(db)
+
+    assert [(r["email"], r["status"]) for r in client.get(url).json()] == [
+        ("a@example.com", "sent")
+    ]
+
+
+def test_list_emails_needs_manage_tournament(client, td_user, other_tournament, db):
+    # The default role with manage_invites but not manage_tournament.
+    grant_role(db, other_tournament, td_user, "Volunteer Coordinator")
+    login(client, "td@test.com", "tdpass")
+
+    response = client.get(f"/tournaments/{other_tournament.id}/audit-log/emails/")
+
+    assert response.status_code == 403
