@@ -1,6 +1,14 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import type { AuditLogEntry, MembershipField } from "@/lib/api";
+import {
+  type AuditLogContext,
+  changeLines,
+  eventOf,
+  shiftOf,
+  shiftTimes,
+  shiftZoneHint,
+} from "@/lib/auditLogChanges";
 import type { GroupedAction } from "@/lib/auditLogGroups";
 import { externalRoleLabel, externalSystemFor } from "@/lib/exports/externalSystems";
 import { personName } from "@/lib/personDisplay";
@@ -15,16 +23,29 @@ export const ALL_AUDIT_ACTIONS = [
   "join_code_updated",
   "join_code_deactivated",
   "invite_email_sent",
+  "tournament_updated",
   "tournament_verified",
   "tournament_archived",
   "tournament_unarchived",
   "ownership_transferred",
+  "track_created",
+  "track_updated",
+  "track_delete_pending",
+  "track_delete_cancelled",
+  "track_purged",
+  "event_created",
+  "event_updated",
+  "event_deleted",
+  "shift_created",
+  "shift_updated",
+  "shift_deleted",
   "form_response_deleted",
   "discord_server_linked",
   "discord_server_unlinked",
   "discord_settings_updated",
   "form_imported",
   "account_created",
+  "member_joined",
   "member_added",
   "member_removed",
   "member_left",
@@ -46,16 +67,29 @@ export const ACTION_LABELS: Record<string, string> = {
   join_code_updated: "Invite updated",
   join_code_deactivated: "Invite deactivated",
   invite_email_sent: "Invite email sent",
+  tournament_updated: "Tournament edited",
   tournament_verified: "Verification changed",
   tournament_archived: "Tournament archived",
   tournament_unarchived: "Tournament unarchived",
   ownership_transferred: "Ownership transferred",
+  track_created: "Track added",
+  track_updated: "Track edited",
+  track_delete_pending: "Track deletion requested",
+  track_delete_cancelled: "Track restored",
+  track_purged: "Track deleted",
+  event_created: "Event added",
+  event_updated: "Event edited",
+  event_deleted: "Event deleted",
+  shift_created: "Shift added",
+  shift_updated: "Shift edited",
+  shift_deleted: "Shift deleted",
   form_response_deleted: "Response deleted",
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
   form_imported: "Form imported",
   account_created: "Account created",
+  member_joined: "Member joined",
   member_added: "Member added",
   member_removed: "Member removed",
   member_left: "Member left",
@@ -369,7 +403,11 @@ function personOf(e: Record<string, unknown>): string {
 // — never surfaced to the user, here or anywhere else in these renderers.
 const DESCRIBERS: Record<
   string,
-  (extra: Record<string, unknown>, entry: AuditLogEntry) => AuditLogDescription
+  (
+    extra: Record<string, unknown>,
+    entry: AuditLogEntry,
+    context: AuditLogContext,
+  ) => AuditLogDescription
 > = {
   role_created: (e, entry) => {
     const permissions = entry.role?.permissions ?? (e.permissions as string[] | undefined) ?? [];
@@ -560,6 +598,11 @@ const DESCRIBERS: Record<
     };
   },
 
+  tournament_updated: (e, _entry, context) => ({
+    summary: "Edited the tournament's details",
+    details: changeLines(e, context),
+  }),
+
   tournament_verified: (e) => ({
     summary: e.is_verified ? "Marked tournament verified" : "Marked tournament unverified",
   }),
@@ -580,6 +623,56 @@ const DESCRIBERS: Record<
     const newOwner = e.new as { name: string };
     return { summary: `Transferred ownership from ${oldOwner.name} to ${newOwner.name}` };
   },
+
+  track_created: (e) => ({ summary: `Added track ${e.name as string}` }),
+
+  track_updated: (e, _entry, context) => ({
+    summary: `Edited track ${e.name as string}`,
+    details: changeLines(e, context),
+  }),
+
+  track_delete_pending: (e) => {
+    const blockers = e.blocked_by as string[];
+    if (blockers.length === 0) return { summary: `Deleted track ${e.name as string}` };
+    return {
+      summary: `Asked to delete track ${e.name as string}, which is still in use`,
+      details: [`Used by: ${blockers.join(", ")}`],
+    };
+  },
+
+  track_delete_cancelled: (e) => ({
+    summary: `Restored track ${e.name as string}, which was waiting to be deleted`,
+  }),
+
+  track_purged: (e) => ({
+    summary: `Deleted track ${e.name as string}, now that nothing uses it`,
+  }),
+
+  event_created: (e) => ({
+    summary: `Added event ${eventOf(e)}${e.source === "season" ? " from the season's events" : ""}`,
+  }),
+
+  event_updated: (e, _entry, context) => ({
+    summary: `Edited event ${eventOf(e)}`,
+    details: changeLines(e, context),
+  }),
+
+  event_deleted: (e) => ({ summary: `Deleted event ${eventOf(e)}` }),
+
+  shift_created: (e, _entry, context) => ({
+    summary: `Added shift ${shiftOf(e, context)}`,
+    details: [shiftTimes(e, context)],
+  }),
+
+  shift_updated: (e, _entry, context) => ({
+    summary: `Edited shift ${shiftOf(e, context)}`,
+    details: changeLines(e, context),
+  }),
+
+  shift_deleted: (e, _entry, context) => ({
+    summary: `Deleted shift ${shiftOf(e, context)}`,
+    details: [shiftTimes(e, context)],
+  }),
 
   form_response_deleted: (e) => ({
     summary: `Deleted ${e.respondent_name as string}'s response to ${e.form_name as string}`,
@@ -620,6 +713,15 @@ const DESCRIBERS: Record<
     summary: `Created an account for ${personOf(e)} by importing ${e.form_name as string}`,
   }),
 
+  member_joined: (e) => ({
+    summary: (
+      <>
+        Joined with invite <CodeBadge code={e.join_code as string} />
+      </>
+    ),
+    details: joinDetails(e),
+  }),
+
   member_added: (e) => ({
     summary:
       e.source === "manual"
@@ -635,8 +737,15 @@ const DESCRIBERS: Record<
     summary: "Left the tournament",
   }),
 
-  membership_accepted: () => ({
-    summary: "Accepted the invitation to join, so staff now see their own profile",
+  membership_accepted: (e) => ({
+    summary: e.join_code ? (
+      <>
+        Accepted the invitation to join, using invite <CodeBadge code={e.join_code as string} />
+      </>
+    ) : (
+      "Accepted the invitation to join, so staff now see their own profile"
+    ),
+    details: joinDetails(e),
   }),
 
   member_details_updated: (e) => {
@@ -703,6 +812,15 @@ const DESCRIBERS: Record<
   },
 };
 
+/** The invite's label and the roles it gave. */
+function joinDetails(e: Record<string, unknown>): string[] {
+  const roles = (e.roles as string[] | undefined) ?? [];
+  return [
+    ...(e.label ? [`Label: ${e.label as string}`] : []),
+    ...(roles.length > 0 ? [`Roles: ${roles.join(", ")}`] : []),
+  ];
+}
+
 const DISCORD_SETTING_LABELS: Record<string, string> = {
   merge_divisions: "Division merge",
   category_grouping: "Categories by",
@@ -725,10 +843,13 @@ export function auditActorName(entry: AuditLogEntry): string {
 
 type InviteRecipient = { email: string; status: "sent" | "failed" };
 
-function describeAuditLogEntry(entry: AuditLogEntry): AuditLogDescription {
+function describeAuditLogEntry(
+  entry: AuditLogEntry,
+  context: AuditLogContext,
+): AuditLogDescription {
   const describe = DESCRIBERS[entry.action];
   if (!describe) return { summary: entry.action };
-  return describe(entry.extra_data ?? {}, entry);
+  return describe(entry.extra_data ?? {}, entry, context);
 }
 
 // Reads only the fields a group's entries share, plus how many there are.
@@ -759,22 +880,65 @@ const GROUP_SUMMARIES: Record<
           : "";
     return `Emailed ${count} people an invitation${after}`;
   },
+
+  event_created: (e, count) =>
+    `Added ${count} events${e.source === "season" ? " from the season's events" : ""}`,
+  event_updated: (_e, count) => `Edited ${count} events`,
+  event_deleted: (_e, count) => `Deleted ${count} events`,
+  shift_created: (_e, count) => `Added ${count} shifts`,
+  shift_updated: (_e, count) => `Edited ${count} shifts`,
+  shift_deleted: (_e, count) => `Deleted ${count} shifts`,
 };
 
-/** Describes a row from `groupAuditLogEntries`, listing each person of a group in `details`. */
-export function describeAuditLogRow(entries: AuditLogEntry[]): AuditLogDescription {
+/** One entry of a group, as a line of its details. */
+function groupLine(entry: AuditLogEntry, context: AuditLogContext): string {
+  const e = entry.extra_data ?? {};
+  switch (entry.action as GroupedAction) {
+    case "event_created":
+    case "event_deleted":
+      return eventOf(e);
+    case "event_updated":
+      return `${eventOf(e)}: ${changeLines(e, context).join("; ")}`;
+    case "shift_created":
+    case "shift_deleted":
+      return `${shiftOf(e, context)}: ${shiftTimes(e, context)}`;
+    case "shift_updated":
+      return `${shiftOf(e, context)}: ${changeLines(e, context).join("; ")}`;
+    default:
+      return e.status === "failed" ? `${personOf(e)} (failed)` : personOf(e);
+  }
+}
+
+function describeEntries(entries: AuditLogEntry[], context: AuditLogContext): AuditLogDescription {
   const [newest] = entries;
-  if (entries.length === 1) return describeAuditLogEntry(newest);
+  if (entries.length === 1) return describeAuditLogEntry(newest, context);
+  const isEdit = newest.action === "event_updated" || newest.action === "shift_updated";
+  const targets = new Set(entries.map((entry) => entry.target_id));
+  // The panels save each field as it's edited, so one event or shift can fill a group.
+  if (isEdit && targets.size === 1) {
+    return {
+      ...describeAuditLogEntry(newest, context),
+      details: entries.flatMap((entry) => changeLines(entry.extra_data ?? {}, context)),
+    };
+  }
   const summary = GROUP_SUMMARIES[newest.action as GroupedAction](
     newest.extra_data ?? {},
-    entries.length,
+    isEdit ? targets.size : entries.length,
   );
   const failed = entries.filter((entry) => entry.extra_data?.status === "failed").length;
   return {
     summary: failed > 0 ? `${summary} (${failed} failed)` : summary,
-    details: entries.map(({ extra_data }) => {
-      const person = personOf(extra_data ?? {});
-      return extra_data?.status === "failed" ? `${person} (failed)` : person;
-    }),
+    details: entries.map((entry) => groupLine(entry, context)),
   };
+}
+
+/** Describes a row from `groupAuditLogEntries`, listing each entry of a group in `details`. */
+export function describeAuditLogRow(
+  entries: AuditLogEntry[],
+  context: AuditLogContext,
+): AuditLogDescription {
+  const description = describeEntries(entries, context);
+  const hint = entries.map((e) => shiftZoneHint(e.extra_data ?? {}, context)).find(Boolean);
+  if (!hint) return description;
+  return { ...description, details: [...(description.details ?? []), hint] };
 }

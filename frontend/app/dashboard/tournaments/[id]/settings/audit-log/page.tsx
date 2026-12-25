@@ -31,6 +31,7 @@ import { personName } from "@/lib/personDisplay";
 import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
+import { useTournament } from "@/lib/useTournament";
 
 const PAGE_SIZE = 200;
 const MIN_NEW_ROWS = 25;
@@ -63,7 +64,8 @@ function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: bo
   const [entry] = entries;
   const [hovered, setHovered] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const { summary, details, hideActor } = describeAuditLogRow(entries);
+  const { timeZone, isSimple } = useTournament();
+  const { summary, details, hideActor } = describeAuditLogRow(entries, { timeZone, isSimple });
   const hasDetails = !!details && details.length > 0;
 
   return (

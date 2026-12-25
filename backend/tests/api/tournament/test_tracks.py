@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 
 from app.models.models import (
+    AuditLogEntry,
     Form,
     FormField,
     TournamentEvent,
@@ -919,3 +920,41 @@ def test_cannot_move_a_tracks_dates_away_from_its_shifts(client, db, td_user, td
 
     longer = str(date.today() + timedelta(days=1))
     assert client.patch(url, json={"end_date": longer}).status_code == 200
+
+
+def test_track_changes_are_logged_by_name(client, td_user, td_tournament, db):
+    university = University(name="Test University")
+    db.add(university)
+    db.commit()
+    role = db.query(TournamentRole).filter_by(tournament_id=td_tournament.id).first()
+    login(client, "td@test.com", "tdpass")
+    track = _create_track(client, td_tournament.id, "Day 2", **_primary_fields()).json()
+    url = f"/tournaments/{td_tournament.id}/tracks/{track['id']}/"
+    patch = {
+        "name": "Finals",
+        "location": None,
+        "university_id": university.id,
+        "default_role_id": role.id,
+        "end_date": track["start_date"],
+    }
+    client.patch(url, json=patch)
+    client.patch(url, json=patch)
+
+    entries = db.query(AuditLogEntry).order_by(AuditLogEntry.id).all()
+    assert [(e.action, e.target_id, e.extra_data) for e in entries] == [
+        ("track_created", track["id"], {"name": "Day 2"}),
+        (
+            "track_updated",
+            track["id"],
+            {
+                "name": "Finals",
+                "changes": [
+                    {"field": "name", "old": "Day 2", "new": "Finals"},
+                    {"field": "end_date", "old": track["end_date"], "new": track["start_date"]},
+                    {"field": "university", "old": None, "new": "Test University"},
+                    {"field": "location", "old": "Somewhere", "new": None},
+                    {"field": "default_role", "old": None, "new": role.label},
+                ],
+            },
+        ),
+    ]

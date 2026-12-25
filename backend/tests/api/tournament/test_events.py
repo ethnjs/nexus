@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import pytest
 
 from app.core.tournament.event_fields import ALL_GROUPS
-from app.models.models import SeasonEvent
+from app.models.models import AuditLogEntry, SeasonEvent, TournamentRole
 from tests.conftest import grant_role, login, primary_track_id
 
 # td_tournament spans [today, today + 1 day] — event/shift times must fall
@@ -1739,3 +1739,78 @@ def test_a_track_a_shift_needs_cannot_be_dropped(client, db, td_user, td_tournam
     kept = {d["track_id"] for d in body["track_details"]}
     assert shift["track_id"] in kept
     assert writing in kept
+
+
+# ---------------------------------------------------------------------------
+# Audit log
+# ---------------------------------------------------------------------------
+
+
+def _event_log(db, action):
+    return [e.extra_data for e in db.query(AuditLogEntry).filter_by(action=action)]
+
+
+def test_event_changes_are_logged_by_name(client, td_user, td_tournament, db):
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}"
+    track_id = primary_track_id(db, td_tournament.id)
+    today = date.today().isoformat()
+    shift = client.post(
+        f"{url}/shifts/",
+        json={
+            "track_id": track_id,
+            "label": "Morning",
+            "start": f"{today}T18:00:00Z",
+            "end": f"{today}T20:00:00Z",
+        },
+    ).json()
+    role = db.query(TournamentRole).filter_by(tournament_id=td_tournament.id).first()
+    body = {"tournament_id": td_tournament.id, "name": "Boomilever", "division": "C"}
+    event = client.post(f"{url}/events/", json=body).json()
+    event_url = f"{url}/events/{event['id']}/"
+
+    patch = {
+        "name": "Towers",
+        "division": "C",
+        "shift_ids": [shift["id"]],
+        "track_details": [{"track_id": track_id, "needs": [{"role_id": role.id, "count": 2}]}],
+    }
+    client.patch(event_url, json=patch)
+    # The same save again changes nothing, so it logs nothing.
+    client.patch(event_url, json=patch)
+    client.delete(event_url)
+
+    assert _event_log(db, "event_created") == [
+        {"name": "Boomilever", "division": "C", "source": "manual"}
+    ]
+    assert _event_log(db, "event_updated") == [
+        {
+            "name": "Towers",
+            "division": "C",
+            "changes": [
+                {"field": "name", "old": "Boomilever", "new": "Towers"},
+                {"field": "shifts", "old": [], "new": [{"label": "Morning", "track": "Main"}]},
+                {"field": "needs", "old": [], "new": [f"2 {role.label}"], "track": "Main"},
+            ],
+        }
+    ]
+    assert _event_log(db, "event_deleted") == [{"name": "Towers", "division": "C"}]
+
+
+def test_changing_the_catalog_event_logs_its_new_name(
+    client, td_user, td_tournament, db, event_factory, event_category
+):
+    old, new = (event_factory(event_category, name) for name in ("Old Event", "New Event"))
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/events/"
+    body = {"tournament_id": td_tournament.id, "event_id": old.id, "division": "C"}
+    event = client.post(url, json=body).json()
+
+    client.patch(f"{url}{event['id']}/", json={"event_id": new.id})
+
+    [entry] = _event_log(db, "event_updated")
+    assert entry["name"] == "New Event"
+    assert {c["field"]: (c["old"], c["new"]) for c in entry["changes"]} == {
+        "name": ("Old Event", "New Event"),
+        "catalog_event": ("Old Event", "New Event"),
+    }

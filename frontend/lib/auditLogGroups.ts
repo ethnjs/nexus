@@ -10,6 +10,12 @@ const GROUPED_ACTIONS = {
   member_invite_sent: ["source", "form_id"],
   member_switched: ["to"],
   member_removed: [],
+  event_created: ["source"],
+  event_updated: [],
+  event_deleted: [],
+  shift_created: [],
+  shift_updated: [],
+  shift_deleted: [],
 } satisfies Record<string, string[]>;
 
 export type GroupedAction = keyof typeof GROUPED_ACTIONS;

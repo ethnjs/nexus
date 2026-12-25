@@ -19,10 +19,13 @@ JOIN_CODE_CREATED = "join_code_created"
 JOIN_CODE_UPDATED = "join_code_updated"
 JOIN_CODE_DEACTIVATED = "join_code_deactivated"
 INVITE_EMAIL_SENT = "invite_email_sent"
+TOURNAMENT_UPDATED = "tournament_updated"
 TOURNAMENT_VERIFIED = "tournament_verified"
 TOURNAMENT_ARCHIVED = "tournament_archived"
 TOURNAMENT_UNARCHIVED = "tournament_unarchived"
 OWNERSHIP_TRANSFERRED = "ownership_transferred"
+TRACK_CREATED = "track_created"
+TRACK_UPDATED = "track_updated"
 # Track deletion is two-phase when shifts or form fields still point at the
 # track: it's marked pending, then purged once the last one is repointed.
 # Both transitions are logged because the second one happens as a side effect
@@ -30,12 +33,19 @@ OWNERSHIP_TRANSFERRED = "ownership_transferred"
 TRACK_DELETE_PENDING = "track_delete_pending"
 TRACK_DELETE_CANCELLED = "track_delete_cancelled"
 TRACK_PURGED = "track_purged"
+EVENT_CREATED = "event_created"
+EVENT_UPDATED = "event_updated"
+EVENT_DELETED = "event_deleted"
+SHIFT_CREATED = "shift_created"
+SHIFT_UPDATED = "shift_updated"
+SHIFT_DELETED = "shift_deleted"
 FORM_RESPONSE_DELETED = "form_response_deleted"
 DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
 DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
 FORM_IMPORTED = "form_imported"
 ACCOUNT_CREATED = "account_created"
+MEMBER_JOINED = "member_joined"
 MEMBER_ADDED = "member_added"
 MEMBER_REMOVED = "member_removed"
 MEMBER_LEFT = "member_left"
@@ -54,19 +64,29 @@ ALL_ACTIONS: list[str] = [
     JOIN_CODE_UPDATED,
     JOIN_CODE_DEACTIVATED,
     INVITE_EMAIL_SENT,
+    TOURNAMENT_UPDATED,
     TOURNAMENT_VERIFIED,
     TOURNAMENT_ARCHIVED,
     TOURNAMENT_UNARCHIVED,
     OWNERSHIP_TRANSFERRED,
+    TRACK_CREATED,
+    TRACK_UPDATED,
     TRACK_DELETE_PENDING,
     TRACK_DELETE_CANCELLED,
     TRACK_PURGED,
+    EVENT_CREATED,
+    EVENT_UPDATED,
+    EVENT_DELETED,
+    SHIFT_CREATED,
+    SHIFT_UPDATED,
+    SHIFT_DELETED,
     FORM_RESPONSE_DELETED,
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
     FORM_IMPORTED,
     ACCOUNT_CREATED,
+    MEMBER_JOINED,
     MEMBER_ADDED,
     MEMBER_REMOVED,
     MEMBER_LEFT,
@@ -77,6 +97,15 @@ ALL_ACTIONS: list[str] = [
     MEMBER_INVITE_SENT,
     DATA_EXPORTED,
 ]
+
+
+def changed_fields(before: dict, after: dict) -> list[dict]:
+    """The fields of `after` that differ from `before`, in an entry's `changes` shape."""
+    return [
+        {"field": field, "old": before.get(field), "new": value}
+        for field, value in after.items()
+        if before.get(field) != value
+    ]
 
 
 def log_action(
