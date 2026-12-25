@@ -3482,7 +3482,7 @@ def test_invite_members_can_include_guests_and_the_declined(
     # The guest is pending now, so the wait applies to them.
     assert invite("declined") == ["queued", "recently_invited", "not_pending", "not_pending"]
 
-    assert {c.args[0] for c in mock_send_email.call_args_list} == {
+    assert {c.args[0].lower() for c in mock_send_email.call_args_list} == {
         "other@test.com",
         "pat@example.com",
     }

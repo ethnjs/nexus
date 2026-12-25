@@ -538,7 +538,8 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
 def test_import_skips_new_people_it_cant_email(client, db, td_user, td_tournament, mock_send_email):
     login(client, "td@test.com", "tdpass")
     form, _ = _created(client, db, td_tournament)
-    ann, bo = ",ann@example.com,Ann Lee,M,,\n", ",bo@example.com,Bo Park,M,,\n"
+    ann = "11/20/2025 9:00:00,ann@example.com,Ann Lee,M,,\n"
+    bo = "11/20/2025 9:00:00,bo@example.com,Bo Park,M,,\n"
     _run(client, form, [ann])
     db.add_all(
         [
@@ -601,7 +602,7 @@ def test_import_skips_people_who_left(client, db, td_user, td_tournament, other_
 
     login(client, "td@test.com", "tdpass")
     form, _ = _created(client, db, td_tournament)
-    rows = [",other@test.com,Zed Q,M,,\n"]
+    rows = ["11/20/2025 9:00:00,other@test.com,Zed Q,M,,\n"]
     report = _run(client, form, rows).json()
     assert [(h["key"], h["reason"], h["added"]) for h in report["held_back"]] == [
         ("other@test.com", "left", False)
@@ -624,7 +625,8 @@ def test_import_skips_removed_people_unless_added_back(
     login(client, "td@test.com", "tdpass")
     form, _ = _created(client, db, td_tournament)
     members_url = f"/tournaments/{td_tournament.id}/members/"
-    ann, pat = ",ann@example.com,Ann Lee,M,,\n", ",,Pat Parent,M,,\n"
+    ann = "11/20/2025 9:00:00,ann@example.com,Ann Lee,M,,\n"
+    pat = "11/20/2025 9:00:00,,Pat Parent,M,,\n"
     _run(client, form, [ann])
     client.delete(f"{members_url}{_member(db, td_tournament, 'ann@example.com').id}/")
     mock_send_email.reset_mock()
