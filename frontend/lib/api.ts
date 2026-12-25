@@ -1837,19 +1837,6 @@ export interface InviteEmailResponse {
   failed: string[];
 }
 
-export interface InviteEmailRecipient {
-  email: string;
-  // "sent" means the email provider accepted it, not that it was delivered.
-  status: "queued" | "sent" | "failed";
-  join_code_id: number | null;
-  join_code: string | null;
-  label: string | null;
-  invite_creator: PersonRef | null;
-  sender: PersonRef;
-  sender_name: string | null;
-  sent_at: string;
-}
-
 // -------------------------------------------------------------------------
 // Discord — per-track server links, under /tournaments/{id}/tracks/{track_id}/discord/
 // -------------------------------------------------------------------------
@@ -1934,8 +1921,6 @@ export const invitesApi = {
     api.post<InviteEmailResponse>(`/tournaments/${tournamentId}/join-codes/${id}/emails/`, {
       emails,
     }),
-  listEmails: (tournamentId: number) =>
-    api.get<InviteEmailRecipient[]>(`/tournaments/${tournamentId}/join-codes/emails/`),
 };
 
 // -------------------------------------------------------------------------
@@ -1987,6 +1972,28 @@ export interface AuditLogParams {
   until?: string;
 }
 
+// Matches TournamentEmailRead: an invite code or a member invitation the tournament emailed.
+export interface TournamentEmail {
+  // Null on some older invitations, which didn't record it.
+  email: string | null;
+  name: string | null;
+  purpose: "join_code" | "import" | "members" | "switch";
+  // "sent" means the email provider accepted it, not that it was delivered.
+  status: "queued" | "sent" | "failed" | "bounced" | "complained";
+  sender: PersonRef;
+  sender_name: string | null;
+  // When it was sent or failed, or queued if it's still waiting.
+  at: string;
+  join_code: string | null;
+  join_code_label: string | null;
+  form_name: string | null;
+}
+
+export interface TournamentEmailPage {
+  items: TournamentEmail[];
+  next_before: string | null;
+}
+
 // Matches DataExportLog: an export the browser just copied or downloaded.
 export interface DataExportLog {
   preset: string;
@@ -2013,6 +2020,14 @@ export const auditLogApi = {
   },
   actors: (tournamentId: number) =>
     api.get<AuditLogActor[]>(`/tournaments/${tournamentId}/audit-log/actors/`),
+  emails: (tournamentId: number, params: { limit: number; before?: string; q?: string }) => {
+    const qs = new URLSearchParams({ limit: String(params.limit) });
+    if (params.before) qs.set("before", params.before);
+    if (params.q) qs.set("q", params.q);
+    return api.get<TournamentEmailPage>(
+      `/tournaments/${tournamentId}/audit-log/emails/?${qs.toString()}`,
+    );
+  },
   logExport: (tournamentId: number, data: DataExportLog) =>
     api.post<void>(`/tournaments/${tournamentId}/audit-log/exports/`, data),
 };

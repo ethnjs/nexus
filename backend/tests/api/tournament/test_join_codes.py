@@ -11,10 +11,9 @@ from app.core.tournament.audit import (
     INVITE_EMAIL_SENT,
     JOIN_CODE_CREATED,
     JOIN_CODE_UPDATED,
-    log_action,
 )
 from app.models.models import AuditLogEntry, EmailSuppression, JoinCode, TournamentRole
-from tests.conftest import deliver_emails, grant_role, login
+from tests.conftest import grant_role, login
 
 
 def make_join_code(db, tournament_id, created_by, **kwargs):
@@ -512,78 +511,3 @@ def test_invite_email_volunteer_forbidden(client, td_user, other_tournament, db)
     )
 
     assert response.status_code == 403
-
-
-# ---------------------------------------------------------------------------
-# GET /tournaments/{tournament_id}/join-codes/emails/ — manage_invites
-# ---------------------------------------------------------------------------
-
-
-def test_list_invite_emails_one_row_per_recipient(
-    client, td_user, td_tournament, other_tournament, other_user, db
-):
-    first = make_join_code(db, td_tournament.id, td_user.id, code="HIST0001")
-    second = make_join_code(db, td_tournament.id, td_user.id, code="HIST0002", label=None)
-    foreign = make_join_code(db, other_tournament.id, other_user.id, code="HIST0003")
-    login(client, "td@test.com", "tdpass")
-    client.post(_emails_url(td_tournament.id, first.id), json={"emails": ["a@example.com"]})
-    client.post(
-        _emails_url(td_tournament.id, second.id),
-        json={"emails": ["b@example.com", "c@example.com"]},
-    )
-    log_action(
-        db,
-        other_tournament.id,
-        other_user.id,
-        INVITE_EMAIL_SENT,
-        target_type="join_code",
-        target_id=foreign.id,
-        extra_data={
-            "join_code": "HIST0003",
-            "label": None,
-            "recipients": [{"email": "x@example.com", "status": "sent"}],
-        },
-    )
-    db.commit()
-
-    rows = client.get(f"/tournaments/{td_tournament.id}/join-codes/emails/").json()
-
-    assert [(r["email"], r["join_code"]) for r in rows] == [
-        ("c@example.com", "HIST0002"),
-        ("b@example.com", "HIST0002"),
-        ("a@example.com", "HIST0001"),
-    ]
-    assert rows[0]["join_code_id"] == second.id
-    assert rows[0]["label"] is None
-    assert rows[0]["status"] == "sent"
-    assert rows[0]["sender"]["user_id"] == td_user.id
-    assert rows[0]["invite_creator"]["user_id"] == td_user.id
-
-
-def test_list_invite_emails_shows_queued_until_sent(
-    client, td_user, td_tournament, db, hold_emails
-):
-    join_code = make_join_code(db, td_tournament.id, td_user.id, code="QUEUED01")
-    login(client, "td@test.com", "tdpass")
-    hold_emails()
-    client.post(_emails_url(td_tournament.id, join_code.id), json={"emails": ["a@example.com"]})
-    url = f"/tournaments/{td_tournament.id}/join-codes/emails/"
-
-    queued = client.get(url).json()
-    assert [(r["email"], r["status"], r["join_code"]) for r in queued] == [
-        ("a@example.com", "queued", "QUEUED01")
-    ]
-    assert queued[0]["sender"]["user_id"] == td_user.id
-
-    deliver_emails(db)
-
-    assert [(r["email"], r["status"]) for r in client.get(url).json()] == [
-        ("a@example.com", "sent")
-    ]
-
-
-def test_list_invite_emails_volunteer_forbidden(client, td_user, other_tournament, db):
-    grant_role(db, other_tournament, td_user, "Volunteer")
-    login(client, "td@test.com", "tdpass")
-
-    assert client.get(f"/tournaments/{other_tournament.id}/join-codes/emails/").status_code == 403

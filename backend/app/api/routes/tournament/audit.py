@@ -4,7 +4,8 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func
+from sqlalchemy import ColumnElement, Text, cast, func, tuple_
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from app.schemas.tournament.audit import (
     AuditLogEntryRead,
     AuditLogPage,
     DataExportLog,
+    TournamentEmailPage,
     TournamentEmailRead,
 )
 from app.schemas.tournament.role import RoleRead
@@ -191,33 +193,73 @@ def _merge_invite_batches(
 _EMAIL_ACTIONS = (INVITE_EMAIL_SENT, MEMBER_INVITE_SENT)
 
 
-@router.get("/emails/", response_model=list[TournamentEmailRead])
+@router.get("/emails/", response_model=TournamentEmailPage)
 def list_emails(
     tournament_id: int,
+    limit: int = Query(default=50, ge=1, le=200),
+    before: str | None = Query(default=None, pattern=r"^(queued|sent):\d{1,18}$"),
+    q: str | None = Query(default=None, max_length=255),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_TOURNAMENT)),
 ):
-    """Every invite and invitation email the tournament has sent, one row per recipient: those
-    still queued, then the rest newest first."""
-    queued = (
+    """The invite and invitation emails the tournament has sent, one row per recipient: those
+    still queued, then the rest newest first. `q` matches the recipient, the sender's name, and
+    the invite or form. For the next page, pass `next_before` back as `before`."""
+    queued_query = (
         db.query(OutboxEmail)
+        .outerjoin(User, OutboxEmail.actor_id == User.id)
         .filter(
             OutboxEmail.tournament_id == tournament_id,
             OutboxEmail.status == "queued",
             OutboxEmail.audit["action"].as_string().in_(_EMAIL_ACTIONS),
         )
-        .order_by(OutboxEmail.created_at.desc(), OutboxEmail.id.desc())
-        .all()
     )
-    entries = (
-        db.query(AuditLogEntry)
-        .filter(
-            AuditLogEntry.tournament_id == tournament_id,
-            AuditLogEntry.action.in_(_EMAIL_ACTIONS),
+    entry_query = db.query(AuditLogEntry).filter(
+        AuditLogEntry.tournament_id == tournament_id,
+        AuditLogEntry.action.in_(_EMAIL_ACTIONS),
+    )
+    if q:
+        queued_text = _email_search_text(
+            OutboxEmail.audit["extra_data"], OutboxEmail.to_email, User.first_name, User.last_name
         )
-        .order_by(AuditLogEntry.created_at.desc(), AuditLogEntry.id.desc())
+        addresses = func.jsonb_path_query_array(
+            cast(AuditLogEntry.extra_data["recipients"], JSONB), cast("$[*].email", JSONPATH)
+        )
+        entry_text = _email_search_text(
+            AuditLogEntry.extra_data, cast(addresses, Text), AuditLogEntry.actor_name
+        )
+        queued_query = queued_query.filter(queued_text.icontains(q, autoescape=True))
+        entry_query = entry_query.filter(entry_text.icontains(q, autoescape=True))
+
+    # Queued emails come first, so a "sent" cursor is already past them.
+    phase, _, last_id = (before or "queued:").partition(":")
+    queued: list[OutboxEmail] = []
+    if phase == "queued":
+        if last_id:
+            queued_query = queued_query.filter(OutboxEmail.id < int(last_id))
+        queued = queued_query.order_by(OutboxEmail.id.desc()).limit(limit + 1).all()
+    else:
+        # By time and not id alone: migration 09438f58a6be added entries for older emails.
+        last_at = (
+            db.query(AuditLogEntry.created_at)
+            .filter(AuditLogEntry.id == int(last_id), AuditLogEntry.tournament_id == tournament_id)
+            .scalar_subquery()
+        )
+        entry_query = entry_query.filter(
+            tuple_(AuditLogEntry.created_at, AuditLogEntry.id) < tuple_(last_at, int(last_id))
+        )
+    entries = (
+        entry_query.order_by(AuditLogEntry.created_at.desc(), AuditLogEntry.id.desc())
+        .limit(limit + 1 - len(queued))
         .all()
     )
+    next_before = None
+    if len(queued) + len(entries) > limit:
+        if entries:
+            entries.pop()
+        else:
+            queued.pop()
+        next_before = f"sent:{entries[-1].id}" if entries else f"queued:{queued[-1].id}"
     senders = resolve_person_refs(db, tournament_id, {row.actor_id for row in [*queued, *entries]})
 
     emails = []
@@ -248,7 +290,13 @@ def list_emails(
                     **_email_purpose(entry.action, extra),
                 )
             )
-    return emails
+    return TournamentEmailPage(items=emails, next_before=next_before)
+
+
+def _email_search_text(extra: Any, *columns: Any) -> ColumnElement[str]:
+    """`columns` and the names in an email entry's `extra_data`, joined for a search."""
+    keys = ("email", "name", "join_code", "label", "form_name")
+    return func.concat_ws(" ", *columns, *(extra[key].as_string() for key in keys))
 
 
 def _email_status(

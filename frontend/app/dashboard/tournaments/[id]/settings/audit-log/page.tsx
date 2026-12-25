@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { EmailsTab } from "@/components/tournament/settings/EmailsTab";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Button } from "@/components/ui/Button";
@@ -10,6 +11,7 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconChevronRight, IconGavel, IconLock } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
+import { TabStrip } from "@/components/ui/TabStrip";
 import {
   ApiError,
   type AuditLogActor,
@@ -33,6 +35,8 @@ import { useMyMembership } from "@/lib/useMyMembership";
 const PAGE_SIZE = 200;
 const MIN_NEW_ROWS = 25;
 const MAX_REQUESTS = 5;
+
+type Tab = "activity" | "emails";
 
 /** Adds pages after `loaded` until enough new rows show, since a whole page can fall in one group. */
 async function loadMoreRows(
@@ -188,6 +192,7 @@ export default function AuditLogSettingsPage() {
   const canViewAuditLog =
     currentUser?.role === "admin" || !!membership?.is_owner || hasPermission("manage_tournament");
 
+  const [tab, setTab] = useState<Tab>("activity");
   const [entries, setEntries] = useState<AuditLogEntry[] | null>(null);
   const [nextBeforeId, setNextBeforeId] = useState<number | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -291,71 +296,86 @@ export default function AuditLogSettingsPage() {
     <div>
       <SettingsPageHeader page="audit-log" heading="Audit Log" />
 
-      <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
-        <Dropdown
-          value={actionFilter}
-          onChange={setActionFilter}
-          options={actionOptions}
-          placeholder="Filter by action"
-          size="md"
-          variant="secondary"
-        />
-        <Dropdown
-          value={userFilter}
-          onChange={setUserFilter}
-          options={userOptions}
-          placeholder="Filter by user"
-          size="md"
-          variant="secondary"
-        />
-      </div>
+      <TabStrip
+        tabs={[
+          { key: "activity", label: "Activity" },
+          { key: "emails", label: "Emails" },
+        ]}
+        activeKey={tab}
+        onChange={setTab}
+      />
 
-      {loadError && (
-        <p
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "13px",
-            color: "var(--color-danger)",
-            marginBottom: "10px",
-          }}
-        >
-          {loadError}
-        </p>
-      )}
-
-      {entries === null ? (
-        <LoadingState />
-      ) : entries.length === 0 ? (
-        <EmptyState
-          card
-          icon={<IconGavel size={28} />}
-          title="No activity yet"
-          description={
-            actionFilter || userFilter
-              ? "No entries match the current filters."
-              : "Actions taken in this tournament will show up here."
-          }
-        />
+      {tab === "emails" ? (
+        <EmailsTab tournamentId={tournamentId} />
       ) : (
         <>
-          <Card radius="lg" style={{ padding: "8px 12px" }}>
-            {rows.map((row, i) => (
-              <AuditLogRow key={row[0].id} entries={row} isLast={i === rows.length - 1} />
-            ))}
-          </Card>
+          <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
+            <Dropdown
+              value={actionFilter}
+              onChange={setActionFilter}
+              options={actionOptions}
+              placeholder="Filter by action"
+              size="md"
+              variant="secondary"
+            />
+            <Dropdown
+              value={userFilter}
+              onChange={setUserFilter}
+              options={userOptions}
+              placeholder="Filter by user"
+              size="md"
+              variant="secondary"
+            />
+          </div>
 
-          {nextBeforeId !== null && (
-            <div style={{ display: "flex", justifyContent: "center", marginTop: "14px" }}>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={loadingMore}
-                onClick={handleLoadMore}
-              >
-                Load more
-              </Button>
-            </div>
+          {loadError && (
+            <p
+              style={{
+                fontFamily: "var(--font-sans)",
+                fontSize: "13px",
+                color: "var(--color-danger)",
+                marginBottom: "10px",
+              }}
+            >
+              {loadError}
+            </p>
+          )}
+
+          {entries === null ? (
+            <LoadingState />
+          ) : entries.length === 0 ? (
+            <EmptyState
+              card
+              icon={<IconGavel size={28} />}
+              title="No activity yet"
+              description={
+                actionFilter || userFilter
+                  ? "No entries match the current filters."
+                  : "Actions taken in this tournament will show up here."
+              }
+            />
+          ) : (
+            <>
+              <Card radius="lg" style={{ padding: "8px 12px" }}>
+                {rows.map((row, i) => (
+                  <AuditLogRow key={row[0].id} entries={row} isLast={i === rows.length - 1} />
+                ))}
+              </Card>
+
+              {nextBeforeId !== null && (
+                <div style={{ display: "flex", justifyContent: "center", marginTop: "14px" }}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    Load more
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </>
       )}

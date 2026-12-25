@@ -38,16 +38,13 @@ from app.core.tournament.permissions import (
 from app.core.tournament.roles import validate_rank_bound
 from app.db.session import get_db
 from app.models.models import (
-    AuditLogEntry,
     JoinCode,
-    OutboxEmail,
     Tournament,
     TournamentRole,
     User,
 )
 from app.schemas.join_code import (
     InviteEmailCreate,
-    InviteEmailRecipient,
     InviteEmailResponse,
     JoinCodeCreate,
     JoinCodeResponse,
@@ -339,84 +336,3 @@ def send_invite_email(
     queued = [e for e in emails if queue_email(db, e, email, audit=audit)]
     db.commit()
     return InviteEmailResponse(queued=queued, failed=[e for e in emails if e not in queued])
-
-
-# ---------------------------------------------------------------------------
-# GET /tournaments/{tournament_id}/join-codes/emails/ — manage_invites
-# One row per recipient of every invite email, newest first: those still queued,
-# then the sent and failed ones from their invite_email_sent audit entries.
-# ---------------------------------------------------------------------------
-@router.get("/{tournament_id}/join-codes/emails/", response_model=list[InviteEmailRecipient])
-def list_invite_emails(
-    tournament_id: int,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission(MANAGE_INVITES)),
-):
-    queued = (
-        db.query(OutboxEmail)
-        .filter(
-            OutboxEmail.tournament_id == tournament_id,
-            OutboxEmail.status == "queued",
-            OutboxEmail.audit["action"].as_string() == INVITE_EMAIL_SENT,
-        )
-        .order_by(OutboxEmail.created_at.desc(), OutboxEmail.id.desc())
-        .all()
-    )
-    entries = (
-        db.query(AuditLogEntry)
-        .filter(
-            AuditLogEntry.tournament_id == tournament_id,
-            AuditLogEntry.action == INVITE_EMAIL_SENT,
-        )
-        .order_by(AuditLogEntry.created_at.desc(), AuditLogEntry.id.desc())
-        .all()
-    )
-    # (email, status, join code id, extra_data, sender id, sender name, time)
-    rows = [
-        (
-            q.to_email,
-            "queued",
-            q.audit["target_id"],
-            q.audit["extra_data"],
-            q.actor_id,
-            None,
-            q.created_at,
-        )
-        for q in queued
-        if q.audit is not None
-    ] + [
-        (
-            recipient["email"],
-            recipient["status"],
-            entry.target_id,
-            entry.extra_data or {},
-            entry.actor_id,
-            entry.actor_name,
-            entry.created_at,
-        )
-        for entry in entries
-        for recipient in (entry.extra_data or {}).get("recipients", [])
-    ]
-    invite_ids = {row[2] for row in rows if row[2] is not None}
-    invite_creators = dict(
-        db.query(JoinCode.id, JoinCode.created_by).filter(JoinCode.id.in_(invite_ids)).all()
-    )
-    people = resolve_person_refs(
-        db, tournament_id, {row[4] for row in rows} | set(invite_creators.values())
-    )
-    return [
-        InviteEmailRecipient(
-            email=email,
-            status=status_,
-            join_code_id=join_code_id,
-            join_code=extra.get("join_code"),
-            label=extra.get("label"),
-            invite_creator=(
-                people[invite_creators[join_code_id]] if join_code_id in invite_creators else None
-            ),
-            sender=people[actor_id],
-            sender_name=actor_name,
-            sent_at=at,
-        )
-        for email, status_, join_code_id, extra, actor_id, actor_name, at in rows
-    ]

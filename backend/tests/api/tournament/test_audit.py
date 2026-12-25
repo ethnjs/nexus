@@ -9,6 +9,8 @@ case's fixture data visible instead of implied by a chain of other endpoints.
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from app.core.tournament.audit import (
     DATA_EXPORTED,
     INVITE_EMAIL_SENT,
@@ -584,7 +586,7 @@ def test_list_emails_covers_every_kind_newest_first(
     db.commit()
     login(client, "td@test.com", "tdpass")
 
-    rows = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/").json()
+    rows = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/").json()["items"]
 
     assert [(r["email"], r["purpose"], r["status"]) for r in rows] == [
         ("a@example.com", "import", "sent"),
@@ -608,16 +610,91 @@ def test_list_emails_shows_queued_until_sent(client, td_user, td_tournament, db,
     )
     url = f"/tournaments/{td_tournament.id}/audit-log/emails/"
 
-    [queued] = client.get(url).json()
+    [queued] = client.get(url).json()["items"]
     assert (queued["email"], queued["status"]) == ("a@example.com", "queued")
     assert (queued["purpose"], queued["join_code"]) == ("join_code", code["code"])
     assert queued["sender"]["user_id"] == td_user.id
 
     deliver_emails(db)
 
-    assert [(r["email"], r["status"]) for r in client.get(url).json()] == [
+    assert [(r["email"], r["status"]) for r in client.get(url).json()["items"]] == [
         ("a@example.com", "sent")
     ]
+
+
+def _log_invitation(db, tournament, actor, address, minutes_ago, **extra):
+    data = {"email": address, "name": "Ann", "status": "sent", "source": "members", **extra}
+    entry = log_action(db, tournament.id, actor.id, MEMBER_INVITE_SENT, extra_data=data)
+    entry.created_at = datetime.now(UTC) - timedelta(minutes=minutes_ago)
+    db.flush()
+
+
+def test_list_emails_paging_walks_queued_then_sent_once(
+    client, td_user, td_tournament, db, hold_emails
+):
+    # Logged out of time order, so paging by id alone would skip or repeat some.
+    for address, minutes_ago in [("s2", 2), ("s4", 4), ("s1", 1), ("s3", 3)]:
+        _log_invitation(db, td_tournament, td_user, f"{address}@example.com", minutes_ago)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    code = client.post(f"/tournaments/{td_tournament.id}/join-codes/", json={}).json()
+    hold_emails()
+    client.post(
+        f"/tournaments/{td_tournament.id}/join-codes/{code['id']}/emails/",
+        json={"emails": ["q3@example.com", "q2@example.com", "q1@example.com"]},
+    )
+
+    pages, before = [], None
+    while True:
+        params = {"limit": 2, **({"before": before} if before else {})}
+        page = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/", params=params)
+        pages.append([r["email"].split("@")[0] for r in page.json()["items"]])
+        before = page.json()["next_before"]
+        if before is None:
+            break
+
+    assert pages == [["q1", "q2"], ["q3", "s1"], ["s2", "s3"], ["s4"]]
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("ANN@", ["ann@example.com"]),
+        ("lovelace", ["ada@example.com"]),
+        ("intake form", ["ada@example.com"]),
+        ("code0001", ["old1@example.com", "old2@example.com"]),
+        ("old2@", ["old1@example.com", "old2@example.com"]),
+        # A LIKE wildcard is matched literally, and the stored keys aren't searched.
+        ("%", []),
+        ("recipients", []),
+    ],
+)
+def test_list_emails_search(client, td_user, td_tournament, db, q, expected):
+    _log_invitation(db, td_tournament, td_user, "ann@example.com", 1)
+    _log_invitation(
+        db,
+        td_tournament,
+        td_user,
+        "ada@example.com",
+        2,
+        name="Ada Lovelace",
+        form_name="Intake Form",
+    )
+    recipients = [{"email": f"old{n}@example.com", "status": "sent"} for n in (1, 2)]
+    entry = log_action(
+        db,
+        td_tournament.id,
+        td_user.id,
+        INVITE_EMAIL_SENT,
+        extra_data={"join_code": "Code0001", "label": None, "recipients": recipients},
+    )
+    entry.created_at = datetime.now(UTC) - timedelta(minutes=3)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    rows = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/", params={"q": q})
+
+    assert [r["email"] for r in rows.json()["items"]] == expected
 
 
 def test_list_emails_needs_manage_tournament(client, td_user, other_tournament, db):

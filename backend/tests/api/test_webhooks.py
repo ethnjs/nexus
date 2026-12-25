@@ -215,7 +215,7 @@ def test_reports_are_noted_on_the_tournament_email_they_are_about(
     )
 
     def statuses() -> dict[str, str]:
-        rows = client.get(f"{base}/audit-log/emails/").json()
+        rows = client.get(f"{base}/audit-log/emails/").json()["items"]
         return {row["email"]: row["status"] for row in rows}
 
     _post(client, _complaint("a@example.com"))

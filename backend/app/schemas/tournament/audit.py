@@ -73,6 +73,13 @@ class TournamentEmailRead(BaseModel):
     form_name: str | None = None
 
 
+class TournamentEmailPage(BaseModel):
+    # May run past the limit: an older entry can hold several recipients.
+    items: list[TournamentEmailRead]
+    # Pass back as ?before= to fetch the next page. None means no more results.
+    next_before: str | None = None
+
+
 class DataExportLog(BaseModel):
     """An export the browser just copied or downloaded."""
 

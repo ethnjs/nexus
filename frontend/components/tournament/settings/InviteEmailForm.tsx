@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { ChipInput, type ChipStatus } from "@/components/ui/ChipInput";
 import { IconCheckCircle, IconXCircle } from "@/components/ui/Icons";
 import { ApiError, type InviteEmailResponse, invitesApi, membersApi } from "@/lib/api";
+import { useSettingsPages } from "@/lib/useSettingsPages";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // The backend's cap on one send.
@@ -27,6 +28,7 @@ export function InviteEmailForm({
   cancelLabel = "Cancel",
   onSent,
 }: InviteEmailFormProps) {
+  const canSeeEmails = useSettingsPages(tournamentId).some((page) => page.key === "audit-log");
   const [memberEmails, setMemberEmails] = useState<Set<string> | null>(null);
   const [emails, setEmails] = useState<string[]>([]);
   const [emailsError, setEmailsError] = useState<string | undefined>(undefined);
@@ -140,7 +142,7 @@ export function InviteEmailForm({
             }}
           >
             {allSucceeded
-              ? "They go out within a few minutes. Sent emails shows how each one went."
+              ? `They go out within a few minutes.${canSeeEmails ? " Emails in the audit log shows how each one went." : ""}`
               : `${result.failed.length} couldn't be sent: the address bounced or reported spam before`}
           </p>
         </div>

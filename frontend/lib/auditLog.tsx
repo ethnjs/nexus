@@ -98,7 +98,8 @@ function fmtDuration(hours: number): string {
   return hours % 24 === 0 ? `${hours / 24}d` : `${hours}h`;
 }
 
-function CodeBadge({ code }: { code: string }) {
+/** An invite's code in its real case, which Badge would otherwise uppercase. */
+export function CodeBadge({ code }: { code: string }) {
   return (
     <Badge variant="default" className="font-mono" style={{ textTransform: "none" }}>
       {code}
