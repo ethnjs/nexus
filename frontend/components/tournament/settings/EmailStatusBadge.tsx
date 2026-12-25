@@ -30,6 +30,12 @@ const STATUS_BADGES = {
   },
 } as const;
 
+export const EMAIL_STATUSES = Object.keys(STATUS_BADGES) as TournamentEmail["status"][];
+
+export function emailStatusLabel(status: TournamentEmail["status"]): string {
+  return STATUS_BADGES[status].label;
+}
+
 export function EmailStatusBadge({ status }: { status: TournamentEmail["status"] }) {
   const { variant, label, title } = STATUS_BADGES[status];
   return (

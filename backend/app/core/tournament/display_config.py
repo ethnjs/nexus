@@ -8,6 +8,7 @@ same known sets rather than redefining them."""
 import re
 
 from app.core.filter_conditions import ConditionCheck
+from app.core.tournament.audit_filters import ACTIVITY_FILTER_KEYS, EMAIL_FILTER_KEYS
 
 MEMBERS_PANEL = "members_panel"
 MEMBERS_TABLE = "members_table"
@@ -26,6 +27,9 @@ EVENT_PANEL = "event_panel"
 # The shifts table — its filters and sort, in its own vocabulary: a shift has
 # a time and a track, not a division. No columns: the table shows them all.
 SHIFTS_TABLE = "shifts_table"
+# The audit log's two tabs. They only name saved filters: neither stores a display config.
+AUDIT_LOG = "audit_log"
+AUDIT_LOG_EMAILS = "audit_log_emails"
 # The buildings page's docked event list: which details its cards show, and
 # its filters. Per track tab, like the assignments board.
 BUILDINGS_EVENTS = "buildings_events"
@@ -680,6 +684,10 @@ def known_filter_keys(surface: str) -> frozenset[str]:
         return KNOWN_EVENT_FILTER_KEYS
     if surface == SHIFTS_TABLE:
         return KNOWN_SHIFT_FILTER_KEYS
+    if surface == AUDIT_LOG:
+        return ACTIVITY_FILTER_KEYS
+    if surface == AUDIT_LOG_EMAILS:
+        return EMAIL_FILTER_KEYS
     # The belt is filtered by the roster's own modal, so it stores the roster's
     # keys — see the note on ASSIGNMENT_CARD_FIELDS about why it is still its
     # own surface.

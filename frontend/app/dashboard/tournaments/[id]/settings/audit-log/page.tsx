@@ -1,16 +1,18 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
 import { EmailsTab } from "@/components/tournament/settings/EmailsTab";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconChevronRight, IconGavel, IconLock } from "@/components/ui/Icons";
+import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
+import { FilterButton } from "@/components/ui/FilterButton";
+import { IconChevronRight, IconGavel, IconLock, IconSearch } from "@/components/ui/Icons";
+import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { TabStrip } from "@/components/ui/TabStrip";
 import {
@@ -20,22 +22,23 @@ import {
   type AuditLogPage,
   type AuditLogParams,
   auditLogApi,
+  type FilterGroup,
   type PersonRef,
   type Role,
   rolesApi,
 } from "@/lib/api";
-import {
-  ACTION_LABELS,
-  ALL_AUDIT_ACTIONS,
-  auditActorName,
-  describeAuditLogRow,
-} from "@/lib/auditLog";
+import { ACTION_LABELS, auditActorName, describeAuditLogRow } from "@/lib/auditLog";
+import { activityFilterFields, expandActionGroups } from "@/lib/auditLogFilters";
 import { groupAuditLogEntries } from "@/lib/auditLogGroups";
 import { type AuditLogTone, auditLogIcon } from "@/lib/auditLogIcons";
-import { nameParts, personName } from "@/lib/personDisplay";
+import { AUDIT_LOG } from "@/lib/displayConfigSurfaces";
+import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
+import { useSavedFilters } from "@/lib/filters/useSavedFilters";
+import { nameParts } from "@/lib/personDisplay";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useMyMembership } from "@/lib/useMyMembership";
@@ -241,8 +244,18 @@ export default function AuditLogSettingsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [actors, setActors] = useState<AuditLogActor[] | null>(null);
-  const [actionFilter, setActionFilter] = useState("");
-  const [userFilter, setUserFilter] = useState("");
+  const [search, setSearch] = useState("");
+  const query = useDebouncedValue(search.trim());
+  const [filter, setFilter] = useState<FilterGroup>(emptyFilter);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const savedFilters = useSavedFilters(AUDIT_LOG, tournamentId);
+  const filterFields = useMemo(() => activityFilterFields(actors ?? []), [actors]);
+  const filterCount = countActiveConditions(filter);
+  const filtered = !!query || filterCount > 0;
+  const filters = useMemo<AuditLogParams>(
+    () => ({ q: query, filter: expandActionGroups(filter) }),
+    [query, filter],
+  );
   // Changes with the filters, so a load they interrupted is dropped.
   const loadId = useRef(0);
 
@@ -313,16 +326,8 @@ export default function AuditLogSettingsPage() {
   useEffect(() => {
     if (!canViewAuditLog) return;
     const id = ++loadId.current;
-    setEntries(null);
     setLoadError(null);
-    loadMoreRows(
-      tournamentId,
-      {
-        action: actionFilter || undefined,
-        actor_id: userFilter ? Number(userFilter) : undefined,
-      },
-      { items: [], next_before_id: null },
-    )
+    loadMoreRows(tournamentId, filters, { items: [], next_before_id: null })
       .then((page) => {
         if (id !== loadId.current) return;
         setEntries(page.items);
@@ -332,21 +337,17 @@ export default function AuditLogSettingsPage() {
         if (id !== loadId.current) return;
         setLoadError(e instanceof ApiError ? e.message : "Failed to load the audit log.");
       });
-  }, [tournamentId, canViewAuditLog, actionFilter, userFilter]);
+  }, [tournamentId, canViewAuditLog, filters]);
 
   async function handleLoadMore() {
     if (entries === null || nextBeforeId === null) return;
     const id = loadId.current;
     setLoadingMore(true);
     try {
-      const page = await loadMoreRows(
-        tournamentId,
-        {
-          action: actionFilter || undefined,
-          actor_id: userFilter ? Number(userFilter) : undefined,
-        },
-        { items: entries, next_before_id: nextBeforeId },
-      );
+      const page = await loadMoreRows(tournamentId, filters, {
+        items: entries,
+        next_before_id: nextBeforeId,
+      });
       if (id !== loadId.current) return;
       setEntries(page.items);
       setNextBeforeId(page.next_before_id);
@@ -378,18 +379,6 @@ export default function AuditLogSettingsPage() {
 
   const rows = groupAuditLogEntries(entries ?? []);
 
-  const actionOptions = [
-    { value: "", label: "All actions" },
-    ...ALL_AUDIT_ACTIONS.map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a })),
-  ];
-  const userOptions = [
-    { value: "", label: "All users" },
-    ...(actors ?? []).map((a) => ({
-      value: String(a.actor.user_id),
-      label: personName(a.actor),
-    })),
-  ];
-
   return (
     <div>
       <SettingsPageHeader page="audit-log" heading="Audit Log" />
@@ -404,27 +393,46 @@ export default function AuditLogSettingsPage() {
       />
 
       {tab === "emails" ? (
-        <EmailsTab tournamentId={tournamentId} />
+        <EmailsTab tournamentId={tournamentId} actors={actors} />
       ) : (
         <>
-          <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
-            <Dropdown
-              value={actionFilter}
-              onChange={setActionFilter}
-              options={actionOptions}
-              placeholder="Filter by action"
-              size="md"
-              variant="secondary"
-            />
-            <Dropdown
-              value={userFilter}
-              onChange={setUserFilter}
-              options={userOptions}
-              placeholder="Filter by user"
-              size="md"
-              variant="secondary"
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+            <div style={{ flex: "1 1 220px", minWidth: "180px" }}>
+              <Input
+                aria-label="Search activity"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onClear={() => setSearch("")}
+                placeholder="Search names, emails, forms, events, and invite codes"
+                icon={<IconSearch size={14} />}
+                font="sans"
+                variant="secondary"
+                size="md"
+                fullWidth
+              />
+            </div>
+            <FilterButton
+              count={filterCount}
+              onOpen={() => setShowFilterModal(true)}
+              onClear={() => setFilter(emptyFilter())}
+              saved={savedFilters}
+              applied={filter}
+              onApplySaved={setFilter}
+              hotkey
             />
           </div>
+
+          {showFilterModal && (
+            <FilterBuilderModal
+              title="Filter activity"
+              fields={filterFields}
+              loading={actors === null}
+              filter={filter}
+              saved={savedFilters}
+              onApply={setFilter}
+              onClose={() => setShowFilterModal(false)}
+            />
+          )}
 
           {loadError && (
             <p
@@ -440,14 +448,14 @@ export default function AuditLogSettingsPage() {
           )}
 
           {entries === null ? (
-            <LoadingState />
+            !loadError && <LoadingState />
           ) : entries.length === 0 ? (
             <EmptyState
               card
               icon={<IconGavel size={28} />}
-              title="No activity yet"
+              title={filtered ? "No matching activity" : "No activity yet"}
               description={
-                actionFilter || userFilter
+                filtered
                   ? "No entries match the current filters."
                   : "Actions taken in this tournament will show up here."
               }

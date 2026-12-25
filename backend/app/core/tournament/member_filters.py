@@ -32,7 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, distinct_on
 from sqlalchemy.orm import Query, aliased, joinedload
 
-from app.core.filter_conditions import CONTAINS_OPS, FILTER_GROUP_OPS
+from app.core.filter_conditions import CONTAINS_OPS, filter_clause
 from app.core.form.validation import TOURNAMENT_PRESET_FIELD_KEY_PATTERNS
 from app.core.tournament.display_config import FIELD_KEY_NAMESPACE
 from app.core.tournament.onboarding import onboarding_paths
@@ -828,22 +828,6 @@ def _condition_clause(ctx: _Context, condition: FilterCondition):
     return ~clause if condition.op == "none_of" else clause
 
 
-def _group_clause(ctx: _Context, group: FilterGroup, *, nested: bool = False):
-    if group.op not in FILTER_GROUP_OPS:
-        return None
-    clauses = []
-    for item in group.conditions:
-        if isinstance(item, FilterCondition):
-            clause = _condition_clause(ctx, item)
-        else:
-            clause = None if nested else _group_clause(ctx, item, nested=True)
-        if clause is not None:
-            clauses.append(clause)
-    if not clauses:
-        return None
-    return or_(*clauses) if group.op == "or" else and_(*clauses)
-
-
 def apply_member_filter(query: Query, tournament, group: FilterGroup) -> tuple[Query, dict | None]:
     """Narrows a TournamentMembership query by a roster filter. Also returns
     every member's onboarding_paths when an onboarding condition computed
@@ -853,7 +837,7 @@ def apply_member_filter(query: Query, tournament, group: FilterGroup) -> tuple[Q
     field or operator a later release dropped) is skipped rather than failing
     the load, and a group left with nothing to apply narrows nothing."""
     ctx = _Context(query.session, tournament)
-    clause = _group_clause(ctx, group)
+    clause = filter_clause(group, lambda condition: _condition_clause(ctx, condition))
     return (query if clause is None else query.filter(clause)), ctx.paths
 
 

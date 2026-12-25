@@ -7,6 +7,7 @@ filtering, actor/role hydration), so building the log explicitly keeps each
 case's fixture data visible instead of implied by a chain of other endpoints.
 """
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -260,6 +261,176 @@ def test_list_audit_log_filter_by_actor_id(client, td_user, td_tournament, other
         f"/tournaments/{td_tournament.id}/audit-log/?actor_id={other_user.id}"
     ).json()["items"]
     assert [i["id"] for i in items] == [target.id]
+
+
+def _filter(*conditions, op="and"):
+    """The `filter` query param for (field, op, values) conditions, or groups made by this."""
+    rows = [
+        json.loads(c) if isinstance(c, str) else {"field": c[0], "op": c[1], "values": c[2]}
+        for c in conditions
+    ]
+    return json.dumps({"op": op, "conditions": rows})
+
+
+def test_list_audit_log_filter_group(client, td_user, td_tournament, other_user, db):
+    role = _log(db, td_tournament.id, td_user.id, action=ROLE_CREATED)
+    invite = _log(db, td_tournament.id, other_user.id, action=JOIN_CODE_CREATED)
+    deleted = _log(db, td_tournament.id, td_user.id, action=ROLE_DELETED)
+    by_nobody = _log(db, td_tournament.id, None, action=ROLE_DELETED)
+    login(client, "td@test.com", "tdpass")
+
+    def ids(filter_):
+        url = f"/tournaments/{td_tournament.id}/audit-log/"
+        return [i["id"] for i in client.get(url, params={"filter": filter_}).json()["items"]]
+
+    td = [str(td_user.id)]
+    assert ids(_filter(("action", "any_of", [ROLE_CREATED, JOIN_CODE_CREATED]))) == [
+        invite.id,
+        role.id,
+    ]
+    assert ids(_filter(("action", "none_of", [ROLE_DELETED]), ("person", "any_of", td))) == [
+        role.id
+    ]
+    # An entry with no person isn't by the one named.
+    assert ids(_filter(("person", "none_of", td))) == [by_nobody.id, invite.id]
+    created_by_td = _filter(("action", "any_of", [ROLE_CREATED]), ("person", "any_of", td))
+    assert ids(_filter(created_by_td, ("person", "any_of", [str(other_user.id)]), op="or")) == [
+        invite.id,
+        role.id,
+    ]
+    # Nothing it can apply narrows nothing.
+    assert len(ids(_filter(("action", "empty", [])))) == 4
+    assert deleted.id in ids(_filter())
+
+
+def test_list_audit_log_filter_days_are_in_the_given_time_zone(client, td_user, td_tournament, db):
+    # 11 PM on March 5 in Los Angeles, and March 6 in UTC.
+    entry = _log(db, td_tournament.id, td_user.id)
+    entry.created_at = datetime(2027, 3, 6, 7, tzinfo=UTC)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    def count(op, day, time_zone):
+        params = {"filter": _filter(("date", op, [day])), "time_zone": time_zone}
+        url = f"/tournaments/{td_tournament.id}/audit-log/"
+        return len(client.get(url, params=params).json()["items"])
+
+    assert count("before", "2027-03-06", "America/Los_Angeles") == 1
+    assert count("before", "2027-03-06", "UTC") == 0
+    assert count("after", "2027-03-05", "America/Los_Angeles") == 0
+    assert count("after", "2027-03-05", "UTC") == 1
+
+
+def test_list_audit_log_filter_within_last_days(client, td_user, td_tournament, db):
+    recent = _log(db, td_tournament.id, td_user.id)
+    old = _log(db, td_tournament.id, td_user.id)
+    old.created_at = datetime.now(UTC) - timedelta(days=10)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+
+    items = client.get(
+        f"/tournaments/{td_tournament.id}/audit-log/",
+        params={"filter": _filter(("date", "within_last", ["7"]))},
+    ).json()["items"]
+
+    assert [i["id"] for i in items] == [recent.id]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"filter": "not json"},
+        {"filter": _filter(("status", "any_of", ["sent"]))},
+        {"time_zone": "Nowhere/Special"},
+    ],
+)
+def test_list_audit_log_rejects_a_malformed_filter(client, td_user, td_tournament, params):
+    login(client, "td@test.com", "tdpass")
+    response = client.get(f"/tournaments/{td_tournament.id}/audit-log/", params=params)
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        # A name and its division are stored apart.
+        ("botany b", ["event"]),
+        ("ADA@", ["member"]),
+        ("lovelace", ["member"]),
+        ("test writer", ["member"]),
+        # The role's current name, which its entry doesn't record.
+        ("photographer", ["role"]),
+        ("td@test.com", ["role", "member", "event"]),
+        ("botany lovelace", []),
+        # A LIKE wildcard is matched literally, and stored keys and codes aren't searched.
+        ("%", []),
+        ("division", []),
+        ("season", []),
+    ],
+)
+def test_list_audit_log_search(client, td_user, td_tournament, db, q, expected):
+    role = TournamentRole(tournament_id=td_tournament.id, label="Photographer", rank=900)
+    db.add(role)
+    db.commit()
+    entries = {
+        "event": _log(
+            db,
+            td_tournament.id,
+            td_user.id,
+            action="event_created",
+            extra_data={"name": "Botany", "division": "B", "source": "season"},
+        ),
+        "member": _log(
+            db,
+            td_tournament.id,
+            td_user.id,
+            action="member_roles_updated",
+            extra_data={
+                "name": "Ada Lovelace",
+                "email": "ada@example.com",
+                "track": None,
+                "added": ["Test Writer"],
+                "removed": [],
+            },
+        ),
+        "role": _log(
+            db,
+            td_tournament.id,
+            td_user.id,
+            action=ROLE_UPDATED,
+            target_type="role",
+            target_id=role.id,
+            extra_data={"changes": [{"field": "permissions", "added": [], "removed": []}]},
+        ),
+    }
+    login(client, "td@test.com", "tdpass")
+
+    items = client.get(f"/tournaments/{td_tournament.id}/audit-log/", params={"q": q}).json()[
+        "items"
+    ]
+
+    assert [i["id"] for i in items] == [entries[key].id for key in expected]
+
+
+def test_list_audit_log_search_keeps_a_matching_batch_whole(client, td_user, td_tournament, db):
+    invites = [
+        _log(
+            db,
+            td_tournament.id,
+            td_user.id,
+            INVITE_EMAIL_SENT,
+            extra_data={"batch": "b1", "recipients": [{"email": email, "status": "sent"}]},
+        )
+        for email in ("a@example.com", "b@example.com", "c@example.com")
+    ]
+    login(client, "td@test.com", "tdpass")
+
+    [item] = client.get(f"/tournaments/{td_tournament.id}/audit-log/", params={"q": "b@"}).json()[
+        "items"
+    ]
+
+    assert item["id"] == invites[1].id
+    assert len(item["extra_data"]["recipients"]) == 3
 
 
 def test_list_audit_log_filters_are_anded(client, td_user, td_tournament, other_user, db):
@@ -699,6 +870,56 @@ def test_list_emails_search(client, td_user, td_tournament, db, q, expected):
     rows = client.get(f"/tournaments/{td_tournament.id}/audit-log/emails/", params={"q": q})
 
     assert [r["email"] for r in rows.json()["items"]] == expected
+
+
+@pytest.mark.parametrize(
+    ("conditions", "expected"),
+    [
+        ([("status", "any_of", ["sent"])], ["a", "c"]),
+        ([("status", "any_of", ["failed"])], ["d"]),
+        ([("status", "any_of", ["bounced"])], ["b"]),
+        ([("status", "any_of", ["bounced", "failed"])], ["b", "d"]),
+        ([("status", "none_of", ["sent"])], ["q", "b", "d"]),
+        ([("status", "any_of", ["queued"])], ["q"]),
+        ([("purpose", "any_of", ["members"])], ["a", "b"]),
+        ([("purpose", "any_of", ["join_code"]), ("status", "any_of", ["sent"])], ["c"]),
+        ([("date", "after", ["2000-01-01"])], ["q", "a", "b", "c", "d"]),
+        ([("person", "any_of", ["0"])], []),
+    ],
+)
+def test_list_emails_filter(client, td_user, td_tournament, db, hold_emails, conditions, expected):
+    _log_invitation(db, td_tournament, td_user, "a@example.com", 1)
+    _log_invitation(db, td_tournament, td_user, "b@example.com", 2, report="bounce")
+    entry = log_action(
+        db,
+        td_tournament.id,
+        td_user.id,
+        INVITE_EMAIL_SENT,
+        extra_data={
+            "join_code": "CODE0001",
+            "label": None,
+            "recipients": [
+                {"email": "c@example.com", "status": "sent"},
+                {"email": "d@example.com", "status": "failed"},
+            ],
+        },
+    )
+    entry.created_at = datetime.now(UTC) - timedelta(minutes=3)
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    code = client.post(f"/tournaments/{td_tournament.id}/join-codes/", json={}).json()
+    hold_emails()
+    client.post(
+        f"/tournaments/{td_tournament.id}/join-codes/{code['id']}/emails/",
+        json={"emails": ["q@example.com"]},
+    )
+
+    rows = client.get(
+        f"/tournaments/{td_tournament.id}/audit-log/emails/",
+        params={"filter": _filter(*conditions)},
+    )
+
+    assert [r["email"].split("@")[0] for r in rows.json()["items"]] == expected
 
 
 def test_list_emails_needs_manage_tournament(client, td_user, other_tournament, db):

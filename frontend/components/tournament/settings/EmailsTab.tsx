@@ -1,24 +1,36 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { CreatorHoverCard } from "@/components/tournament/CreatorHoverCard";
 import { EmailStatusBadge } from "@/components/tournament/settings/EmailStatusBadge";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
+import { FilterButton } from "@/components/ui/FilterButton";
 import { IconMail, IconSearch } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import table from "@/components/ui/Table.module.css";
-import { ApiError, auditLogApi, type TournamentEmail } from "@/lib/api";
+import {
+  ApiError,
+  type AuditLogActor,
+  auditLogApi,
+  type FilterGroup,
+  type TournamentEmail,
+} from "@/lib/api";
 import { CodeBadge } from "@/lib/auditLog";
+import { emailFilterFields } from "@/lib/auditLogFilters";
+import { AUDIT_LOG_EMAILS } from "@/lib/displayConfigSurfaces";
+import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
+import { useSavedFilters } from "@/lib/filters/useSavedFilters";
 import { nameParts, personName } from "@/lib/personDisplay";
 import { stickyHeader } from "@/lib/stickyHeader";
 import { formatDateTime } from "@/lib/timeFormat";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 const PAGE_SIZE = 50;
-const SEARCH_DELAY_MS = 250;
 
 // Recipient / Status / For / Sent by / Time
 const ROW_COLUMNS = "minmax(170px, 1.6fr) 84px minmax(130px, 1.3fr) minmax(110px, 1.1fr) 172px";
@@ -111,27 +123,34 @@ function EmailRow({ email }: { email: TournamentEmail }) {
 }
 
 /** Every email the tournament has sent, a page at a time. Reloads each time it's mounted. */
-export function EmailsTab({ tournamentId }: { tournamentId: number }) {
+export function EmailsTab({
+  tournamentId,
+  actors,
+}: {
+  tournamentId: number;
+  /** Who a filter can name as the sender; null while they load. */
+  actors: AuditLogActor[] | null;
+}) {
   const [emails, setEmails] = useState<TournamentEmail[] | null>(null);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  // The search the list shows, which follows the input once typing pauses.
-  const [query, setQuery] = useState("");
-  // Changes with the search, so a load it interrupted is dropped.
+  const query = useDebouncedValue(search.trim());
+  const [filter, setFilter] = useState<FilterGroup>(emptyFilter);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const savedFilters = useSavedFilters(AUDIT_LOG_EMAILS, tournamentId);
+  const filterFields = useMemo(() => emailFilterFields(actors ?? []), [actors]);
+  const filterCount = countActiveConditions(filter);
+  const filtered = !!query || filterCount > 0;
+  // Changes with the filters, so a load it interrupted is dropped.
   const loadId = useRef(0);
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [search]);
 
   useEffect(() => {
     const id = ++loadId.current;
     setError(null);
     auditLogApi
-      .emails(tournamentId, { limit: PAGE_SIZE, q: query })
+      .emails(tournamentId, { limit: PAGE_SIZE, q: query, filter })
       .then((page) => {
         if (id !== loadId.current) return;
         setEmails(page.items);
@@ -141,7 +160,7 @@ export function EmailsTab({ tournamentId }: { tournamentId: number }) {
         if (id !== loadId.current) return;
         setError(e instanceof ApiError ? e.message : "Failed to load emails.");
       });
-  }, [tournamentId, query]);
+  }, [tournamentId, query, filter]);
 
   async function handleLoadMore() {
     if (nextBefore === null) return;
@@ -153,6 +172,7 @@ export function EmailsTab({ tournamentId }: { tournamentId: number }) {
         limit: PAGE_SIZE,
         before: nextBefore,
         q: query,
+        filter,
       });
       if (id !== loadId.current) return;
       setEmails((prev) => [...(prev ?? []), ...page.items]);
@@ -167,19 +187,42 @@ export function EmailsTab({ tournamentId }: { tournamentId: number }) {
 
   return (
     <>
-      <div style={{ marginBottom: "10px" }}>
-        <Input
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onClear={() => setSearch("")}
-          placeholder="Search emails"
-          icon={<IconSearch size={14} />}
-          font="sans"
-          variant="secondary"
-          size="md"
-          fullWidth
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginBottom: "14px" }}>
+        <div style={{ flex: "1 1 220px", minWidth: "180px" }}>
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onClear={() => setSearch("")}
+            placeholder="Search emails"
+            icon={<IconSearch size={14} />}
+            font="sans"
+            variant="secondary"
+            size="md"
+            fullWidth
+          />
+        </div>
+        <FilterButton
+          count={filterCount}
+          onOpen={() => setShowFilterModal(true)}
+          onClear={() => setFilter(emptyFilter())}
+          saved={savedFilters}
+          applied={filter}
+          onApplySaved={setFilter}
+          hotkey
         />
       </div>
+
+      {showFilterModal && (
+        <FilterBuilderModal
+          title="Filter emails"
+          fields={filterFields}
+          loading={actors === null}
+          filter={filter}
+          saved={savedFilters}
+          onApply={setFilter}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
 
       {error && (
         <p
@@ -200,10 +243,10 @@ export function EmailsTab({ tournamentId }: { tournamentId: number }) {
         <EmptyState
           card
           icon={<IconMail size={28} />}
-          title={query ? "No matching emails" : "No emails sent yet"}
+          title={filtered ? "No matching emails" : "No emails sent yet"}
           description={
-            query
-              ? "No emails match your search."
+            filtered
+              ? "No emails match the current filters."
               : "Invites and member invitations this tournament emails will show up here."
           }
         />

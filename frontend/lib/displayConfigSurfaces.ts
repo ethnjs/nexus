@@ -31,6 +31,9 @@ export const BUILDINGS_EVENTS = "buildings_events";
 export const ZONES_MEMBERS = "zones_members";
 // The shifts table — filters and sort only (it always shows every column).
 export const SHIFTS_TABLE = "shifts_table";
+// The audit log's two tabs, which only have saved filters.
+export const AUDIT_LOG = "audit_log";
+export const AUDIT_LOG_EMAILS = "audit_log_emails";
 // Whether the page header is folded into the Topbar — one setting for every
 // page of the tournament, stored as `collapsed` and nothing else.
 export const PAGE_HEADER = "page_header";

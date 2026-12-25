@@ -1402,6 +1402,7 @@ class JoinCodeRole(Base):
 # ---------------------------------------------------------------------------
 class AuditLogEntry(Base):
     __tablename__ = "audit_log_entries"
+    __table_args__ = (Index("ix_audit_log_entries_tournament_id_id", "tournament_id", "id"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tournament_id: Mapped[int] = mapped_column(

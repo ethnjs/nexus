@@ -1,9 +1,10 @@
 import re
 from collections.abc import Callable
 from datetime import date
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from fastapi import HTTPException, status
+from sqlalchemy import ColumnElement, and_, or_
 
 from app.schemas.tournament.display_config import FilterCondition, FilterGroup
 
@@ -87,3 +88,26 @@ def validate_filter(
                 _reject("Filter groups nest one level deep")
             else:
                 _validate_condition(condition, known_fields, check)
+
+
+def filter_clause(
+    group: FilterGroup,
+    condition_clause: Callable[[FilterCondition], ColumnElement[Any] | None],
+    *,
+    nested: bool = False,
+) -> ColumnElement[Any] | None:
+    """`group` as SQL, given how to write each of its conditions. A condition that comes back
+    None is skipped, and a group left with nothing to apply is None itself."""
+    if group.op not in FILTER_GROUP_OPS:
+        return None
+    clauses = []
+    for item in group.conditions:
+        if isinstance(item, FilterCondition):
+            clause = condition_clause(item)
+        else:
+            clause = None if nested else filter_clause(item, condition_clause, nested=True)
+        if clause is not None:
+            clauses.append(clause)
+    if not clauses:
+        return None
+    return or_(*clauses) if group.op == "or" else and_(*clauses)

@@ -1,3 +1,5 @@
+import { deviceTimeZone } from "@/lib/timeFormat";
+
 const VIA_PROXY = !process.env.NEXT_PUBLIC_API_URL;
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/proxy";
 
@@ -1968,6 +1970,8 @@ export interface AuditLogParams {
   target_type?: string;
   target_id?: number;
   actor_id?: number;
+  q?: string;
+  filter?: FilterGroup;
   since?: string;
   until?: string;
 }
@@ -2005,6 +2009,13 @@ export interface DataExportLog {
   columns?: string[];
 }
 
+/** Adds an audit log filter, whose days are the viewer's, as the log's times are. */
+function setAuditFilter(qs: URLSearchParams, filter: FilterGroup | undefined) {
+  if (!filter || filter.conditions.length === 0) return;
+  qs.set("filter", JSON.stringify(filter));
+  qs.set("time_zone", deviceTimeZone());
+}
+
 export const auditLogApi = {
   list: (tournamentId: number, params: AuditLogParams = {}) => {
     const qs = new URLSearchParams();
@@ -2014,16 +2025,22 @@ export const auditLogApi = {
     if (params.target_type) qs.set("target_type", params.target_type);
     if (params.target_id !== undefined) qs.set("target_id", String(params.target_id));
     if (params.actor_id !== undefined) qs.set("actor_id", String(params.actor_id));
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
     if (params.since) qs.set("since", params.since);
     if (params.until) qs.set("until", params.until);
     return api.get<AuditLogPage>(`/tournaments/${tournamentId}/audit-log/?${qs.toString()}`);
   },
   actors: (tournamentId: number) =>
     api.get<AuditLogActor[]>(`/tournaments/${tournamentId}/audit-log/actors/`),
-  emails: (tournamentId: number, params: { limit: number; before?: string; q?: string }) => {
+  emails: (
+    tournamentId: number,
+    params: { limit: number; before?: string; q?: string; filter?: FilterGroup },
+  ) => {
     const qs = new URLSearchParams({ limit: String(params.limit) });
     if (params.before) qs.set("before", params.before);
     if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
     return api.get<TournamentEmailPage>(
       `/tournaments/${tournamentId}/audit-log/emails/?${qs.toString()}`,
     );

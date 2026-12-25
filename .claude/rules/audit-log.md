@@ -13,4 +13,4 @@ paths:
 - Actions are `{noun}_{past_participle}` constants in `audit.py`, never inline strings.
 - `log_action()` doesn't commit. Call it before the route's `db.commit()`.
 - `extra_data` shapes vary by action and variant, so follow the table rather than a neighboring action.
-- A new action goes in `ALL_ACTIONS` (backend) and in `ALL_AUDIT_ACTIONS`, `ACTION_LABELS` and `DESCRIBERS` in `frontend/lib/auditLog.tsx`. Nothing generates or checks these lists.
+- A new action goes in `ALL_ACTIONS` (backend) and in `ACTION_LABELS` and `DESCRIBERS` in `frontend/lib/auditLog.tsx`, and in `ACTION_GROUPS` in `frontend/lib/auditLogFilters.ts`. Nothing generates or checks these lists.
