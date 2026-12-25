@@ -2447,6 +2447,57 @@ class TestPatchResponse:
         )
         assert untouched.value == ["opt_2"]
 
+    def test_filling_out_and_editing_are_audited(self, client, db, td_user, td_tournament):
+        form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
+        text = {"question_type": "short_text", "config": {"required": False, "max_length": 50}}
+        color = _make_field(db, form, field_key="color", label="Color", **text)
+        size = _make_field(db, form, order=2, field_key="size", label="Size", **text)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        self._submit(client, db, form, color, "red")
+
+        def patch(**answers):
+            fields = {"color": color, "size": size}
+            res = client.patch(
+                f"/forms/{form.id}/responses/me/",
+                json={
+                    "answers": [
+                        {"field_id": fields[key].id, "value": value}
+                        for key, value in answers.items()
+                    ]
+                },
+            )
+            assert res.status_code == 200, res.json()
+
+        patch(color="blue", size="M")
+        # Nothing changed, so nothing is logged.
+        patch(color="blue")
+
+        entries = (
+            db.query(AuditLogEntry)
+            .filter(AuditLogEntry.action.like("form_response_%"))
+            .order_by(AuditLogEntry.id)
+            .all()
+        )
+        named = {"form_id": form.id, "form_name": form.name}
+        membership_id = db.query(FormResponse).filter_by(form_id=form.id).one().membership_id
+        assert [(e.action, e.extra_data) for e in entries] == [
+            ("form_response_submitted", named),
+            (
+                "form_response_updated",
+                {
+                    **named,
+                    "changes": [
+                        {"question": "Color", "old": "red", "new": "blue"},
+                        {"question": "Size", "old": None, "new": "M"},
+                    ],
+                },
+            ),
+        ]
+        assert {(e.actor_id, e.target_type, e.target_id) for e in entries} == {
+            (td_user.id, "membership", membership_id)
+        }
+
     def test_patch_without_a_response_is_404(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
         field = _make_field(db, form, field_key="color")

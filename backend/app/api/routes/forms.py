@@ -8,6 +8,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.core.auth import get_current_user, require_admin
 from app.core.chapters import require_officer_or_lead
 from app.core.form import (
+    answer_text,
     assign_option_ids,
     resolve_field_options,
     selected_option_ids,
@@ -52,6 +53,8 @@ from app.core.tournament.audit import (
     FORM_QUESTION_DELETED,
     FORM_QUESTIONS_UPDATED,
     FORM_RESPONSE_DELETED,
+    FORM_RESPONSE_SUBMITTED,
+    FORM_RESPONSE_UPDATED,
     FORM_UPDATED,
     changed_fields,
     log_action,
@@ -126,6 +129,24 @@ def _log_form(db: Session, form: Form, actor: User, action: str, **extra) -> Non
         actor.id,
         action,
         target_type="form",
+        extra_data={"form_id": form.id, "form_name": form.name, **extra},
+    )
+
+
+def _log_response(
+    db: Session, form: Form, response: FormResponse, actor: User, action: str, **extra
+) -> None:
+    """Chapter forms aren't logged: chapters have no audit log."""
+    if form.owner_type != "tournament":
+        return
+    assert form.tournament_id is not None
+    log_action(
+        db,
+        form.tournament_id,
+        actor.id,
+        action,
+        target_type="membership",
+        target_id=response.membership_id,
         extra_data={"form_id": form.id, "form_name": form.name, **extra},
     )
 
@@ -1234,6 +1255,18 @@ def _require_respondent_key(db: Session, form: Form, user: User) -> dict[str, in
     return key
 
 
+def _answer_changes(fields: list[FormField], before: dict, submitted: dict) -> list[dict]:
+    """What changed in these fields' answers, in words, given the stored answers and the
+    submitted ones replacing them."""
+    changes = []
+    for field in fields:
+        old = answer_text(field, before.get(field.id))
+        new = answer_text(field, snapshot_answer_value(field, submitted[field.id]))
+        if old != new:
+            changes.append({"question": field.label, "old": old, "new": new})
+    return changes
+
+
 def _store_answers(db: Session, response: FormResponse, fields_by_id: dict, answers: list) -> None:
     for answer_in in answers:
         field = fields_by_id[answer_in.field_id]
@@ -1310,6 +1343,7 @@ def submit_form_response(
         # field is legitimately writing for the first time.
         _write_through_reserved_fields(db, form, active_fields, answers_by_field, response)
 
+    _log_response(db, form, response, current_user, FORM_RESPONSE_SUBMITTED)
     db.commit()
     db.refresh(response)
     return response
@@ -1380,9 +1414,19 @@ def patch_form_response(
     _require_valid_other_answers(list(fields_by_id.values()), answers_by_field)
     _require_valid_grid_answers(list(fields_by_id.values()), answers_by_field, stored)
 
-    db.query(FormAnswer).filter(
+    replaced = db.query(FormAnswer).filter(
         FormAnswer.response_id == response.id, FormAnswer.field_id.in_(patched_ids)
-    ).delete(synchronize_session=False)
+    )
+    changes = _answer_changes(
+        [
+            field
+            for field in fields_by_id.values()
+            if stored.get(field.id) != answers_by_field[field.id]
+        ],
+        {answer.field_id: answer.value for answer in replaced},
+        answers_by_field,
+    )
+    replaced.delete(synchronize_session=False)
     _store_answers(db, response, fields_by_id, payload.answers)
 
     response.updated_at = utcnow()
@@ -1410,6 +1454,8 @@ def patch_form_response(
             track_scope_field_ids=patched_ids,
         )
 
+    if changes:
+        _log_response(db, form, response, current_user, FORM_RESPONSE_UPDATED, changes=changes)
     db.commit()
     db.refresh(response)
     return response

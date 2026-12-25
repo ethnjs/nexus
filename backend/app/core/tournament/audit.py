@@ -56,6 +56,8 @@ FORM_UPDATED = "form_updated"
 FORM_QUESTIONS_UPDATED = "form_questions_updated"
 FORM_QUESTION_DELETED = "form_question_deleted"
 FORM_DELETED = "form_deleted"
+FORM_RESPONSE_SUBMITTED = "form_response_submitted"
+FORM_RESPONSE_UPDATED = "form_response_updated"
 FORM_RESPONSE_DELETED = "form_response_deleted"
 ONBOARDING_FORM_ADDED = "onboarding_form_added"
 ONBOARDING_FORM_REMOVED = "onboarding_form_removed"
@@ -118,6 +120,8 @@ ALL_ACTIONS: list[str] = [
     FORM_QUESTIONS_UPDATED,
     FORM_QUESTION_DELETED,
     FORM_DELETED,
+    FORM_RESPONSE_SUBMITTED,
+    FORM_RESPONSE_UPDATED,
     FORM_RESPONSE_DELETED,
     ONBOARDING_FORM_ADDED,
     ONBOARDING_FORM_REMOVED,

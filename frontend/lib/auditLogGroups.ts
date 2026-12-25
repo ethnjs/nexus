@@ -27,6 +27,7 @@ const GROUPED_ACTIONS = {
   room_deleted: ["building"],
   form_updated: ["form_id"],
   form_questions_updated: ["form_id"],
+  form_response_submitted: ["form_id"],
   onboarding_form_added: [],
   onboarding_form_removed: [],
   member_roles_updated: [],
@@ -35,6 +36,9 @@ const GROUPED_ACTIONS = {
   assignment_deleted: [],
 } satisfies Record<string, string[]>;
 
+// Grouped across the people who did them.
+const ANY_ACTOR: ReadonlySet<string> = new Set<GroupedAction>(["form_response_submitted"]);
+
 export type GroupedAction = keyof typeof GROUPED_ACTIONS;
 
 function groupKey(entry: AuditLogEntry): string | null {
@@ -42,9 +46,8 @@ function groupKey(entry: AuditLogEntry): string | null {
   if (!fields) return null;
   return JSON.stringify([
     entry.action,
-    entry.actor.user_id,
-    // Tells deleted accounts apart, which all have a null user_id.
-    entry.actor_email,
+    // The email tells deleted accounts apart, which all have a null user_id.
+    ...(ANY_ACTOR.has(entry.action) ? [] : [entry.actor.user_id, entry.actor_email]),
     ...fields.map((field) => entry.extra_data?.[field] ?? null),
   ]);
 }

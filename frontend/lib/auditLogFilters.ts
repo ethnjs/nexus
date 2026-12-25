@@ -49,6 +49,8 @@ const ACTION_GROUPS: [group: string, actions: string[]][] = [
       "form_questions_updated",
       "form_question_deleted",
       "form_deleted",
+      "form_response_submitted",
+      "form_response_updated",
       "form_response_deleted",
       "form_imported",
       "onboarding_form_added",

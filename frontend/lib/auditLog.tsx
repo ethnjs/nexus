@@ -35,6 +35,7 @@ import { formStatusChange, questionRows } from "@/lib/auditLogForms";
 import type { GroupedAction } from "@/lib/auditLogGroups";
 import { externalRoleLabel, externalSystemFor } from "@/lib/exports/externalSystems";
 import { personName } from "@/lib/personDisplay";
+import { deviceTimeZone, formatTime } from "@/lib/timeFormat";
 
 // "join_code_*" stays the backend/wire action name — display text says
 // "invite" per the frontend's join-code -> invite rename.
@@ -79,6 +80,8 @@ export const ACTION_LABELS: Record<string, string> = {
   form_questions_updated: "Form questions edited",
   form_question_deleted: "Form question deleted",
   form_deleted: "Form deleted",
+  form_response_submitted: "Form filled out",
+  form_response_updated: "Response edited",
   form_response_deleted: "Response deleted",
   onboarding_form_added: "Onboarding form added",
   onboarding_form_removed: "Onboarding form removed",
@@ -125,7 +128,7 @@ export interface AuditLogDescription {
   summary: ReactNode;
   /** Shown once the row is opened. */
   details?: ReactNode;
-  /** True for system-triggered entries (e.g. the hourly auto-archive job), whose logged actor didn't do it. The summary is then a whole sentence. */
+  /** True when the summary is a whole sentence: the logged actor didn't do it (e.g. the hourly auto-archive job), or several people did. */
   hideActor?: boolean;
 }
 
@@ -799,6 +802,19 @@ const DESCRIBERS: Record<string, Describer> = {
 
   form_deleted: (e) => ({ summary: <>deleted form {formName(e)}</> }),
 
+  form_response_submitted: (e) => ({ summary: <>filled out {formName(e)}</> }),
+
+  form_response_updated: (e) => ({
+    summary: <>edited their response to {formName(e)}</>,
+    details: (
+      <ChangeTable
+        rows={(e.changes as { question: string; old: string | null; new: string | null }[]).map(
+          (change) => ({ label: change.question, old: change.old, new: change.new }),
+        )}
+      />
+    ),
+  }),
+
   form_response_deleted: (e) => ({
     summary: (
       <>
@@ -1244,6 +1260,24 @@ function describeGroup(entries: AuditLogEntry[], context: AuditLogContext): Audi
           </>
         ),
         details: <ChangeTable rows={extras.flatMap(questionRows)} />,
+      };
+    case "form_response_submitted":
+      return {
+        summary: (
+          <>
+            {people(members)} filled out {formName(e)}
+          </>
+        ),
+        details: (
+          <DataTable
+            headers={["Person", "Time"]}
+            rows={entries.map((entry) => [
+              <PersonLabel key="person" name={auditActorName(entry)} email={entry.actor_email} />,
+              formatTime(entry.created_at, deviceTimeZone()),
+            ])}
+          />
+        ),
+        hideActor: true,
       };
     case "onboarding_form_added":
     case "onboarding_form_removed":

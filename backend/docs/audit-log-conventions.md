@@ -70,6 +70,8 @@ Shapes differ between actions, and sometimes between variants of one action. Che
 | `form_deleted` | `{"form_id": str, "form_name": str}` |
 | `onboarding_form_added`, `onboarding_form_removed` | `{"form_id": str, "form_name": str}`, with `target_type="form"` |
 | `onboarding_reordered` | `{"before": [str], "after": [str]}`, form names in order |
+| `form_response_submitted` | `{"form_id": str, "form_name": str}`, with `target_type="membership"`. A member filled out a form. Responses an import creates are only in `form_imported`. |
+| `form_response_updated` | `{"form_id": str, "form_name": str, "changes": [{"question": str, "old": str \| null, "new": str \| null}]}`, with `target_type="membership"`. A member edited their own response. Only answers that changed are listed, as `answer_text` words them, and an edit that changes nothing isn't logged. Null means unanswered. |
 | `form_response_deleted` | `{"form_id": str, "form_name": str, "respondent_name": str}`, with `target_type="membership"`. Chapter forms aren't logged because chapters have no audit log. |
 | `discord_server_linked` | `{"track_name": str, "guild_id": str, "guild_name": str \| null}`, with `target_type="track"`. Adds `"readded": true` when the bot was added back to a server whose link survived its removal. `guild_id` is a string because Discord ids exceed JavaScript's integer precision. |
 | `discord_server_unlinked` | `{"track_name": str, "guild_id": str, "guild_name": str \| null}`, with `target_type="track"` |

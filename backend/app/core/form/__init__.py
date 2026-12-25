@@ -103,6 +103,54 @@ def _snapshot_grid(field: FormField, value):
     }
 
 
+def answer_text(field: FormField, value) -> str | None:
+    """A stored answer in words, naming options as the respondent saw them. None if it's blank."""
+    config = field.config or {}
+    if value is None or value == "" or value == [] or value == {}:
+        return None
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, list):
+        return _picks_text(config.get("options", []), value)
+    if not isinstance(value, dict) or "option_id" in value:
+        if field.question_type in OPTION_BEARING_TYPES:
+            return _picks_text(config.get("options", []), [value])
+        return str(value).strip() or None
+    if field.question_type in GRID_QUESTION_TYPES:
+        columns = config.get("columns", [])
+        labels = {row["option_id"]: row["label"] for row in config.get("rows", [])}
+        order = list(labels)
+        rows = sorted(value, key=lambda row: order.index(row) if row in labels else len(order))
+        picks = {row: value[row] if isinstance(value[row], list) else [value[row]] for row in rows}
+        texts = [
+            f"{labels.get(row, row)}: {text}"
+            for row in rows
+            if (text := _picks_text(columns, picks[row]))
+        ]
+        return "; ".join(texts) or None
+    ranks = sorted(value, key=lambda rank: (len(rank), rank))
+    options = config.get("options", [])
+    texts = [f"{rank}. {text}" for rank in ranks if (text := _picks_text(options, [value[rank]]))]
+    return ", ".join(texts) or None
+
+
+def _picks_text(options: list[dict], picks: list) -> str | None:
+    """Picked options by label, in the question's order, so reordering picks changes nothing."""
+    labels = {option["option_id"]: option["label"] for option in options}
+    order = {option_id: i for i, option_id in enumerate(labels)}
+    texts = []
+    for pick in picks:
+        if isinstance(pick, dict):
+            option_id = pick.get("option_id")
+            text = pick.get("text") or pick.get("label")
+        else:
+            # Older availability answers hold a bare id.
+            option_id, text = pick, labels.get(str(pick), pick)
+        if text is not None:
+            texts.append((order.get(str(option_id), len(order)), str(text)))
+    return ", ".join(text for _, text in sorted(texts, key=lambda item: item[0])) or None
+
+
 def selected_option_ids(field: FormField, value) -> set:
     """Inverse-ish of snapshot_answer_value: pulls the set of option_ids a
     stored (already-snapshotted) or raw answer references, regardless of
