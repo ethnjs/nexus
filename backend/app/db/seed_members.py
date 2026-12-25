@@ -446,10 +446,11 @@ def ensure_accounts(
     profile data a given --rng-seed produces for everyone else.
     """
     from app.core.auth import hash_password
-    from app.models.models import User
+    from app.core.user_emails import new_user
+    from app.models.models import UserEmail
 
     emails = [f"{prefix}{i}@{domain}".lower() for i in range(1, count + 1)]
-    existing = {e for (e,) in db.query(User.email).filter(User.email.in_(emails))}
+    existing = {e for (e,) in db.query(UserEmail.email).filter(UserEmail.email.in_(emails))}
     missing = [e for e in emails if e not in existing]
     if not missing:
         return 0
@@ -460,7 +461,7 @@ def ensure_accounts(
     name_rng = random.Random(seed)
     for email in missing:
         db.add(
-            User(
+            new_user(
                 email=email,
                 hashed_password=hashed,
                 first_name=name_rng.choice(FIRST_NAMES),

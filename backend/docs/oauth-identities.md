@@ -36,7 +36,7 @@ While `LOGIN_CODES_REQUIRED` is false, a linked Google account signs in directly
 
 ## Link and unlink
 
-Linking starts at `POST /auth/oauth/google/start/`, which returns the Google URL as JSON instead of redirecting, so the frontend can run it through `useStepUp` first. `GET` on the same path is signed-out sign-in only. The POST clears the handshake cookie, records the signed-in user, and the callback checks the session is still that user. The Google email does not have to match `users.email`. With Google unconfigured, the POST answers 503 with a message the Connect button shows.
+Linking starts at `POST /auth/oauth/google/start/`, which returns the Google URL as JSON instead of redirecting, so the frontend can run it through `useStepUp` first. `GET` on the same path is signed-out sign-in only. The POST clears the handshake cookie, records the signed-in user, and the callback checks the session is still that user. The Google email does not have to match the account's own. With Google unconfigured, the POST answers 503 with a message the Connect button shows.
 
 Linking and unlinking need a code entered in the last 10 minutes (`require_recent_code`), as Discord's do: a stolen session could otherwise attach an attacker's Google account and keep signing in after the victim signs out everywhere. Linking and unlinking each email the owner. Reverting an email change disconnects Google too, since that route assumes the account was taken over and the attacker may have linked their own. Relinking the Google account that's already linked succeeds quietly and only refreshes its email (`link_identity`).
 

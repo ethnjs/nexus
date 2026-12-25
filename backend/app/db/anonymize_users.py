@@ -129,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         MembershipPerson,
         TournamentMembership,
         User,
+        UserEmail,
     )
 
     # "--keep a,b --keep c" and "--keep a --keep b,c" both mean [a, b, c].
@@ -144,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
         # Looked up before the update, so a typo'd --keep shows up here rather
         # than as a kept account that was quietly scrubbed.
         found = (
-            dict(db.query(func.lower(User.email), User.id).filter(func.lower(User.email).in_(keep)))
+            dict(db.query(UserEmail.email, UserEmail.user_id).filter(UserEmail.email.in_(keep)))
             if keep
             else {}
         )
@@ -156,8 +157,8 @@ def main(argv: list[str] | None = None) -> int:
 
         kept_ids = set(found.values())
         fake_emails = {
-            email.lower(): email if user_id in kept_ids else f"user{user_id}@{EMAIL_DOMAIN}"
-            for user_id, email in db.query(User.id, User.email)
+            email: email if user_id in kept_ids else f"user{user_id}@{EMAIL_DOMAIN}"
+            for user_id, email in db.query(UserEmail.user_id, UserEmail.email)
         }
 
         def fake_email(email: str) -> str:
@@ -202,7 +203,6 @@ def main(argv: list[str] | None = None) -> int:
             update(User)
             .where(User.id.notin_(kept_ids))
             .values(
-                email=func.concat("user", User.id, "@", EMAIL_DOMAIN),
                 # NULL stays NULL so "no phone given" still renders as such.
                 phone=case(
                     (User.phone.is_(None), None),
@@ -224,13 +224,20 @@ def main(argv: list[str] | None = None) -> int:
         assert isinstance(result, CursorResult)
         print(f"users scrubbed : {result.rowcount}")
 
+        db.execute(
+            update(UserEmail)
+            .where(UserEmail.user_id.notin_(kept_ids))
+            .values(email=func.concat("user", UserEmail.user_id, "@", EMAIL_DOMAIN))
+            .execution_options(synchronize_session=False)
+        )
+
         # The log copies the actor's email; re-copy it from the scrubbed user.
         # Actors whose account is gone get NULL.
         result = db.execute(
             update(AuditLogEntry)
             .values(
-                actor_email=select(User.email)
-                .where(User.id == AuditLogEntry.actor_id)
+                actor_email=select(UserEmail.email)
+                .where(UserEmail.user_id == AuditLogEntry.actor_id, UserEmail.is_primary)
                 .scalar_subquery()
             )
             .execution_options(synchronize_session=False)

@@ -16,6 +16,7 @@ from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
 from app.core.tournament.guests import departed_people, make_pending, set_person
 from app.core.tournament.invitations import already_invited
+from app.core.user_emails import new_user
 from app.models.models import (
     Form,
     FormAnswer,
@@ -24,6 +25,7 @@ from app.models.models import (
     TournamentMembership,
     University,
     User,
+    UserEmail,
     utcnow,
 )
 from app.schemas.form_import import (
@@ -231,7 +233,12 @@ def run_import(
     problems += row_problems + duplicate_problems
 
     emails = [r.person.email for r in rows if r.person.email is not None]
-    users = {u.email: u for u in db.query(User).filter(User.email.in_(emails)).all()}
+    accounts = (
+        db.query(UserEmail.email, User)
+        .join(User, User.id == UserEmail.user_id)
+        .filter(UserEmail.email.in_(emails), UserEmail.is_primary)
+    )
+    users: dict[str, User] = {email: user for email, user in accounts}
     members = (
         db.query(TournamentMembership)
         .options(selectinload(TournamentMembership.person))
@@ -338,7 +345,8 @@ def run_import(
                 continue
         if membership is None and not as_guests:
             if user is None:
-                user = User(
+                assert person.email is not None
+                user = new_user(
                     email=person.email,
                     first_name=person.first_name,
                     last_name=person.last_name,

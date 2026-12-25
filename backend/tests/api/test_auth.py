@@ -13,6 +13,7 @@ import app.core.auth as auth_core
 import app.core.email_codes as email_codes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.core.legal import TERMS_VERSION
+from app.core.user_emails import new_user, set_primary_email
 from app.models.models import (
     EmailCode,
     EmailSuppression,
@@ -28,7 +29,7 @@ from tests.conftest import deliver_emails, emailed_code, login, sent_emails
 
 @pytest.fixture
 def inactive_user(db):
-    user = User(
+    user = new_user(
         email="inactive@test.com",
         hashed_password=hash_password("pass"),
         first_name="Inactive",
@@ -44,7 +45,7 @@ def inactive_user(db):
 
 @pytest.fixture
 def volunteer_no_password(db):
-    user = User(
+    user = new_user(
         email="vol@test.com",
         first_name="Volunteer",
         last_name="NoPassword",
@@ -60,7 +61,7 @@ def volunteer_no_password(db):
 @pytest.fixture
 def invited_user(db):
     """An account made for someone, with no password yet."""
-    user = User(
+    user = new_user(
         email="invited@test.com",
         first_name="Invited",
         last_name="User",
@@ -737,14 +738,16 @@ class TestRegister:
         assert login(client, user.email, VALID_PASSWORD).status_code == 200
 
     def test_register_deactivated_passwordless_account_rejected(self, client, db):
-        db.add(User(email="gone@test.com", role="user", status="deactivated"))
+        db.add(new_user(email="gone@test.com", role="user", status="deactivated"))
         db.commit()
         assert self._register(client, email="gone@test.com").status_code == 409
 
     def test_email_taken_before_code_entered(self, client, db):
         token = self._register(client).json()["challenge_token"]
         db.add(
-            User(email="new@test.com", hashed_password=hash_password("Taken@123"), status="active")
+            new_user(
+                email="new@test.com", hashed_password=hash_password("Taken@123"), status="active"
+            )
         )
         db.commit()
         assert _verify(client, token, emailed_code()).status_code == 409
@@ -753,7 +756,9 @@ class TestRegister:
     def test_email_taken_between_check_and_insert(self, client, db, monkeypatch):
         token = self._register(client).json()["challenge_token"]
         db.add(
-            User(email="new@test.com", hashed_password=hash_password("Taken@123"), status="active")
+            new_user(
+                email="new@test.com", hashed_password=hash_password("Taken@123"), status="active"
+            )
         )
         db.commit()
         monkeypatch.setattr(auth_routes, "check_if_email_exists", lambda *a, **k: None)
@@ -1023,7 +1028,7 @@ class TestRevertEmailChange:
         self, client, td_user, db
     ):
         # Change already confirmed: user.email holds the new address, and Google may be theirs.
-        td_user.email = "attacker@test.com"
+        set_primary_email(td_user, "attacker@test.com", verified=True)
         db.add(
             OAuthIdentity(
                 user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="their-sub"
@@ -1246,7 +1251,7 @@ class TestConfirmPasswordReset:
         assert login(client, "invited@test.com", VALID_PASSWORD).status_code == 200
 
     def test_reset_leaves_deactivated_passwordless_account_deactivated(self, client, db):
-        user = User(email="gone@test.com", role="user", status="deactivated")
+        user = new_user(email="gone@test.com", role="user", status="deactivated")
         db.add(user)
         db.commit()
         token = create_verification_token(db, user.id, "password_reset")

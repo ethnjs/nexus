@@ -4,20 +4,22 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.auth import hash_password
 from app.core.filter_conditions import validate_filter
 from app.core.tournament.display_config import KNOWN_SORT_DIRECTIONS
+from app.core.user_emails import mark_email_verified, new_user, users_by_email
 from app.models.models import (
     Tournament,
     TournamentEvent,
     TournamentMembership,
     TournamentTrackAssignment,
     User,
+    UserEmail,
 )
 from app.schemas.tournament.display_config import DisplayConfigSurface
 
 
 def check_if_email_exists(db: Session, email: str, exclude_user_id: int | None = None):
-    query = db.query(User).filter(User.email == email.lower())
+    query = db.query(UserEmail).filter(UserEmail.email == email.lower())
     if exclude_user_id is not None:
-        query = query.filter(User.id != exclude_user_id)
+        query = query.filter(UserEmail.user_id != exclude_user_id)
     existing = query.first()
     if existing:
         raise HTTPException(
@@ -29,9 +31,8 @@ def check_if_email_exists(db: Session, email: str, exclude_user_id: int | None =
 def find_claimable_user(db: Session, email: str) -> User | None:
     """An account with no password that an emailed sign-up code or reset link takes over."""
     return (
-        db.query(User)
+        users_by_email(db, email)
         .filter(
-            User.email == email.lower(),
             User.hashed_password.is_(None),
             User.status.in_(("active", "invited")),
         )
@@ -42,7 +43,7 @@ def find_claimable_user(db: Session, email: str) -> User | None:
 def claim_user(user: User, hashed_password: str) -> None:
     """Sets the first password on an account with none, which proves the email address."""
     user.hashed_password = hashed_password
-    user.email_verified = True
+    mark_email_verified(user)
     if user.status == "invited":
         user.status = "active"
 
@@ -83,8 +84,8 @@ def create_user(
     status: str = "active",
     hashed_password: str | None = None,
 ) -> User:
-    user = User(
-        email=email.lower(),
+    user = new_user(
+        email=email,
         phone=phone,
         hashed_password=hash_password(password) if password else hashed_password,
         first_name=first_name,

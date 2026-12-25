@@ -12,6 +12,7 @@ from sqlalchemy import or_
 from app.api.routes.form_imports import get_google_client
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.tournament.permissions import MANAGE_FORMS
+from app.core.user_emails import new_user
 from app.main import app
 from app.models.models import (
     AuditLogEntry,
@@ -709,7 +710,7 @@ def test_reimport_leaves_decliners_as_guests_unless_invited_again(
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
-    db.add(User(email="gone@example.com", status="deactivated"))
+    db.add(new_user(email="gone@example.com", status="deactivated"))
     db.commit()
     login(client, "td@test.com", "tdpass")
     form, (shirt, _) = _created(client, db, td_tournament)

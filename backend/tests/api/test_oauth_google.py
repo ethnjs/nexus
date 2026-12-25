@@ -9,6 +9,7 @@ from authlib.integrations.base_client import OAuthError
 from authlib.integrations.starlette_client.apps import StarletteOAuth2App
 
 from app.core.auth import create_session
+from app.core.user_emails import new_user
 from app.models.models import (
     EmailCode,
     EmailSuppression,
@@ -22,7 +23,7 @@ from tests.conftest import emailed_code, login, sent_emails
 
 @pytest.fixture
 def volunteer_no_password(db):
-    user = User(
+    user = new_user(
         email="vol@test.com",
         first_name="Volunteer",
         last_name="NoPassword",
@@ -38,7 +39,7 @@ def volunteer_no_password(db):
 @pytest.fixture
 def inactive_unlinked(db):
     # Age-locked, which an unlinked Google account mustn't learn.
-    user = User(
+    user = new_user(
         email="gone@test.com", role="user", status="locked", age_locked_at=datetime.now(UTC)
     )
     db.add(user)
@@ -387,7 +388,7 @@ class TestGoogleCallback:
     def test_passwordless_account_is_claimed_after_the_code(
         self, client, db, google_settings, monkeypatch, mock_send_email, status, in_use
     ):
-        user = User(email="invitee@test.com", first_name="Invited", role="user", status=status)
+        user = new_user(email="invitee@test.com", first_name="Invited", role="user", status=status)
         db.add(user)
         db.commit()
         other = create_session(db, user.id)
@@ -492,7 +493,7 @@ class TestGoogleCallback:
     def test_inactive_user_rejected(
         self, client, db, google_settings, monkeypatch, status, age_locked, path
     ):
-        user = User(
+        user = new_user(
             email="gone@test.com",
             first_name="Gone",
             last_name="User",

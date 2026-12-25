@@ -11,6 +11,7 @@ from app.core.tournament.audit import (
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
 )
+from app.core.user_emails import new_user
 from app.models.discord import DiscordGuildLink
 from app.models.models import (
     AuditLogEntry,
@@ -53,7 +54,7 @@ def _link_discord(db, user: User, account_id: str) -> None:
 def _make_user(db, email: str) -> User:
     from app.core.auth import hash_password
 
-    user = User(
+    user = new_user(
         email=email,
         first_name="Pat",
         last_name="Example",

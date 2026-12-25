@@ -7,6 +7,7 @@ import pytest
 import app.api.routes.webhooks as webhooks
 from app.core.config import Settings
 from app.core.sns import InvalidSNSMessage
+from app.core.user_emails import mark_email_verified
 from app.models.models import EmailSuppression, User
 from tests.conftest import login
 
@@ -70,9 +71,7 @@ def _suppressions(db) -> dict[str, str]:
 
 
 def test_permanent_bounce_suppresses_and_unverifies(client, db, td_user):
-    # An email change can store a mixed-case address.
-    td_user.email = "TD@Test.com"
-    td_user.email_verified = True
+    mark_email_verified(td_user)
     db.commit()
 
     res = _post(client, _bounce("TD@test.com"))
@@ -99,7 +98,7 @@ def test_transient_bounce_is_ignored(client, db):
 
 
 def test_complaint_suppresses_without_unverifying(client, db, td_user):
-    td_user.email_verified = True
+    mark_email_verified(td_user)
     db.commit()
 
     assert _post(client, _complaint("td@test.com")).status_code == 204

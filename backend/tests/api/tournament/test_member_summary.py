@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from app.core.user_emails import new_user
 from app.models.models import (
     Form,
     FormField,
@@ -11,7 +12,6 @@ from app.models.models import (
     TournamentMembershipTrackStatus,
     TournamentRole,
     TournamentShift,
-    User,
 )
 from tests.conftest import form_response, grant_role, login, primary_track_id
 
@@ -34,7 +34,7 @@ def _shift(db, tournament, track_id, label, hour):
 
 
 def _member(db, tournament, email, *, track_id=None, status=None, shifts=(), **overrides):
-    user = User(first_name="Test", last_name="Member", email=email)
+    user = new_user(first_name="Test", last_name="Member", email=email)
     db.add(user)
     db.flush()
     membership = TournamentMembership(

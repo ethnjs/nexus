@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.user_emails import new_user, users_by_email
 from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User
 
 _oauth = None
@@ -143,7 +144,7 @@ def find_google_user(db: Session, email: str, sub: str) -> User | None:
 def google_sign_up_target(db: Session, email: str) -> User | None:
     """The account a Google sign-up for `email` would claim or link, or None to create one.
     Raises AccountInactive, or IdentityLinkError when it has a different Google account."""
-    user = db.query(User).filter(User.email == email).first()
+    user = users_by_email(db, email).first()
     if user is None:
         return None
     if user.status not in ("active", "invited"):
@@ -177,7 +178,7 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     user = google_sign_up_target(db, row.email)
     took_over = user is not None and user.status == "active"
     if user is None:
-        user = User(email=row.email, role="user", status="active")
+        user = new_user(email=row.email, role="user", status="active")
         db.add(user)
     user.status = "active"
     user.first_name = user.first_name or row.first_name

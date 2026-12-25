@@ -43,6 +43,7 @@ from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
+from app.core.user_emails import mark_email_verified, set_primary_email, users_by_email
 from app.core.users import (
     check_if_email_exists,
     claim_user,
@@ -152,7 +153,7 @@ def login(
     An account locked for an under-13 date of birth gets a 403 (detail.code
     "under_minimum_age") once the password is correct.
     """
-    user = db.query(User).filter(User.email == body.email.lower()).first()
+    user = users_by_email(db, body.email).first()
     age_locked = user is not None and user.status == "locked" and user.age_locked_at is not None
     if user is not None and user.status != "active" and not age_locked:
         user = None
@@ -258,7 +259,7 @@ def verify_code(
             raise HTTPException(400, "This code has expired. Start again to get a new one.")
         user = found
     if not via_admin_code:
-        user.email_verified = True
+        mark_email_verified(user)
 
     raw_token = create_session(
         db,
@@ -482,7 +483,7 @@ def request_email_change(
 def confirm_email_change(token: str, db: Session = Depends(get_db)):
     """
     Clicking this link is itself proof of ownership of the new address,
-    so email_verified is set true here — no separate re-verification needed.
+    so the address is marked verified here, with no separate re-verification.
     """
     token_row = consume_verification_token(db, token, "email_change")
     if token_row is None:
@@ -491,8 +492,7 @@ def confirm_email_change(token: str, db: Session = Depends(get_db)):
 
     user = find_user_by_id(db, token_row.user_id)
 
-    user.email = token_row.new_email
-    user.email_verified = True
+    set_primary_email(user, token_row.new_email, verified=True)
     db.commit()
 
     return {"detail": "Email successfully updated"}
@@ -547,8 +547,8 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
         pending.used_at = now
 
     # Case 2: already applied — this is a no-op if it wasn't.
-    user.email = original_email
-    user.email_verified = True  # assumes the original address was verified pre-takeover
+    # Assumes the original address was verified before the takeover.
+    set_primary_email(user, original_email, verified=True)
 
     user.hashed_password = hash_password(body.new_password)
     # A linked Google account signs in too, and it may be one the attacker linked.
@@ -643,14 +643,7 @@ def request_password_reset(
     email matches an account — avoids account enumeration. An invited account
     or one with no password gets the same link, and setting a password claims it.
     """
-    user = (
-        db.query(User)
-        .filter(
-            User.email == body.email.lower(),
-            User.status.in_(("active", "invited")),
-        )
-        .first()
-    )
+    user = users_by_email(db, body.email).filter(User.status.in_(("active", "invited"))).first()
 
     if user:
         try:

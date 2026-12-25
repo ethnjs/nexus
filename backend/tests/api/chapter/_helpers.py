@@ -1,9 +1,11 @@
 """Shared test data builders for chapter API tests."""
 
 import uuid
+from typing import Any
 
 from app.core.auth import hash_password
-from app.models.models import AlumniChapter, JoinCode, University, User
+from app.core.user_emails import new_user
+from app.models.models import AlumniChapter, JoinCode, University
 
 
 def make_university(db, **kwargs):
@@ -31,7 +33,7 @@ def make_chapter(db, university_id, **kwargs):
 
 
 def make_user(db, email, password="Password@1", role="user", **kwargs):
-    defaults = {
+    defaults: dict[str, Any] = {
         "first_name": "Test",
         "last_name": "User",
         "email": email,
@@ -40,7 +42,7 @@ def make_user(db, email, password="Password@1", role="user", **kwargs):
         "status": "active",
     }
     defaults.update(kwargs)
-    user = User(**defaults)
+    user = new_user(**defaults)
     db.add(user)
     db.commit()
     db.refresh(user)

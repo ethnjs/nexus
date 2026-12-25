@@ -19,6 +19,7 @@ from app.core import auth
 from app.core.auth import hash_password
 from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
+from app.core.user_emails import new_user
 from app.db.session import Base, get_db
 from app.models import models
 from app.models.models import (
@@ -130,7 +131,7 @@ def db(_schema):
 
 @pytest.fixture
 def admin_user(db):
-    user = User(
+    user = new_user(
         email="admin@test.com",
         hashed_password=hash_password("adminpass"),
         first_name="Admin",
@@ -146,7 +147,7 @@ def admin_user(db):
 
 @pytest.fixture
 def td_user(db):
-    user = User(
+    user = new_user(
         email="td@test.com",
         hashed_password=hash_password("tdpass"),
         first_name="TD",
@@ -162,7 +163,7 @@ def td_user(db):
 
 @pytest.fixture
 def other_user(db):
-    user = User(
+    user = new_user(
         email="other@test.com",
         hashed_password=hash_password("otherpass"),
         first_name="Other",

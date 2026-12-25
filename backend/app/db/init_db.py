@@ -60,7 +60,8 @@ def seed_dev_data(db: Session) -> None:
     copy run through anonymize_users already holds user<id>@nexus.dev rows.
     """
     from app.core.auth import hash_password
-    from app.models.models import User
+    from app.core.user_emails import new_user
+    from app.models.models import UserEmail
 
     # Admin account — full site-wide access, bypasses all tournament checks.
     # 15 regular user accounts — user1@nexus.dev .. user15@nexus.dev, all password "user1234"
@@ -68,7 +69,10 @@ def seed_dev_data(db: Session) -> None:
         (f"user{i}@nexus.dev", "user1234", "User", str(i), "user") for i in range(1, 16)
     ]
     existing = {
-        email for (email,) in db.query(User.email).filter(User.email.in_([w[0] for w in wanted]))
+        email
+        for (email,) in db.query(UserEmail.email).filter(
+            UserEmail.email.in_([w[0] for w in wanted])
+        )
     }
     missing = [w for w in wanted if w[0] not in existing]
     if not missing:
@@ -76,7 +80,7 @@ def seed_dev_data(db: Session) -> None:
         return
 
     db.add_all(
-        User(
+        new_user(
             email=email,
             hashed_password=hash_password(password),
             first_name=first_name,

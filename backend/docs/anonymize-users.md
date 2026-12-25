@@ -15,7 +15,7 @@ It refuses to run unless `APP_ENV` is `development` or `preview`.
 
 | Column | Becomes |
 | --- | --- |
-| `users.email` | `user<id>@nexus.dev` |
+| `user_emails.email` | `user<id>@nexus.dev` |
 | `users.phone` | `555-<id, zero-padded to 7>`. Blank phones stay blank. |
 | `users.date_of_birth` | `2000-01-01`. Blank ones stay blank. |
 | `users.parent_consent_at`, `users.age_locked_at` | `NULL`, since either would still show who is a minor. An account locked for being under 13 keeps its `locked` status. |

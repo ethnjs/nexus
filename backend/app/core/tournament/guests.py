@@ -6,10 +6,10 @@ backend/docs/guests-and-pending-members.md."""
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.tournament.audit import MEMBER_LEFT, MEMBER_REMOVED
+from app.core.user_emails import new_user, users_by_email
 from app.models.models import (
     AuditLogEntry,
     Form,
@@ -17,7 +17,7 @@ from app.models.models import (
     MembershipPerson,
     TournamentMembership,
     University,
-    User,
+    UserEmail,
     utcnow,
 )
 
@@ -119,7 +119,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Add an email before inviting them to accept.",
         )
-    user = db.query(User).filter(func.lower(User.email) == person.email.lower()).first()
+    user = users_by_email(db, person.email).first()
     if user is not None and (
         db.query(TournamentMembership)
         .filter(
@@ -138,7 +138,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             detail="This email can't be added.",
         )
     if user is None:
-        user = User(
+        user = new_user(
             status="invited", **{column: getattr(person, column) for column in _ACCOUNT_COLUMNS}
         )
         db.add(user)
@@ -182,11 +182,12 @@ def guests_also_members(db: Session, tournament_id: int, memberships: list) -> s
     if not emails:
         return set()
     matched = (
-        db.query(func.lower(User.email))
-        .join(TournamentMembership, TournamentMembership.user_id == User.id)
+        db.query(UserEmail.email)
+        .join(TournamentMembership, TournamentMembership.user_id == UserEmail.user_id)
         .filter(
             TournamentMembership.tournament_id == tournament_id,
-            func.lower(User.email).in_(emails),
+            UserEmail.email.in_(emails),
+            UserEmail.is_primary,
         )
     )
     return {emails[email] for (email,) in matched}

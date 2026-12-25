@@ -24,10 +24,12 @@ from sqlalchemy import (
     event,
     func,
     or_,
+    select,
     text,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload, validates
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.core.age import meets_age_requirement
 from app.core.rooms import derived_floor, room_sort_key
@@ -366,7 +368,6 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(32))
     date_of_birth: Mapped[date | None] = mapped_column(Date)
     pronouns: Mapped[str | None] = mapped_column(String(100))
@@ -375,7 +376,6 @@ class User(Base):
     hashed_password: Mapped[str | None] = mapped_column(
         String(255)
     )  # null = no password; sign-in is still possible via a linked oauth identity
-    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     # TERMS_VERSION (app/core/legal.py) the user last accepted; null until they first accept.
     terms_version: Mapped[str | None] = mapped_column(String(32))
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -471,12 +471,43 @@ class User(Base):
     oauth_identities: Mapped[list["OAuthIdentity"]] = relationship(
         "OAuthIdentity", back_populates="user", passive_deletes=True
     )
-    email_suppression: Mapped["EmailSuppression | None"] = relationship(
-        "EmailSuppression",
-        primaryjoin="foreign(EmailSuppression.email) == func.lower(User.email)",
-        viewonly=True,
-        uselist=False,
+    # Loaded with every user, since `email` reads it.
+    emails: Mapped[list["UserEmail"]] = relationship(
+        "UserEmail",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="(UserEmail.is_primary.desc(), UserEmail.id)",
     )
+
+    @property
+    def primary_email(self) -> "UserEmail":
+        return next(row for row in self.emails if row.is_primary)
+
+    # Read-only: change it with set_primary_email (app/core/user_emails.py). A hybrid, because on
+    # a plain property `User.email == x` in a query would be False and quietly match nothing.
+    @hybrid_property
+    def email(self) -> str:
+        return self.primary_email.email
+
+    @email.inplace.expression
+    @classmethod
+    def _email_expression(cls) -> ScalarSelect[str]:
+        return (
+            select(UserEmail.email)
+            .where(UserEmail.user_id == cls.id, UserEmail.is_primary)
+            .correlate_except(UserEmail)
+            .scalar_subquery()
+        )
+
+    @property
+    def email_verified(self) -> bool:
+        return self.primary_email.verified_at is not None
+
+    @property
+    def email_suppression(self) -> "EmailSuppression | None":
+        return self.primary_email.suppression
 
     @property
     def discord_username(self) -> str | None:
@@ -492,6 +523,40 @@ class User(Base):
     @property
     def has_password(self) -> bool:
         return self.hashed_password is not None
+
+
+EmailLabel = Literal["school", "work", "personal"]
+
+
+class UserEmail(Base):
+    """One of an account's addresses. Exactly one is the primary, where NEXUS sends its email. The
+    index stops a second primary, but only the code (`new_user`) makes sure there's a first."""
+
+    __tablename__ = "user_emails"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    label: Mapped[EmailLabel | None] = mapped_column(String(16))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Null until its owner proves the inbox, and again after a permanent bounce.
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped["User"] = relationship("User", back_populates="emails")
+    suppression: Mapped["EmailSuppression | None"] = relationship(
+        "EmailSuppression",
+        primaryjoin="foreign(EmailSuppression.email) == UserEmail.email",
+        viewonly=True,
+        uselist=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="ck_user_emails_lowercase"),
+        Index("uq_user_emails_primary", "user_id", unique=True, postgresql_where=is_primary),
+    )
 
 
 class OAuthProvider(enum.StrEnum):

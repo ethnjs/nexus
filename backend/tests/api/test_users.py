@@ -1,6 +1,7 @@
 """Tests for /admin/users and /users/me endpoints."""
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
@@ -8,6 +9,7 @@ from botocore.exceptions import ClientError, ReadTimeoutError
 import app.api.routes.users as users_routes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.core.legal import TERMS_VERSION
+from app.core.user_emails import new_user
 from app.models.models import (
     EmailCode,
     EmailSuppression,
@@ -32,7 +34,7 @@ def _born_years_ago(years: int) -> date:
 
 def _db_user(db, email="alice@example.com", **kwargs):
     """Create a user directly in the DB for test setup."""
-    defaults = {
+    defaults: dict[str, Any] = {
         "first_name": "Alice",
         "last_name": "Smith",
         "email": email,
@@ -41,7 +43,7 @@ def _db_user(db, email="alice@example.com", **kwargs):
         "status": "active",
     }
     defaults.update(kwargs)
-    user = User(**defaults)
+    user = new_user(**defaults)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -886,9 +888,7 @@ class TestClearEmailSuppression:
 
     def test_list_and_detail_show_suppression(self, client, admin_user, db):
         alice = _db_user(db)
-        # An email change can store a mixed-case address; suppressions are lowercase.
-        alice.email = alice.email.capitalize()
-        self._suppress(db, alice.email.lower())
+        self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
 
         listed = next(u for u in client.get("/admin/users/").json() if u["id"] == alice.id)

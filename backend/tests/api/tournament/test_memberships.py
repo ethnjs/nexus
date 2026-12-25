@@ -9,6 +9,7 @@ from sqlalchemy import null
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.permissions import MANAGE_MEMBERS
+from app.core.user_emails import new_user
 from app.models.discord import DiscordGuildLink, DiscordGuildMember
 from app.models.models import (
     AuditLogEntry,
@@ -3394,7 +3395,7 @@ def test_invite_members_again(
     client, db, td_user, td_tournament, other_user, other_tournament, mock_send_email
 ):
     pending = _pending_member(db, td_tournament, other_user)
-    unclaimed = User(email="new@example.com", status="invited")
+    unclaimed = new_user(email="new@example.com", status="invited")
     db.add(unclaimed)
     db.flush()
     invited = _make_membership(db, td_tournament.id, unclaimed.id, accepted_at=null())

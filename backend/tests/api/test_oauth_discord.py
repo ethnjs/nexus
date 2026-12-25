@@ -6,14 +6,15 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 from app.core.auth import create_session
-from app.models.models import OAuthIdentity, OAuthProvider, User, UserSession
+from app.core.user_emails import new_user
+from app.models.models import OAuthIdentity, OAuthProvider, UserSession
 from app.services.discord.oauth import DiscordOAuthError
 from tests.conftest import login
 
 
 @pytest.fixture
 def volunteer_no_password(db):
-    user = User(email="vol@test.com", first_name="Vol", last_name="Unteer", status="active")
+    user = new_user(email="vol@test.com", first_name="Vol", last_name="Unteer", status="active")
     db.add(user)
     db.commit()
     db.refresh(user)

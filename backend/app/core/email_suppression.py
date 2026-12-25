@@ -1,12 +1,11 @@
 import logging
 from typing import Any, Literal
 
-from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT
-from app.models.models import AuditLogEntry, EmailSuppression, User
+from app.models.models import AuditLogEntry, EmailSuppression, UserEmail
 
 logger = logging.getLogger(__name__)
 
@@ -82,8 +81,8 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
                 .on_conflict_do_update(index_elements=["email"], set_=row)
             )
         if emails:
-            db.query(User).filter(func.lower(User.email).in_(emails)).update(
-                {"email_verified": False}, synchronize_session=False
+            db.query(UserEmail).filter(UserEmail.email.in_(emails)).update(
+                {"verified_at": None}, synchronize_session=False
             )
         _report_on_entry(db, message_id, "bounce")
         logger.warning("SES permanent bounce, suppressing %s", ", ".join(emails))

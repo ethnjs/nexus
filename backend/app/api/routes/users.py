@@ -40,6 +40,7 @@ from app.core.saved_filters import (
     list_saved_filters,
     update_saved_filter,
 )
+from app.core.user_emails import set_primary_email, users_by_email
 from app.core.users import (
     check_if_email_exists,
     find_user_by_id,
@@ -56,6 +57,7 @@ from app.models.models import (
     OAuthProvider,
     User,
     UserCompetitionExperience,
+    UserEmail,
     UserSession,
     UserVolunteerExperience,
     VerificationToken,
@@ -111,7 +113,7 @@ def list_users(
             selectinload(User.competition_experience),
             selectinload(User.volunteer_experience),
             selectinload(User.oauth_identities),
-            selectinload(User.email_suppression),
+            selectinload(User.emails).selectinload(UserEmail.suppression),
         )
         .order_by(User.last_name, User.first_name)
         .all()
@@ -155,7 +157,7 @@ def get_user_by_email(
     _: User = Depends(require_admin),
 ):
     """Get any user by email. Admin only."""
-    user = db.query(User).filter(User.email == email.lower().strip()).first()
+    user = users_by_email(db, email.strip()).first()
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return user
@@ -207,8 +209,7 @@ def admin_update_user(
     if email is not None and email.lower() != user.email:
         require_recent_code(session)
         check_if_email_exists(db, email, exclude_user_id=user.id)
-        user.email = email.lower()
-        user.email_verified = False
+        set_primary_email(user, email, verified=False)
         # Codes and links already mailed to the old address stop working.
         now = datetime.now(UTC)
         db.query(EmailCode).filter(

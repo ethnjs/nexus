@@ -22,7 +22,8 @@ from app.core.tournament.audit import (
     ROLE_UPDATED,
     log_action,
 )
-from app.models.models import AuditLogEntry, TournamentRole, User
+from app.core.user_emails import new_user
+from app.models.models import AuditLogEntry, TournamentRole
 from tests.conftest import deliver_emails, grant_role, login
 
 
@@ -530,7 +531,7 @@ def test_list_audit_log_returns_actor_snapshot(client, td_user, td_tournament, d
 
 
 def test_list_audit_log_keeps_snapshot_after_actor_deleted(client, td_user, td_tournament, db):
-    gone = User(email="gone@test.com", first_name="Gone", last_name="Person")
+    gone = new_user(email="gone@test.com", first_name="Gone", last_name="Person")
     db.add(gone)
     db.commit()
     _log(db, td_tournament.id, gone.id)
