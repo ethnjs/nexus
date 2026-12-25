@@ -92,12 +92,19 @@ class MembershipCoordinatorUpdate(BaseModel):
 
 class MemberInvitesCreate(BaseModel):
     membership_ids: list[int] = Field(min_length=1, max_length=1000)
+    # Who besides pending members to invite, making them pending. `guest` leaves out the declined.
+    include: list[Literal["guest", "declined"]] = []
 
 
 class MemberInviteRead(BaseModel):
     membership_id: int
     # `recently_invited` is an invitation in the last 24 hours, or one still queued.
-    result: InviteResult | Literal["recently_invited", "not_pending", "outranked", "not_found"]
+    result: (
+        InviteResult
+        | Literal["recently_invited", "not_pending", "cannot_invite", "outranked", "not_found"]
+    )
+    # Why, for `cannot_invite`: a guest without an email, say, or one who's also a member.
+    detail: str | None = None
 
 
 class MembersQuery(BaseModel):

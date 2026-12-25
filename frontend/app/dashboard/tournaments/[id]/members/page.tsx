@@ -5,7 +5,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ExportButton } from "@/components/tournament/exports/ExportButton";
 import { ImportFormModal } from "@/components/tournament/forms/ImportFormModal";
 import { AddGuestPanel } from "@/components/tournament/members/AddGuestPanel";
-import { InviteAgainModal } from "@/components/tournament/members/InviteAgainModal";
+import { InviteMembersModal } from "@/components/tournament/members/InviteMembersModal";
+import { MakeGuestsModal } from "@/components/tournament/members/MakeGuestsModal";
 import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
 import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import styles from "@/components/tournament/members/MembersTable.module.css";
@@ -34,7 +35,9 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
 import {
+  IconGuest,
   IconLock,
+  IconMail,
   IconMembers,
   IconPlus,
   IconSearch,
@@ -385,7 +388,8 @@ export default function MembersPage() {
   const [removeTarget, setRemoveTarget] = useState<MembershipFull | null>(null);
   const [selfRemoveTarget, setSelfRemoveTarget] = useState<MembershipFull | null>(null);
   const [bulkRemoveOpen, setBulkRemoveOpen] = useState(false);
-  const [invitingAgain, setInvitingAgain] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [makingGuests, setMakingGuests] = useState(false);
 
   // The panel flows ("Expand" a single member, Select mode, or adding a
   // guest) and the dirty gate that freezes them, shared with the Events tab.
@@ -853,6 +857,7 @@ export default function MembersPage() {
     (m) => m.user.id !== currentUser?.id && canEditMember(m),
   );
   const pendingSelected = selectedMembers.some((m) => m.is_pending);
+  const invitableSelected = selectedMembers.some((m) => m.is_pending || m.is_guest);
   const filterCount = countActiveConditions(filter);
   const isFiltered = search.trim() !== "" || filterCount > 0;
 
@@ -1169,17 +1174,23 @@ export default function MembersPage() {
               type="button"
               variant="secondary"
               size="sm"
-              title={
-                isArchived
-                  ? ARCHIVED_REASON
-                  : pendingSelected
-                    ? undefined
-                    : "Select someone who's pending"
-              }
-              disabled={isArchived || !pendingSelected}
-              onClick={() => setInvitingAgain(true)}
+              iconOnly
+              title={isArchived ? ARCHIVED_REASON : "Email invite to selected"}
+              disabled={isArchived || !invitableSelected}
+              onClick={() => setInviting(true)}
             >
-              Email invite again
+              <IconMail size={13} />
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              iconOnly
+              title={isArchived ? ARCHIVED_REASON : "Make selected guests"}
+              disabled={isArchived || !pendingSelected}
+              onClick={() => setMakingGuests(true)}
+            >
+              <IconGuest size={13} />
             </Button>
             <Button
               type="button"
@@ -1209,11 +1220,21 @@ export default function MembersPage() {
         />
       )}
 
-      {invitingAgain && (
-        <InviteAgainModal
+      {inviting && (
+        <InviteMembersModal
           tournamentId={tournamentId}
           members={selectedMembers}
-          onClose={() => setInvitingAgain(false)}
+          onInvited={() => setRefreshKey((k) => k + 1)}
+          onClose={() => setInviting(false)}
+        />
+      )}
+
+      {makingGuests && (
+        <MakeGuestsModal
+          tournamentId={tournamentId}
+          members={selectedMembers}
+          onChanged={() => setRefreshKey((k) => k + 1)}
+          onClose={() => setMakingGuests(false)}
         />
       )}
 

@@ -3446,6 +3446,55 @@ def test_invite_members_again(
     assert invite(pending_id) == [(pending_id, "queued")]
 
 
+def test_invite_members_can_include_guests_and_the_declined(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    declined = _pending_member(db, td_tournament, other_user)
+    db.add(EmailSuppression(email="bounced@example.com", reason="bounce"))
+    db.commit()
+    declined_id = declined.id
+    login(client, "other@test.com", "otherpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    assert client.delete(f"{members_url}me/").status_code == 204
+
+    login(client, "td@test.com", "tdpass")
+
+    def add_guest(name: str, email: str | None) -> int:
+        person = {"first_name": name, "email": email}
+        return client.post(members_url, json={"person": person}).json()["id"]
+
+    guest_id = add_guest("Pat", "pat@example.com")
+    no_email_id = add_guest("Kim", None)
+    bounced_id = add_guest("Max", "bounced@example.com")
+    ids = [declined_id, guest_id, no_email_id, bounced_id]
+    mock_send_email.reset_mock()
+
+    def invite(*include: str) -> list[str]:
+        res = client.post(
+            f"{members_url}invites/", json={"membership_ids": ids, "include": list(include)}
+        )
+        assert res.status_code == 200
+        return [r["result"] for r in res.json()]
+
+    # Each has to be asked for: `guest` leaves the person who declined alone.
+    assert invite() == ["not_pending"] * 4
+    assert invite("guest") == ["not_pending", "queued", "cannot_invite", "undeliverable"]
+    # The guest is pending now, so the wait applies to them.
+    assert invite("declined") == ["queued", "recently_invited", "not_pending", "not_pending"]
+
+    assert {c.args[0] for c in mock_send_email.call_args_list} == {
+        "other@test.com",
+        "pat@example.com",
+    }
+    status = {
+        m["id"]: (m["is_pending"], m["is_guest"], m["is_declined"])
+        for m in client.post(f"{members_url}query/", json={"fields": []}).json()
+    }
+    assert status[declined_id] == status[guest_id] == (True, False, False)
+    # Those who couldn't be emailed are still guests, whose email staff can edit.
+    assert status[no_email_id] == status[bounced_id] == (False, True, False)
+
+
 def test_guest_isnt_mistaken_for_a_missing_owner(client, db, td_user, td_tournament):
     """A guest has no account, nor does an ownerless tournament's owner: no match."""
     td_tournament.owner_id = None

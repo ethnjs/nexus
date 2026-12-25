@@ -1529,8 +1529,19 @@ export type MemberInviteResult =
   /** Invited in the last 24 hours, or still queued. */
   | "recently_invited"
   | "not_pending"
+  /** `detail` says why. */
+  | "cannot_invite"
   | "outranked"
   | "not_found";
+
+export interface MemberInvite {
+  membership_id: number;
+  result: MemberInviteResult;
+  detail: string | null;
+}
+
+/** Who besides pending members to invite; `guest` leaves out people who declined. */
+export type InviteInclude = "guest" | "declined";
 
 // Matches MembershipMeResponse — GET /members/me/, the caller's own row plus
 // what they may do here. The membership data is identical to what
@@ -1678,11 +1689,11 @@ export const membersApi = {
   update: (tournamentId: number, id: number, body: Partial<MembershipCoordinatorUpdate>) =>
     api.patch<MembershipUpdated>(`/tournaments/${tournamentId}/members/${id}/`, body),
   /** Each member gets their own result; only `queued` ones are emailed. */
-  inviteAgain: (tournamentId: number, membershipIds: number[]) =>
-    api.post<{ membership_id: number; result: MemberInviteResult }[]>(
-      `/tournaments/${tournamentId}/members/invites/`,
-      { membership_ids: membershipIds },
-    ),
+  invite: (tournamentId: number, membershipIds: number[], include: InviteInclude[]) =>
+    api.post<MemberInvite[]>(`/tournaments/${tournamentId}/members/invites/`, {
+      membership_ids: membershipIds,
+      include,
+    }),
   delete: (tournamentId: number, id: number) =>
     api.delete<void>(`/tournaments/${tournamentId}/members/${id}/`),
   // A grant has to say where it applies: exactly one of `track_id` or

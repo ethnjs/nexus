@@ -3,7 +3,7 @@
 import { startTransition, useEffect, useState } from "react";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
-import { InviteAgainModal } from "@/components/tournament/members/InviteAgainModal";
+import { InviteMembersModal } from "@/components/tournament/members/InviteMembersModal";
 import {
   MemberDetailsForm,
   type PersonDraft,
@@ -21,7 +21,14 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
-import { IconEdit, IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
+import {
+  IconEdit,
+  IconExpand,
+  IconEye,
+  IconGuest,
+  IconMail,
+  IconTrash,
+} from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Switch } from "@/components/ui/Switch";
 import {
@@ -209,7 +216,7 @@ export function MemberPanel({
   // Only a guest's details are staff's to edit; an invited member's came with their invitation.
   const editable = manageable && !!full?.is_guest;
   const [confirmingGuest, setConfirmingGuest] = useState(false);
-  const [invitingAgain, setInvitingAgain] = useState(false);
+  const [inviting, setInviting] = useState(false);
   // From a save that invited a guest.
   const [inviteResult, setInviteResult] = useState<MembershipUpdated["invite_result"]>(null);
 
@@ -249,6 +256,18 @@ export function MemberPanel({
     }
   }
 
+  // Inviting someone who declined makes them pending, which the caller's list shows too.
+  function reloadAfterInvite() {
+    setInviteResult(null);
+    membersApi
+      .get(tournamentId, membershipId, MEMBERS_PANEL)
+      .then((updated) => {
+        setFull(updated);
+        onUpdated?.(updated);
+      })
+      .catch(() => {});
+  }
+
   function handleRolesUpdated(updated: MembershipFull) {
     setFull((f) => (f ? { ...f, roles: updated.roles } : f));
     onUpdated?.(updated);
@@ -275,25 +294,29 @@ export function MemberPanel({
       }
       headerActions={
         <>
-          {manageable && full?.is_pending && (
-            <>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setInvitingAgain(true)}
-              >
-                Email invite again
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setConfirmingGuest(true)}
-              >
-                Make guest
-              </Button>
-            </>
+          {manageable && !draft && (full.is_pending || full.is_declined) && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              iconOnly
+              title="Email invite again"
+              onClick={() => setInviting(true)}
+            >
+              <IconMail size={14} />
+            </Button>
+          )}
+          {manageable && full.is_pending && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              iconOnly
+              title="Make guest"
+              onClick={() => setConfirmingGuest(true)}
+            >
+              <IconGuest size={14} />
+            </Button>
           )}
           {editable && !draft && (
             <Button
@@ -462,11 +485,12 @@ export function MemberPanel({
           onClose={() => setConfirmingGuest(false)}
         />
       )}
-      {invitingAgain && full && (
-        <InviteAgainModal
+      {inviting && full && (
+        <InviteMembersModal
           tournamentId={tournamentId}
           members={[full]}
-          onClose={() => setInvitingAgain(false)}
+          onInvited={reloadAfterInvite}
+          onClose={() => setInviting(false)}
         />
       )}
       {showSectionsModal && (

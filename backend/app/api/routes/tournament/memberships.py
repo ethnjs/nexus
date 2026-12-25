@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
+from app.core.email_suppression import blocking_suppression
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
     get_scoped_or_404,
@@ -541,34 +542,19 @@ def update_membership(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A member who has accepted can't become a guest.",
             )
-        kind = None
         if payload.is_guest:
             make_guest(m)
-        else:
-            kind = make_pending(db, m)
-        person = audit_person(m)
-        log_action(
-            db,
-            tournament_id,
-            current_user.id,
-            MEMBER_SWITCHED,
-            target_type="membership",
-            target_id=m.id,
-            extra_data={**person, "to": "guest" if payload.is_guest else "pending"},
-        )
-        if kind is not None:
-            # make_pending refuses a person without an email.
-            assert person["email"] is not None
-            invite_result = queue_invitation(
+            log_action(
                 db,
-                tournament,
+                tournament_id,
                 current_user.id,
-                m.id,
-                email=person["email"],
-                name=person["name"] or "",
-                kind=kind,
-                source="switch",
+                MEMBER_SWITCHED,
+                target_type="membership",
+                target_id=m.id,
+                extra_data={**audit_person(m), "to": "guest"},
             )
+        else:
+            invite_result = _invite_guest(db, tournament, m, current_user)
     db.commit()
     detail = membership_detail(db, tournament_id, m.id, current_user.id, None, None)
     return JSONResponse({**detail, "invite_result": invite_result})
@@ -628,7 +614,10 @@ def invite_members_again(
 ):
     """Email pending members their invitation again. Each member gets their own result, so one who
     can't be emailed doesn't stop the rest. Only `queued` means an email will go out. An address
-    invited to this tournament in the last 24 hours, by any means, isn't emailed again."""
+    invited to this tournament in the last 24 hours, by any means, isn't emailed again.
+
+    `include` also invites the guests or the people who declined among them, making them pending.
+    That has no wait, and anyone who can't be emailed stays as they are."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -647,32 +636,80 @@ def invite_members_again(
         .order_by(TournamentMembership.id)
         .all()
     )
-    results = {m.id: _invite_again(db, tournament, m, current_user) for m in members}
+    include = set(payload.include)
+    results = {m.id: _invite(db, tournament, m, current_user, include) for m in members}
     db.commit()
     return [
-        MemberInviteRead(membership_id=id_, result=results.get(id_, "not_found"))
+        results.get(id_, MemberInviteRead(membership_id=id_, result="not_found"))
         for id_ in dict.fromkeys(payload.membership_ids)
     ]
 
 
-def _invite_again(
-    db: Session, tournament: Tournament, m: TournamentMembership, actor: User
-) -> InviteResult | Literal["recently_invited", "not_pending", "outranked"]:
-    if not m.is_pending:
-        return "not_pending"
+def _invite(
+    db: Session,
+    tournament: Tournament,
+    m: TournamentMembership,
+    actor: User,
+    include: set[Literal["guest", "declined"]],
+) -> MemberInviteRead:
+    # Locked until the commit, so of two requests at once, the second sees what the first did.
+    db.refresh(
+        m,
+        ["user_id", "is_guest", "declined_at", "accepted_at"],
+        with_for_update={"key_share": True},
+    )
+    included = m.is_guest and ("declined" if m.is_declined else "guest") in include
+    if not (m.is_pending or included):
+        return MemberInviteRead(membership_id=m.id, result="not_pending")
     try:
         validate_member_target(actor, tournament, m, db)
     except HTTPException:
-        return "outranked"
+        return MemberInviteRead(membership_id=m.id, result="outranked")
     person = audit_person(m)
+    email = person["email"]
+    if included:
+        if email is not None and blocking_suppression(db, email, unsolicited=True):
+            return MemberInviteRead(membership_id=m.id, result="undeliverable")
+        try:
+            result = _invite_guest(db, tournament, m, actor)
+        except HTTPException as exc:
+            return MemberInviteRead(membership_id=m.id, result="cannot_invite", detail=exc.detail)
+        return MemberInviteRead(membership_id=m.id, result=result)
     # Whatever makes someone pending requires an email.
+    assert email is not None
+    if recently_invited(db, tournament.id, email):
+        return MemberInviteRead(membership_id=m.id, result="recently_invited")
+    result = queue_invitation(
+        db,
+        tournament,
+        actor.id,
+        m.id,
+        email=email,
+        name=person["name"] or "",
+        kind="sign_up" if m.is_invited else "sign_in",
+        source="members",
+    )
+    return MemberInviteRead(membership_id=m.id, result=result)
+
+
+def _invite_guest(
+    db: Session, tournament: Tournament, m: TournamentMembership, actor: User
+) -> InviteResult:
+    """Makes a guest pending and queues their invitation. Raises, changing nothing, when they
+    can't be pending."""
+    kind = make_pending(db, m)
+    person = audit_person(m)
+    log_action(
+        db,
+        tournament.id,
+        actor.id,
+        MEMBER_SWITCHED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={**person, "to": "pending"},
+    )
+    # make_pending refuses a person without an email.
     assert person["email"] is not None
-    # Locked until the commit, so of two requests at once, the second sees the first's invitation.
-    db.query(TournamentMembership.id).filter(TournamentMembership.id == m.id).with_for_update(
-        key_share=True
-    ).one()
-    if recently_invited(db, tournament.id, person["email"]):
-        return "recently_invited"
     return queue_invitation(
         db,
         tournament,
@@ -680,8 +717,8 @@ def _invite_again(
         m.id,
         email=person["email"],
         name=person["name"] or "",
-        kind="sign_up" if m.is_invited else "sign_in",
-        source="members",
+        kind=kind,
+        source="switch",
     )
 
 
