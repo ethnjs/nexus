@@ -1,3 +1,4 @@
+import type { ChangeRow } from "@/components/tournament/settings/AuditLogParts";
 import { auditedPrerequisites } from "@/lib/auditLogForms";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import {
@@ -51,6 +52,8 @@ const FIELD_LABELS: Record<string, string> = {
   start: "Start",
   end: "End",
   contents: "Contents",
+  shifts: "Shifts",
+  description: "Description",
   title: "Title",
   status: "Status",
   allow_response_edits: "Members can edit their answers",
@@ -66,14 +69,6 @@ export function eventOf(e: Extra): string {
     name: e.name as string | null,
     division: e.division as string | null,
   });
-}
-
-export function zoneOf(e: Extra, { isSimple }: AuditLogContext): string {
-  return isSimple ? (e.name as string) : `${e.name as string} on ${e.track as string}`;
-}
-
-export function shiftOf(e: Extra, { isSimple }: AuditLogContext): string {
-  return isSimple ? (e.label as string) : `${e.label as string} on ${e.track as string}`;
 }
 
 function dayAndTime(iso: string, timeZone: string): string {
@@ -96,73 +91,73 @@ export function shiftZoneHint(e: Extra, { timeZone }: AuditLogContext): string |
   return time ? zoneHint(timeZone, toDateInput(time as string, timeZone)) : null;
 }
 
-function changedValue(field: string, value: unknown, { timeZone }: AuditLogContext): string {
+function changedValue(field: string, value: unknown, { timeZone }: AuditLogContext): string | null {
   if (field === "prerequisites") return auditedPrerequisites(value);
-  if (Array.isArray(value)) return value.length > 0 ? value.join(", ") : "none";
-  if (value === null || value === undefined || value === "") return "none";
+  if (Array.isArray(value)) return value.length > 0 ? value.join(", ") : null;
+  if (value === null || value === undefined || value === "") return null;
   if (field === "is_public") return value ? "Public" : "Private";
-  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "boolean") return value ? "On" : "Off";
   if (field === "start" || field === "end") return dayAndTime(value as string, timeZone);
   const text = String(value);
   return CAPITALIZED_FIELDS.has(field) ? text[0].toUpperCase() + text.slice(1) : text;
 }
 
-/** "Shifts: added Shift 1, removed Shift 2", for a list worth reading as a difference. */
-function listDifference(label: string, before: string[], after: string[]): string {
+/** What a list gained and lost, or null when only its order changed. */
+function listDifference(before: string[], after: string[]) {
   const added = after.filter((name) => !before.includes(name));
   const removed = before.filter((name) => !after.includes(name));
-  const parts = [
-    ...(added.length > 0 ? [`added ${added.join(", ")}`] : []),
-    ...(removed.length > 0 ? [`removed ${removed.join(", ")}`] : []),
-  ];
-  return `${label}: ${parts.join("; ")}`;
+  return added.length + removed.length > 0 ? { added, removed } : null;
 }
 
-/** An entry's `changes`, a line each. */
-export function changeLines(e: Extra, context: AuditLogContext): string[] {
+/** An entry's `changes`, a row each. */
+export function changeRows(e: Extra, context: AuditLogContext): ChangeRow[] {
   const changes = (e.changes as Change[] | undefined) ?? [];
-  const lines: string[] = [];
+  const rows: ChangeRow[] = [];
 
   const start = changes.find((c) => c.field === "start_date");
   const end = changes.find((c) => c.field === "end_date");
-  if (start || end) {
-    const both = (side: "old" | "new") => {
-      const [from, to] = [start?.[side], end?.[side]] as (string | null | undefined)[];
-      return formatDayRange(from ?? null, to ?? null) ?? "TBD";
-    };
-    if (start && end) lines.push(`Dates: ${both("old")} → ${both("new")}`);
-    else {
-      const [name, change] = start ? ["First day", start] : ["Last day", end as Change];
-      const day = (value: unknown) => (value ? formatDayLabel(value as string) : "TBD");
-      lines.push(`${name}: ${day(change.old)} → ${day(change.new)}`);
-    }
+  if (start && end) {
+    const both = (side: "old" | "new") =>
+      formatDayRange(start[side] as string | null, end[side] as string | null) ?? "TBD";
+    rows.push({ label: "Dates", old: both("old"), new: both("new") });
+  } else if (start || end) {
+    const change = (start ?? end) as Change;
+    const day = (value: unknown) => (value ? formatDayLabel(value as string) : "TBD");
+    rows.push({
+      label: start ? "First day" : "Last day",
+      old: day(change.old),
+      new: day(change.new),
+    });
   }
 
-  for (const change of changes) {
-    const { field, track } = change;
+  for (const { field, track, old, new: value } of changes) {
     if (field === "start_date" || field === "end_date") continue;
-    if (field === "tracks" || field === "contents") {
-      lines.push(
-        listDifference(FIELD_LABELS[field], change.old as string[], change.new as string[]),
-      );
-      continue;
-    }
-    if (field === "description") {
-      const verb = !change.old ? "added" : !change.new ? "removed" : "edited";
-      lines.push(`Description ${verb}`);
-      continue;
-    }
-    if (field === "shifts") {
-      const names = (shifts: unknown) =>
-        (shifts as ShiftRef[]).map((s) => (context.isSimple ? s.label : `${s.label} (${s.track})`));
-      lines.push(listDifference("Shifts", names(change.old), names(change.new)));
-      continue;
-    }
-    const label = FIELD_LABELS[field] ?? field;
     const where = track && !context.isSimple ? ` on ${track}` : "";
-    lines.push(
-      `${label}${where}: ${changedValue(field, change.old, context)} → ${changedValue(field, change.new, context)}`,
-    );
+    const label = `${FIELD_LABELS[field] ?? field}${where}`;
+    if (field === "description") {
+      rows.push({ label, note: !old ? "Added" : !value ? "Removed" : "Edited" });
+      continue;
+    }
+    if (field !== "prerequisites" && (Array.isArray(old) || Array.isArray(value))) {
+      const names = (list: unknown) =>
+        ((list as (string | ShiftRef)[] | null) ?? []).map((item) =>
+          typeof item === "string"
+            ? item
+            : context.isSimple
+              ? item.label
+              : `${item.label} (${item.track})`,
+        );
+      const difference = listDifference(names(old), names(value));
+      if (difference) {
+        rows.push({ label, ...difference });
+        continue;
+      }
+    }
+    rows.push({
+      label,
+      old: changedValue(field, old, context),
+      new: changedValue(field, value, context),
+    });
   }
-  return lines;
+  return rows;
 }

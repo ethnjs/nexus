@@ -158,7 +158,8 @@ def _merge_invite_batches(
 ) -> tuple[list[AuditLogEntry], dict[int, dict[str, Any]]]:
     """The outbox logs one invite_email_sent entry per email, so one request's entries can
     span pages. Keeps each batch's newest entry (among those matching the filters), and
-    returns its extra_data with every recipient of the batch, keyed by entry id."""
+    returns its extra_data with every recipient of the batch, each with its own email's
+    `report`, keyed by entry id."""
     batches = {batch for entry in items if (batch := _invite_batch(entry))}
     if not batches:
         return items, {}
@@ -176,7 +177,11 @@ def _merge_invite_batches(
         batch = _invite_batch(row)
         assert batch is not None and row.extra_data is not None
         newest.setdefault(batch, row.id)
-        recipients.setdefault(batch, []).extend(row.extra_data.get("recipients", []))
+        report = row.extra_data.get("report")
+        recipients.setdefault(batch, []).extend(
+            {**recipient, "report": report} if report else recipient
+            for recipient in row.extra_data.get("recipients", [])
+        )
     kept: list[AuditLogEntry] = []
     merged: dict[int, dict[str, Any]] = {}
     for entry in items:

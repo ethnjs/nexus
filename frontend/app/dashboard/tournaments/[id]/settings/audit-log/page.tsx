@@ -2,6 +2,7 @@
 
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
 import { EmailsTab } from "@/components/tournament/settings/EmailsTab";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
@@ -19,6 +20,9 @@ import {
   type AuditLogPage,
   type AuditLogParams,
   auditLogApi,
+  type PersonRef,
+  type Role,
+  rolesApi,
 } from "@/lib/api";
 import {
   ACTION_LABELS,
@@ -27,11 +31,16 @@ import {
   describeAuditLogRow,
 } from "@/lib/auditLog";
 import { groupAuditLogEntries } from "@/lib/auditLogGroups";
-import { personName } from "@/lib/personDisplay";
+import { type AuditLogTone, auditLogIcon } from "@/lib/auditLogIcons";
+import { nameParts, personName } from "@/lib/personDisplay";
+import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
+import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useMyMembership } from "@/lib/useMyMembership";
 import { useTournament } from "@/lib/useTournament";
+import styles from "./audit-log.module.css";
 
 const PAGE_SIZE = 200;
 const MIN_NEW_ROWS = 25;
@@ -60,19 +69,64 @@ async function loadMoreRows(
   return { items, next_before_id };
 }
 
-function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: boolean }) {
+const ICON_COLORS: Record<AuditLogTone, { color: string; background: string }> = {
+  added: { color: "var(--color-success)", background: "var(--color-success-subtle)" },
+  removed: { color: "var(--color-danger)", background: "var(--color-danger-subtle)" },
+  neutral: { color: "var(--color-text-secondary)", background: "var(--color-accent-subtle)" },
+};
+
+function ActorName({ entry, onOpen }: { entry: AuditLogEntry; onOpen?: () => void }) {
+  const name = (
+    <span
+      // The panel shows the address, so only names that can't open one carry it.
+      title={onOpen ? undefined : (entry.actor_email ?? undefined)}
+      style={{ display: "inline-flex", alignItems: "center", gap: "5px", verticalAlign: "bottom" }}
+    >
+      <AvatarCircle
+        user={entry.actor.user_id === null ? nameParts(entry.actor_name) : entry.actor}
+        size="2xs"
+      />
+      <strong>{auditActorName(entry)}</strong>
+    </span>
+  );
+  if (!onOpen) return name;
+  return (
+    <button
+      type="button"
+      className={styles.actor}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen();
+      }}
+    >
+      {name}
+    </button>
+  );
+}
+
+function AuditLogRow({
+  entries,
+  isLast,
+  onOpenMember,
+}: {
+  entries: AuditLogEntry[];
+  isLast: boolean;
+  /** Opens the actor's member panel. Omit when the viewer can't see members. */
+  onOpenMember?: (actor: PersonRef) => void;
+}) {
   const [entry] = entries;
   const [hovered, setHovered] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const { timeZone, isSimple } = useTournament();
   const { summary, details, hideActor } = describeAuditLogRow(entries, { timeZone, isSimple });
-  const hasDetails = !!details && details.length > 0;
+  const [Icon, tone] = auditLogIcon(entry);
+  const label = ACTION_LABELS[entry.action] ?? entry.action;
 
   return (
     <div
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      onClick={() => hasDetails && setExpanded((v) => !v)}
+      onClick={() => details && setExpanded((v) => !v)}
       style={{
         display: "flex",
         alignItems: "flex-start",
@@ -81,7 +135,8 @@ function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: bo
         borderBottom: isLast ? "none" : "1px solid var(--color-border)",
         background: hovered ? "var(--color-bg)" : "transparent",
         transition: "background 100ms ease",
-        cursor: hasDetails ? "pointer" : "default",
+        cursor: details ? "pointer" : "default",
+        fontFamily: "var(--font-sans)",
       }}
     >
       <div
@@ -90,90 +145,75 @@ function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: bo
           alignItems: "center",
           justifyContent: "center",
           width: "16px",
-          height: "22px",
+          height: "24px",
           flexShrink: 0,
           color: "var(--color-text-tertiary)",
         }}
       >
-        {hasDetails && (
+        {details && (
           <IconChevronRight
             size={12}
             style={{ transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
           />
         )}
       </div>
-      {hideActor ? (
-        <div style={{ width: "28px", flexShrink: 0 }} />
-      ) : (
-        <AvatarCircle user={entry.actor} size="sm" />
-      )}
+      <div
+        role="img"
+        aria-label={label}
+        title={label}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "24px",
+          height: "24px",
+          borderRadius: "50%",
+          flexShrink: 0,
+          ...ICON_COLORS[tone],
+        }}
+      >
+        <Icon size={12} />
+      </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <p
+        <div
           style={{
-            fontFamily: "var(--font-sans)",
             fontSize: "13px",
+            lineHeight: "24px",
             color: "var(--color-text-primary)",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
+            overflowWrap: "break-word",
           }}
         >
-          {hideActor ? (
-            summary
-          ) : (
+          {!hideActor && (
             <>
-              <strong>{auditActorName(entry)}</strong>
-              {entry.actor_email && (
-                <span style={{ marginLeft: "6px", color: "var(--color-text-tertiary)" }}>
-                  {entry.actor_email}
-                </span>
-              )}{" "}
-              — {summary}
+              <ActorName
+                entry={entry}
+                onOpen={
+                  onOpenMember && entry.actor.membership_id !== null
+                    ? () => onOpenMember(entry.actor)
+                    : undefined
+                }
+              />{" "}
             </>
           )}
-        </p>
-        <span
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "11px",
-            fontWeight: 600,
-            textTransform: "uppercase",
-            letterSpacing: "0.06em",
-            color: "var(--color-text-tertiary)",
-          }}
-        >
-          {ACTION_LABELS[entry.action] ?? entry.action}
-        </span>
-
-        {expanded && hasDetails && (
-          <ol
+          {summary}
+        </div>
+        {expanded && details && (
+          <div
             style={{
-              margin: "8px 0 0",
-              paddingLeft: "18px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "4px",
+              margin: "8px 0 4px",
+              fontSize: "12px",
+              lineHeight: "20px",
+              color: "var(--color-text-secondary)",
             }}
           >
-            {details.map((d, i) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: an entry's details are static and never reordered
-                key={i}
-                style={{
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "12px",
-                  color: "var(--color-text-secondary)",
-                }}
-              >
-                {d}
-              </li>
-            ))}
-          </ol>
+            {details}
+          </div>
         )}
       </div>
       <span
         style={{
-          fontFamily: "var(--font-sans)",
           fontSize: "12px",
+          lineHeight: "24px",
           color: "var(--color-text-tertiary)",
           whiteSpace: "nowrap",
           flexShrink: 0,
@@ -205,6 +245,62 @@ export default function AuditLogSettingsPage() {
   const [userFilter, setUserFilter] = useState("");
   // Changes with the filters, so a load they interrupted is dropped.
   const loadId = useRef(0);
+
+  const { canManageMembers, isArchived, canTouchRole, canGrantRole, canEditMember } =
+    useMemberRoleLock();
+  const { selectedTournament } = useTournament();
+  const { setPanel, clearPanel } = useSetLayoutPanel();
+  // Beside the panel, a narrower window would leave the log too thin to read.
+  const panelCovers = useMediaQuery("(max-width: 1279px)");
+  const [openMember, setOpenMember] = useState<PersonRef | null>(null);
+  const [roles, setRoles] = useState<Role[]>([]);
+
+  useEffect(() => {
+    if (!canManageMembers) return;
+    rolesApi
+      .list(tournamentId)
+      .then(setRoles)
+      .catch(() => setRoles([]));
+  }, [tournamentId, canManageMembers]);
+
+  useEffect(() => {
+    if (!openMember || openMember.membership_id === null) {
+      clearPanel();
+      return;
+    }
+    const panel = (
+      <MemberPanel
+        key={openMember.membership_id}
+        tournamentId={tournamentId}
+        membershipId={openMember.membership_id}
+        allRoles={roles}
+        canTouchRole={canTouchRole}
+        canGrantRole={canGrantRole}
+        canEditMember={canEditMember}
+        collectIsOver18={!!selectedTournament?.collect_is_over_18}
+        collectIsOver21={!!selectedTournament?.collect_is_over_21}
+        isArchived={isArchived}
+        isSelf={currentUser?.id === openMember.user_id}
+        onClose={() => setOpenMember(null)}
+      />
+    );
+    if (panelCovers) setPanel(panel, MEMBER_PANEL_WIDTH);
+    else setPanel(null, 0, { content: panel, width: MEMBER_PANEL_WIDTH });
+  }, [
+    openMember,
+    panelCovers,
+    tournamentId,
+    roles,
+    canTouchRole,
+    canGrantRole,
+    canEditMember,
+    selectedTournament,
+    isArchived,
+    currentUser?.id,
+    setPanel,
+    clearPanel,
+  ]);
+  useEffect(() => clearPanel, [clearPanel]);
 
   useEffect(() => {
     if (!canViewAuditLog) return;
@@ -360,7 +456,12 @@ export default function AuditLogSettingsPage() {
             <>
               <Card radius="lg" style={{ padding: "8px 12px" }}>
                 {rows.map((row, i) => (
-                  <AuditLogRow key={row[0].id} entries={row} isLast={i === rows.length - 1} />
+                  <AuditLogRow
+                    key={row[0].id}
+                    entries={row}
+                    isLast={i === rows.length - 1}
+                    onOpenMember={canManageMembers ? setOpenMember : undefined}
+                  />
                 ))}
               </Card>
 

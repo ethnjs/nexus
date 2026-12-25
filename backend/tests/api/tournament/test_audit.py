@@ -155,18 +155,22 @@ def test_list_audit_log_paging_walks_every_entry_once(client, td_user, td_tourna
 def test_list_audit_log_shows_an_invite_batch_once_with_every_recipient(
     client, td_user, td_tournament, db
 ):
-    def invite(email):
+    def invite(email, **extra):
         return _log(
             db,
             td_tournament.id,
             td_user.id,
             INVITE_EMAIL_SENT,
-            extra_data={"batch": "b1", "recipients": [{"email": email, "status": "sent"}]},
+            extra_data={
+                "batch": "b1",
+                "recipients": [{"email": email, "status": "sent"}],
+                **extra,
+            },
         )
 
     older = _log(db, td_tournament.id, td_user.id)
     invite("a@example.com")
-    invite("b@example.com")
+    invite("b@example.com", report="bounce")
     newer = _log(db, td_tournament.id, td_user.id)
     newest_invite = invite("c@example.com")
     login(client, "td@test.com", "tdpass")
@@ -186,10 +190,10 @@ def test_list_audit_log_shows_an_invite_batch_once_with_every_recipient(
             break
 
     assert [i["id"] for i in seen] == [newest_invite.id, newer.id, older.id]
-    assert [r["email"] for r in seen[0]["extra_data"]["recipients"]] == [
-        "c@example.com",
-        "b@example.com",
-        "a@example.com",
+    assert [(r["email"], r.get("report")) for r in seen[0]["extra_data"]["recipients"]] == [
+        ("c@example.com", None),
+        ("b@example.com", "bounce"),
+        ("a@example.com", None),
     ]
 
 

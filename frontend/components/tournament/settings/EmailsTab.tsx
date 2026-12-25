@@ -2,8 +2,8 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { CreatorHoverCard } from "@/components/tournament/CreatorHoverCard";
+import { EmailStatusBadge } from "@/components/tournament/settings/EmailStatusBadge";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -13,7 +13,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import table from "@/components/ui/Table.module.css";
 import { ApiError, auditLogApi, type TournamentEmail } from "@/lib/api";
 import { CodeBadge } from "@/lib/auditLog";
-import { personName } from "@/lib/personDisplay";
+import { nameParts, personName } from "@/lib/personDisplay";
 import { stickyHeader } from "@/lib/stickyHeader";
 import { formatDateTime } from "@/lib/timeFormat";
 
@@ -34,35 +34,6 @@ const CELL_TEXT = {
   fontFamily: "var(--font-sans)",
   fontSize: "13px",
   color: "var(--color-text-secondary)",
-} as const;
-
-const STATUS_BADGES = {
-  queued: {
-    variant: "pending",
-    label: "Queued",
-    title: "Waiting to go out. Its time is when it was queued.",
-  },
-  sent: {
-    variant: "confirmed",
-    label: "Sent",
-    title: "Accepted by the email provider. It can still bounce.",
-  },
-  failed: {
-    variant: "declined",
-    label: "Failed",
-    title:
-      "It couldn't be sent: the address bounced or reported spam before, the invite was turned off, or the email provider refused it.",
-  },
-  bounced: {
-    variant: "declined",
-    label: "Bounced",
-    title: "The address refused the email. NEXUS won't email it again.",
-  },
-  complained: {
-    variant: "warning",
-    label: "Spam",
-    title: "The recipient reported it as spam. NEXUS won't email them any more invites.",
-  },
 } as const;
 
 /** What the email was for, as a line of text and an optional second line. */
@@ -100,27 +71,16 @@ function TwoLines({ primary, secondary }: { primary: ReactNode; secondary: strin
 
 function EmailRow({ email }: { email: TournamentEmail }) {
   const purpose = describePurpose(email);
-  const badge = STATUS_BADGES[email.status];
-  // The name is saved whole, so its first and last words give the initials.
-  const nameWords = email.name?.trim().split(/\s+/) ?? [];
   return (
     <div className={table.row}>
       <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
-        <AvatarCircle
-          user={{
-            first_name: nameWords[0],
-            last_name: nameWords.length > 1 ? nameWords.at(-1) : null,
-          }}
-          size="xs"
-        />
+        <AvatarCircle user={nameParts(email.name)} size="xs" />
         <TwoLines
           primary={email.name || email.email || "Address not recorded"}
           secondary={email.name ? email.email : null}
         />
       </div>
-      <Badge variant={badge.variant} title={badge.title} style={{ justifySelf: "start" }}>
-        {badge.label}
-      </Badge>
+      <EmailStatusBadge status={email.status} />
       <TwoLines
         primary={
           <>

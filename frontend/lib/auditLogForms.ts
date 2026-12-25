@@ -1,3 +1,4 @@
+import type { ChangeRow } from "@/components/tournament/settings/AuditLogParts";
 import type { TournamentFormPrerequisites } from "@/lib/api";
 import { prerequisiteSummary } from "@/lib/forms/prerequisites";
 
@@ -23,21 +24,17 @@ export function auditedPrerequisites(value: unknown): string {
 export function formStatusChange(e: Extra): string | null {
   const changes = (e.changes as { field: string; old: unknown; new: unknown }[] | undefined) ?? [];
   if (changes.length !== 1 || changes[0].field !== "status") return null;
-  if (changes[0].new === "published") return "Published";
-  if (changes[0].new === "archived") return "Archived";
-  return changes[0].old === "archived" ? "Unarchived" : "Unpublished";
+  if (changes[0].new === "published") return "published";
+  if (changes[0].new === "archived") return "archived";
+  return changes[0].old === "archived" ? "unarchived" : "unpublished";
 }
 
-/** A save of a form's questions, a line for each kind of change. */
-export function questionLines(e: Extra): string[] {
-  const line = (label: string, questions: unknown) => {
-    const names = questions as string[];
-    return names.length > 0 ? [`${label} ${names.length}: ${names.join(", ")}`] : [];
-  };
+/** A save of a form's questions, a row for each kind of change. */
+export function questionRows(e: Extra): ChangeRow[] {
+  const [added, changed, removed] = [e.added, e.changed, e.removed] as string[][];
   return [
-    ...line("Added", e.added),
-    ...line("Changed", e.changed),
-    ...line("Removed", e.removed),
-    ...(e.reordered ? ["Changed the order"] : []),
+    ...(added.length + removed.length > 0 ? [{ label: "Questions", added, removed }] : []),
+    ...(changed.length > 0 ? [{ label: "Edited", values: changed }] : []),
+    ...(e.reordered ? [{ label: "Order", note: "Changed" }] : []),
   ];
 }
