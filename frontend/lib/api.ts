@@ -2616,11 +2616,12 @@ export interface ImportReport {
   existing_users: number;
   new_memberships: number;
   overwritten_responses: number;
-  /** Who `sendEmails` emails (or would): only people the import adds to the tournament. */
+  /** How many of the `invited` people are asked to sign up, and how many to sign in. */
   sign_up_emails: number;
   sign_in_emails: number;
   problems: ImportProblem[];
   people: ImportPerson[];
+  held_back: ImportHeldBack[];
   /** A dry run's members-panel reads by row number, for a sample of people or the one asked for. */
   member_previews: Record<number, MembershipFull>;
 }
@@ -2635,6 +2636,20 @@ export interface ImportPerson {
   new_member: boolean;
   guest: boolean;
   replaces_response: boolean;
+  /** The import emails them an invitation. */
+  invited: boolean;
+}
+
+/** Someone the import adds or invites only when `addBack` has their key. Otherwise a decliner
+ *  stays a guest, and anyone else's row is skipped. */
+export interface ImportHeldBack {
+  key: string;
+  row: number;
+  /** Null for a guest row without one. */
+  email: string | null;
+  name: string;
+  reason: "declined" | "removed" | "left";
+  added: boolean;
 }
 
 /** A file upload or a Google Sheets link: where an import reads its rows. */
@@ -2680,11 +2695,11 @@ export const importsApi = {
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
   run: (
     formId: string,
-    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewRow?: number },
+    body: { dryRun: boolean; addBack?: Iterable<string>; file?: File | null; previewRow?: number },
   ) => {
     const data = new FormData();
     data.append("dry_run", String(body.dryRun));
-    data.append("send_emails", String(!!body.sendEmails));
+    for (const key of body.addBack ?? []) data.append("add_back", key);
     if (body.file) data.append("file", body.file);
     if (body.previewRow !== undefined) data.append("preview_row", String(body.previewRow));
     return api.post<ImportReport>(`/forms/${formId}/import/`, data);

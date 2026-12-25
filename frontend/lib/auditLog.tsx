@@ -606,7 +606,7 @@ const DESCRIBERS: Record<
     const invited = (e.invited_user_ids as number[]).length;
     const emailed = (e.emailed as string[]).length;
     const details = [
-      invited > 0 ? `${invited} invited` : null,
+      invited > 0 ? `${invited} new ${invited === 1 ? "account" : "accounts"}` : null,
       emailed > 0 ? `${emailed} emailed` : null,
     ].filter(Boolean);
     return {
