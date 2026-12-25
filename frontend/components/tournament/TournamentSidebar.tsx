@@ -10,7 +10,7 @@ import {
   IconDiscord,
   IconEvents,
   IconForms,
-  IconHistory,
+  IconGavel,
   IconHome,
   IconInvite,
   IconLocation,
@@ -29,7 +29,7 @@ const SETTINGS_ICONS: Record<SettingsPageKey, ReactNode> = {
   roles: <IconUserShield />,
   invites: <IconInvite size={18} />,
   discord: <IconDiscord size={18} variant="current" />,
-  "audit-log": <IconHistory />,
+  "audit-log": <IconGavel size={18} />,
 };
 
 interface TournamentSidebarProps {
