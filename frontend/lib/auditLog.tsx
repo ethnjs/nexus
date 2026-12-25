@@ -11,6 +11,7 @@ import {
   shiftZoneHint,
   zoneOf,
 } from "@/lib/auditLogChanges";
+import { formStatusChange, questionLines } from "@/lib/auditLogForms";
 import type { GroupedAction } from "@/lib/auditLogGroups";
 import { externalRoleLabel, externalSystemFor } from "@/lib/exports/externalSystems";
 import { personName } from "@/lib/personDisplay";
@@ -47,7 +48,21 @@ export const ALL_AUDIT_ACTIONS = [
   "assignment_created",
   "assignment_updated",
   "assignment_deleted",
+  "building_created",
+  "building_updated",
+  "building_deleted",
+  "room_created",
+  "room_updated",
+  "room_deleted",
+  "form_created",
+  "form_updated",
+  "form_questions_updated",
+  "form_question_deleted",
+  "form_deleted",
   "form_response_deleted",
+  "onboarding_form_added",
+  "onboarding_form_removed",
+  "onboarding_reordered",
   "discord_server_linked",
   "discord_server_unlinked",
   "discord_settings_updated",
@@ -61,6 +76,7 @@ export const ALL_AUDIT_ACTIONS = [
   "membership_declined",
   "member_details_updated",
   "member_switched",
+  "member_roles_updated",
   "member_invite_sent",
   "data_exported",
 ] as const;
@@ -97,7 +113,21 @@ export const ACTION_LABELS: Record<string, string> = {
   assignment_created: "Assigned",
   assignment_updated: "Assignment changed",
   assignment_deleted: "Unassigned",
+  building_created: "Building added",
+  building_updated: "Building edited",
+  building_deleted: "Building deleted",
+  room_created: "Room added",
+  room_updated: "Room edited",
+  room_deleted: "Room deleted",
+  form_created: "Form created",
+  form_updated: "Form edited",
+  form_questions_updated: "Form questions edited",
+  form_question_deleted: "Form question deleted",
+  form_deleted: "Form deleted",
   form_response_deleted: "Response deleted",
+  onboarding_form_added: "Onboarding form added",
+  onboarding_form_removed: "Onboarding form removed",
+  onboarding_reordered: "Onboarding reordered",
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
   discord_settings_updated: "Discord settings changed",
@@ -111,6 +141,7 @@ export const ACTION_LABELS: Record<string, string> = {
   membership_declined: "Membership declined",
   member_details_updated: "Member details edited",
   member_switched: "Member switched",
+  member_roles_updated: "Member roles changed",
   member_invite_sent: "Member invite sent",
   data_exported: "Data exported",
 };
@@ -701,6 +732,77 @@ const DESCRIBERS: Record<
   assignment_updated: (e, _entry, context) => describeAssignment(e, context),
   assignment_deleted: (e, _entry, context) => describeAssignment(e, context),
 
+  building_created: (e, _entry, { isSimple }) => ({
+    summary: `Added building ${e.name as string}`,
+    details: isSimple ? undefined : [`Tracks: ${(e.tracks as string[]).join(", ")}`],
+  }),
+
+  building_updated: (e, _entry, context) => ({
+    summary: `Edited building ${e.name as string}`,
+    details: changeLines(e, context),
+  }),
+
+  building_deleted: (e) => {
+    const [rooms, cleared] = [e.rooms as number, e.locations_cleared as number];
+    const details = [
+      ...(rooms > 0 ? [`Rooms deleted with it: ${rooms}`] : []),
+      ...(cleared > 0 ? [`Event locations cleared: ${cleared}`] : []),
+    ];
+    return {
+      summary: `Deleted building ${e.name as string}`,
+      details: details.length > 0 ? details : undefined,
+    };
+  },
+
+  room_created: (e) => ({ summary: `Added room ${roomOf(e)}` }),
+
+  room_updated: (e, _entry, context) => ({
+    summary: `Edited room ${roomOf(e)}`,
+    details: changeLines(e, context),
+  }),
+
+  room_deleted: (e) => ({ summary: `Deleted room ${roomOf(e)}` }),
+
+  form_created: (e) => ({
+    summary: `Created ${e.kind === "import" ? "import form" : "form"} ${e.form_name as string}`,
+  }),
+
+  form_updated: (e, _entry, context) => {
+    const status = formStatusChange(e);
+    return status
+      ? { summary: `${status} form ${e.form_name as string}` }
+      : { summary: `Edited form ${e.form_name as string}`, details: changeLines(e, context) };
+  },
+
+  form_questions_updated: (e) => ({
+    summary: `Edited the questions of ${e.form_name as string}`,
+    details: questionLines(e),
+  }),
+
+  form_question_deleted: (e) => {
+    const answers = e.answers as number;
+    return {
+      summary: `Deleted a question from ${e.form_name as string} for good${answers > 0 ? `, with its ${answers} ${answers === 1 ? "answer" : "answers"}` : ""}`,
+      details: [e.question as string],
+    };
+  },
+
+  form_deleted: (e) => ({ summary: `Deleted form ${e.form_name as string}` }),
+
+  onboarding_form_added: (e) => ({ summary: `Added ${e.form_name as string} to onboarding` }),
+
+  onboarding_form_removed: (e) => ({
+    summary: `Removed ${e.form_name as string} from onboarding`,
+  }),
+
+  onboarding_reordered: (e) => ({
+    summary: "Changed the order of the onboarding forms",
+    details: [
+      `Before: ${(e.before as string[]).join(", ")}`,
+      `After: ${(e.after as string[]).join(", ")}`,
+    ],
+  }),
+
   form_response_deleted: (e) => ({
     summary: `Deleted ${e.respondent_name as string}'s response to ${e.form_name as string}`,
   }),
@@ -794,6 +896,8 @@ const DESCRIBERS: Record<
         : `Asked ${switchedPerson(e, "a guest")} to make an account and accept${e.emailed ? ", by email" : ""}`,
   }),
 
+  member_roles_updated: (e, _entry, context) => describeRoleChange(e, context),
+
   membership_declined: () => ({
     summary: "Declined the invitation to join",
   }),
@@ -846,6 +950,27 @@ function joinDetails(e: Record<string, unknown>): string[] {
     ...(e.label ? [`Label: ${e.label as string}`] : []),
     ...(roles.length > 0 ? [`Roles: ${roles.join(", ")}`] : []),
   ];
+}
+
+function roomOf(e: Record<string, unknown>): string {
+  return `${e.building as string} ${e.name as string}`;
+}
+
+function describeRoleChange(
+  e: Record<string, unknown>,
+  { isSimple }: AuditLogContext,
+): { summary: string; details?: string[] } {
+  const person = assignedPerson(e);
+  const [added, removed] = [e.added as string[], e.removed as string[]];
+  const scope = isSimple ? "" : e.track ? ` on ${e.track as string}` : " for the whole tournament";
+  const named = (roles: string[]) =>
+    `the ${roles.length === 1 ? "role" : "roles"} ${roles.join(", ")}`;
+  if (removed.length === 0) return { summary: `Gave ${person} ${named(added)}${scope}` };
+  if (added.length === 0) return { summary: `Took ${named(removed)} from ${person}${scope}` };
+  return {
+    summary: `Changed ${person}'s roles${scope}`,
+    details: [`Added: ${added.join(", ")}`, `Removed: ${removed.join(", ")}`],
+  };
 }
 
 const DISCORD_SETTING_LABELS: Record<string, string> = {
@@ -923,6 +1048,22 @@ const GROUP_SUMMARIES: Record<
   zone_updated: (_e, count) => `Edited ${count} zones`,
   zone_deleted: (_e, count) => `Deleted ${count} zones`,
 
+  building_created: (_e, count) => `Added ${count} buildings`,
+  building_updated: (_e, count) => `Edited ${count} buildings`,
+  building_deleted: (_e, count) => `Deleted ${count} buildings`,
+  room_created: (e, count) => `Added ${count} rooms to ${e.building as string}`,
+  room_updated: (e, count) => `Edited ${count} rooms in ${e.building as string}`,
+  room_deleted: (e, count) => `Deleted ${count} rooms from ${e.building as string}`,
+
+  form_updated: (e) => `Edited form ${e.form_name as string}`,
+  form_questions_updated: (e, count) =>
+    `Edited the questions of ${e.form_name as string} ${count} times`,
+  onboarding_form_added: (_e, count) => `Added ${count} forms to onboarding`,
+  onboarding_form_removed: (_e, count) => `Removed ${count} forms from onboarding`,
+
+  member_roles_updated: (e, count) =>
+    count === 1 ? `Changed ${assignedPerson(e)}'s roles` : `Changed the roles of ${count} people`,
+
   assignment_created: (e, count) => `Assigned ${assignedPeople(e, count)}`,
   assignment_updated: (e, count) =>
     count === 1
@@ -954,6 +1095,25 @@ function groupLine(entry: AuditLogEntry, context: AuditLogContext): string {
       const { summary, details } = describeAssignment(e, context);
       return details ? `${summary}: ${details.join("; ")}` : summary;
     }
+    case "building_created":
+    case "building_deleted":
+    case "room_created":
+    case "room_deleted":
+      return e.name as string;
+    case "building_updated":
+    case "room_updated":
+      return `${e.name as string}: ${changeLines(e, context).join("; ")}`;
+    case "form_updated":
+      return changeLines(e, context).join("; ");
+    case "form_questions_updated":
+      return questionLines(e).join("; ");
+    case "onboarding_form_added":
+    case "onboarding_form_removed":
+      return e.form_name as string;
+    case "member_roles_updated": {
+      const { summary, details } = describeRoleChange(e, context);
+      return details ? `${summary}: ${details.join("; ")}` : summary;
+    }
     case "shift_updated":
       return `${shiftOf(e, context)}: ${changeLines(e, context).join("; ")}`;
     default:
@@ -964,10 +1124,18 @@ function groupLine(entry: AuditLogEntry, context: AuditLogContext): string {
 function describeEntries(entries: AuditLogEntry[], context: AuditLogContext): AuditLogDescription {
   const [newest] = entries;
   if (entries.length === 1) return describeAuditLogEntry(newest, context);
-  const isEdit = ["event_updated", "shift_updated", "zone_updated"].includes(newest.action);
-  const isAssignment = newest.action.startsWith("assignment_");
+  const isEdit = [
+    "event_updated",
+    "shift_updated",
+    "zone_updated",
+    "building_updated",
+    "room_updated",
+  ].includes(newest.action);
+  const countsPeople =
+    newest.action.startsWith("assignment_") || newest.action === "member_roles_updated";
   const targets = new Set(entries.map((entry) => entry.target_id));
-  // The panels save each field as it's edited, so one event, shift or zone can fill a group.
+  // The panels save each field as it's edited, so one event, shift, zone, building, or
+  // room can fill a group.
   if (isEdit && targets.size === 1) {
     return {
       ...describeAuditLogEntry(newest, context),
@@ -976,7 +1144,7 @@ function describeEntries(entries: AuditLogEntry[], context: AuditLogContext): Au
   }
   const summary = GROUP_SUMMARIES[newest.action as GroupedAction](
     newest.extra_data ?? {},
-    isEdit || isAssignment ? targets.size : entries.length,
+    isEdit || countsPeople ? targets.size : entries.length,
   );
   const failed = entries.filter((entry) => entry.extra_data?.status === "failed").length;
   return {

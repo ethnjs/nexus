@@ -45,7 +45,21 @@ ZONE_DELETED = "zone_deleted"
 ASSIGNMENT_CREATED = "assignment_created"
 ASSIGNMENT_UPDATED = "assignment_updated"
 ASSIGNMENT_DELETED = "assignment_deleted"
+BUILDING_CREATED = "building_created"
+BUILDING_UPDATED = "building_updated"
+BUILDING_DELETED = "building_deleted"
+ROOM_CREATED = "room_created"
+ROOM_UPDATED = "room_updated"
+ROOM_DELETED = "room_deleted"
+FORM_CREATED = "form_created"
+FORM_UPDATED = "form_updated"
+FORM_QUESTIONS_UPDATED = "form_questions_updated"
+FORM_QUESTION_DELETED = "form_question_deleted"
+FORM_DELETED = "form_deleted"
 FORM_RESPONSE_DELETED = "form_response_deleted"
+ONBOARDING_FORM_ADDED = "onboarding_form_added"
+ONBOARDING_FORM_REMOVED = "onboarding_form_removed"
+ONBOARDING_REORDERED = "onboarding_reordered"
 DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
 DISCORD_SETTINGS_UPDATED = "discord_settings_updated"
@@ -59,6 +73,7 @@ MEMBERSHIP_ACCEPTED = "membership_accepted"
 MEMBERSHIP_DECLINED = "membership_declined"
 MEMBER_DETAILS_UPDATED = "member_details_updated"
 MEMBER_SWITCHED = "member_switched"
+MEMBER_ROLES_UPDATED = "member_roles_updated"
 MEMBER_INVITE_SENT = "member_invite_sent"
 DATA_EXPORTED = "data_exported"
 
@@ -92,7 +107,21 @@ ALL_ACTIONS: list[str] = [
     ASSIGNMENT_CREATED,
     ASSIGNMENT_UPDATED,
     ASSIGNMENT_DELETED,
+    BUILDING_CREATED,
+    BUILDING_UPDATED,
+    BUILDING_DELETED,
+    ROOM_CREATED,
+    ROOM_UPDATED,
+    ROOM_DELETED,
+    FORM_CREATED,
+    FORM_UPDATED,
+    FORM_QUESTIONS_UPDATED,
+    FORM_QUESTION_DELETED,
+    FORM_DELETED,
     FORM_RESPONSE_DELETED,
+    ONBOARDING_FORM_ADDED,
+    ONBOARDING_FORM_REMOVED,
+    ONBOARDING_REORDERED,
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,
     DISCORD_SETTINGS_UPDATED,
@@ -106,6 +135,7 @@ ALL_ACTIONS: list[str] = [
     MEMBERSHIP_DECLINED,
     MEMBER_DETAILS_UPDATED,
     MEMBER_SWITCHED,
+    MEMBER_ROLES_UPDATED,
     MEMBER_INVITE_SENT,
     DATA_EXPORTED,
 ]

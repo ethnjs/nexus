@@ -85,6 +85,17 @@ def places_by_member(rows: list[TournamentTrackAssignment]) -> dict[int, list[di
     return places
 
 
+def audit_person(membership: TournamentMembership) -> dict:
+    """The member as staff see them, for an audit entry: a pending member's account stays
+    hidden."""
+    person = membership.member_user
+    assert person is not None
+    return {
+        "name": f"{person.first_name or ''} {person.last_name or ''}".strip(),
+        "email": person.email,
+    }
+
+
 def log_assignment(
     db: Session,
     tournament_id: int,
@@ -104,9 +115,6 @@ def log_assignment(
         action, places = ASSIGNMENT_DELETED, {"removed": removed}
     else:
         action, places = ASSIGNMENT_UPDATED, {"removed": removed, "added": added}
-    # As staff see them: a pending member's account stays hidden.
-    person = membership.member_user
-    assert person is not None
     log_action(
         db,
         tournament_id,
@@ -114,11 +122,7 @@ def log_assignment(
         action,
         target_type="membership",
         target_id=membership.id,
-        extra_data={
-            "name": f"{person.first_name or ''} {person.last_name or ''}".strip(),
-            "email": person.email,
-            **places,
-        },
+        extra_data={**audit_person(membership), **places},
     )
 
 

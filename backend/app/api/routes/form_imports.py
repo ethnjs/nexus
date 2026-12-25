@@ -33,9 +33,12 @@ from app.core.form.validation import FormFieldValidationError, validate_field_co
 from app.core.tournament import get_tournament, require_not_archived
 from app.core.tournament.audit import (
     ACCOUNT_CREATED,
+    FORM_CREATED,
     FORM_IMPORTED,
+    FORM_UPDATED,
     MEMBER_ADDED,
     MEMBER_SWITCHED,
+    changed_fields,
     log_action,
 )
 from app.core.tournament.display_config import MEMBERS_PANEL
@@ -282,6 +285,14 @@ def create_import_form(
                 import_mapping=inferred_field.import_mapping.model_dump(exclude_none=True),
             )
         )
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        FORM_CREATED,
+        target_type="form",
+        extra_data={"form_id": form.id, "form_name": form.name, "kind": form.kind},
+    )
     db.commit()
     db.refresh(form)
     return form
@@ -349,6 +360,7 @@ def update_import_settings(
     require_form_editable(form)
     assert form.import_source is not None
     source = ImportSource.model_validate(form.import_source)
+    before = {"as_guests": source.as_guests, "sheet_tab": source.sheet_tab}
     if payload.as_guests is not None:
         source.as_guests = payload.as_guests
     if payload.sheet_tab is not None:
@@ -367,6 +379,17 @@ def update_import_settings(
                 raise _unprocessable(e) from e
             source.headers = table.headers
     form.import_source = source.model_dump(exclude_none=True)
+    changes = changed_fields(before, {"as_guests": source.as_guests, "sheet_tab": source.sheet_tab})
+    if changes:
+        assert form.tournament_id is not None
+        log_action(
+            db,
+            form.tournament_id,
+            current_user.id,
+            FORM_UPDATED,
+            target_type="form",
+            extra_data={"form_id": form.id, "form_name": form.name, "changes": changes},
+        )
     db.commit()
     return _settings(db, form)
 

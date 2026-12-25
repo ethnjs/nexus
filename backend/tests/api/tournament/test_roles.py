@@ -1236,3 +1236,26 @@ def test_update_role_saves_manage_discord(client, td_user, td_tournament, db):
     assert response.json()["permissions"] == ["manage_discord"]
     db.expire_all()
     assert db.get(TournamentRole, role_id).permissions == ["manage_discord"]
+
+
+def test_changing_a_members_roles_is_one_entry(client, td_user, td_tournament, other_user, db):
+    membership = grant_role(db, td_tournament, other_user, "Volunteer")
+    body = {
+        "add": [get_role_id(db, td_tournament.id, "Test Writer")],
+        "remove": [get_role_id(db, td_tournament.id, "Volunteer")],
+        "track_id": primary_track_id(db, td_tournament.id),
+    }
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/members/{membership.id}/roles/"
+    for _ in range(2):
+        assert client.patch(url, json=body).status_code == 200
+
+    [entry] = db.query(AuditLogEntry).filter_by(action="member_roles_updated")
+    assert entry.target_id == membership.id
+    assert entry.extra_data == {
+        "name": f"{other_user.first_name} {other_user.last_name}",
+        "email": "other@test.com",
+        "track": "Main",
+        "added": ["Test Writer"],
+        "removed": ["Volunteer"],
+    }

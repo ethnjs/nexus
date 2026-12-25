@@ -1,3 +1,4 @@
+import { auditedPrerequisites } from "@/lib/auditLogForms";
 import { eventNameWithDivision } from "@/lib/eventDisplay";
 import {
   formatDayLabel,
@@ -50,9 +51,15 @@ const FIELD_LABELS: Record<string, string> = {
   start: "Start",
   end: "End",
   contents: "Contents",
+  title: "Title",
+  status: "Status",
+  allow_response_edits: "Members can edit their answers",
+  prerequisites: "Who it's for",
+  as_guests: "Add people as guests",
+  sheet_tab: "Sheet",
 };
 
-const CAPITALIZED_FIELDS = new Set(["level", "event_type", "format"]);
+const CAPITALIZED_FIELDS = new Set(["level", "event_type", "format", "status"]);
 
 export function eventOf(e: Extra): string {
   return eventNameWithDivision({
@@ -90,6 +97,7 @@ export function shiftZoneHint(e: Extra, { timeZone }: AuditLogContext): string |
 }
 
 function changedValue(field: string, value: unknown, { timeZone }: AuditLogContext): string {
+  if (field === "prerequisites") return auditedPrerequisites(value);
   if (Array.isArray(value)) return value.length > 0 ? value.join(", ") : "none";
   if (value === null || value === undefined || value === "") return "none";
   if (field === "is_public") return value ? "Public" : "Private";
@@ -137,6 +145,11 @@ export function changeLines(e: Extra, context: AuditLogContext): string[] {
       lines.push(
         listDifference(FIELD_LABELS[field], change.old as string[], change.new as string[]),
       );
+      continue;
+    }
+    if (field === "description") {
+      const verb = !change.old ? "added" : !change.new ? "removed" : "edited";
+      lines.push(`Description ${verb}`);
       continue;
     }
     if (field === "shifts") {
