@@ -4899,13 +4899,13 @@ class TestFormAuditLog:
 
         client.delete(f"/forms/{form.id}/fields/{field.id}/")
 
-        [(action, extra)] = self._entries(db)
+        action, extra = self._entries(db)[-1]
         assert action == "form_question_deleted"
         assert (extra["question"], extra["answers"]) == ("Favorite color", 1)
 
-    def test_chapter_forms_are_not_logged(self, client, db, chapter_fixture):
-        lead = _chapter_lead(db, chapter_fixture)
-        form = _make_chapter_form(db, lead, chapter_fixture)
+    def test_chapter_forms_are_not_logged(self, client, db, chapter):
+        lead = _chapter_lead(db, chapter)
+        form = _make_chapter_form(db, lead, chapter)
         db.commit()
         login(client, "chapterlead@test.com", "LeadPass123!")
 

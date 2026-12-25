@@ -1239,11 +1239,12 @@ def test_update_role_saves_manage_discord(client, td_user, td_tournament, db):
 
 
 def test_changing_a_members_roles_is_one_entry(client, td_user, td_tournament, other_user, db):
-    membership = grant_role(db, td_tournament, other_user, "Volunteer")
+    track_id = primary_track_id(db, td_tournament.id)
+    membership = grant_role(db, td_tournament, other_user, "Volunteer", track_id=track_id)
     body = {
         "add": [get_role_id(db, td_tournament.id, "Test Writer")],
         "remove": [get_role_id(db, td_tournament.id, "Volunteer")],
-        "track_id": primary_track_id(db, td_tournament.id),
+        "track_id": track_id,
     }
     login(client, "td@test.com", "tdpass")
     url = f"/tournaments/{td_tournament.id}/members/{membership.id}/roles/"

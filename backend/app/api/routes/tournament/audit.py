@@ -61,8 +61,9 @@ def _known_zone(name: str) -> str:
     return name
 
 
-# Whose midnight a filter's days start at.
-TimeZone = Annotated[str, AfterValidator(_known_zone)]
+# Whose midnight a filter's days start at. `Query` goes in here because, as a parameter's
+# default, it makes FastAPI drop the validator.
+TimeZone = Annotated[str, AfterValidator(_known_zone), Query()]
 
 
 def _filter_param(
@@ -126,7 +127,7 @@ def list_audit_log(
     target_id: int | None = Query(default=None),
     actor_id: int | None = Query(default=None),
     filter: FilterGroup | None = Depends(_filter_param),
-    time_zone: TimeZone = Query(default="UTC"),
+    time_zone: TimeZone = "UTC",
     q: str | None = Query(default=None, max_length=255),
     since: datetime | None = Query(default=None),
     until: datetime | None = Query(default=None),
@@ -306,7 +307,7 @@ def list_emails(
     before: str | None = Query(default=None, pattern=r"^(queued|sent):\d{1,18}$"),
     q: str | None = Query(default=None, max_length=255),
     filter: FilterGroup | None = Depends(_filter_param),
-    time_zone: TimeZone = Query(default="UTC"),
+    time_zone: TimeZone = "UTC",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_TOURNAMENT)),
 ):

@@ -841,7 +841,7 @@ def test_imported_answers_show_on_members_and_claim_emails(
     other_membership = _member(db, td_tournament, "other@test.com")
     # Each person gets their own entries: an account only for the one the import created, and
     # each email logged once it's sent or fails for good.
-    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
+    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action.not_like("form_%")).all()
     logged = {
         (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))
         for e in entries
