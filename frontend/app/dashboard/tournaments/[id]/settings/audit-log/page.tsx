@@ -15,8 +15,9 @@ import {
   ACTION_LABELS,
   ALL_AUDIT_ACTIONS,
   auditActorName,
-  describeAuditLogEntry,
+  describeAuditLogRow,
 } from "@/lib/auditLog";
+import { groupAuditLogEntries } from "@/lib/auditLogGroups";
 import { personName } from "@/lib/personDisplay";
 import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
@@ -24,10 +25,11 @@ import { useMyMembership } from "@/lib/useMyMembership";
 
 const PAGE_SIZE = 50;
 
-function AuditLogRow({ entry, isLast }: { entry: AuditLogEntry; isLast: boolean }) {
+function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: boolean }) {
+  const [entry] = entries;
   const [hovered, setHovered] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const { summary, details, hideActor } = describeAuditLogEntry(entry);
+  const { summary, details, hideActor } = describeAuditLogRow(entries);
   const hasDetails = !!details && details.length > 0;
 
   return (
@@ -229,6 +231,8 @@ export default function AuditLogSettingsPage() {
     );
   }
 
+  const rows = groupAuditLogEntries(entries ?? []);
+
   const actionOptions = [
     { value: "", label: "All actions" },
     ...ALL_AUDIT_ACTIONS.map((a) => ({ value: a, label: ACTION_LABELS[a] ?? a })),
@@ -293,8 +297,8 @@ export default function AuditLogSettingsPage() {
       ) : (
         <>
           <Card radius="lg" style={{ padding: "8px 12px" }}>
-            {entries.map((entry, i) => (
-              <AuditLogRow key={entry.id} entry={entry} isLast={i === entries.length - 1} />
+            {rows.map((row, i) => (
+              <AuditLogRow key={row[0].id} entries={row} isLast={i === rows.length - 1} />
             ))}
           </Card>
 

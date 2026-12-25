@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import type { AuditLogEntry, MembershipField } from "@/lib/api";
+import type { GroupedAction } from "@/lib/auditLogGroups";
 import { externalRoleLabel, externalSystemFor } from "@/lib/exports/externalSystems";
 import { personName } from "@/lib/personDisplay";
 
@@ -326,7 +327,6 @@ function findMovers(before: RoleSnapshot[], after: RoleSnapshot[]): Set<number> 
 
 // One renderer per action, working off the extra_data shapes confirmed
 // against every log_action() call site (see backend/docs/audit-log-conventions.md).
-/** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
 // Entries logged before they recorded who it was have neither key.
 function switchedPerson(e: Record<string, unknown>, fallback: string): string {
   return "name" in e || "email" in e ? personOf(e) : fallback;
@@ -354,6 +354,7 @@ function shownValue(value: unknown): string {
   return value === null || value === undefined || value === "" ? "—" : String(value);
 }
 
+/** "Ann Lee (ann@example.com)", or the email alone for a person with no name. */
 function personOf(e: Record<string, unknown>): string {
   if (!e.email) return (e.name as string) || "someone";
   return e.name ? `${e.name as string} (${e.email as string})` : (e.email as string);
@@ -723,8 +724,56 @@ export function auditActorName(entry: AuditLogEntry): string {
 
 type InviteRecipient = { email: string; status: "sent" | "failed" };
 
-export function describeAuditLogEntry(entry: AuditLogEntry): AuditLogDescription {
+function describeAuditLogEntry(entry: AuditLogEntry): AuditLogDescription {
   const describe = DESCRIBERS[entry.action];
   if (!describe) return { summary: entry.action };
   return describe(entry.extra_data ?? {}, entry);
+}
+
+// Reads only the fields a group's entries share, plus how many there are.
+const GROUP_SUMMARIES: Record<
+  GroupedAction,
+  (e: Record<string, unknown>, count: number) => string
+> = {
+  account_created: (e, count) => `Created ${count} accounts by importing ${e.form_name as string}`,
+
+  member_added: (e, count) =>
+    e.source === "manual"
+      ? `Added ${count} guests`
+      : `Added ${count} people to the tournament${e.guest ? " as guests" : ""} by importing ${e.form_name as string}`,
+
+  member_removed: (_e, count) => `Removed ${count} people from the tournament`,
+
+  member_switched: (e, count) =>
+    e.to === "guest"
+      ? `Made ${count} members guests`
+      : `Asked ${count} guests to make an account and accept`,
+
+  member_invite_sent: (e, count) => {
+    const after =
+      e.source === "import"
+        ? ` after importing ${e.form_name as string}`
+        : e.source === "switch"
+          ? " after switching them from guests"
+          : "";
+    return `Emailed ${count} people an invitation${after}`;
+  },
+};
+
+/** Describes a row from `groupAuditLogEntries`, listing each person of a group in `details`. */
+export function describeAuditLogRow(entries: AuditLogEntry[]): AuditLogDescription {
+  const [newest] = entries;
+  if (entries.length === 1) return describeAuditLogEntry(newest);
+  const summary = GROUP_SUMMARIES[newest.action as GroupedAction](
+    newest.extra_data ?? {},
+    entries.length,
+  );
+  const failed = entries.filter((entry) => entry.extra_data?.status === "failed").length;
+  return {
+    summary: failed > 0 ? `${summary} (${failed} failed)` : summary,
+    details: entries.map(({ extra_data }) => {
+      const person = personOf(extra_data ?? {});
+      return extra_data?.status === "failed" ? `${person} (failed)` : person;
+    }),
+  };
 }

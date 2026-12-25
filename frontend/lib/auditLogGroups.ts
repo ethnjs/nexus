@@ -4,16 +4,18 @@ const MIN_GROUP_SIZE = 3;
 const MAX_GAP_MS = 60_000;
 
 /** The actions that group, each with the `extra_data` fields its entries must share. */
-const GROUPED_ACTIONS: Record<string, string[]> = {
+const GROUPED_ACTIONS = {
   account_created: ["form_id"],
   member_added: ["source", "form_id", "guest"],
   member_invite_sent: ["source", "form_id"],
   member_switched: ["to"],
   member_removed: [],
-};
+} satisfies Record<string, string[]>;
+
+export type GroupedAction = keyof typeof GROUPED_ACTIONS;
 
 function groupKey(entry: AuditLogEntry): string | null {
-  const fields = GROUPED_ACTIONS[entry.action];
+  const fields = (GROUPED_ACTIONS as Record<string, string[] | undefined>)[entry.action];
   if (!fields) return null;
   return JSON.stringify([
     entry.action,
