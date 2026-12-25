@@ -7,7 +7,10 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.discord.marks import mark_memberships, row_scope
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.assignments import (
+    audit_place,
     authorize_role_grant,
+    log_assignment,
+    places_by_member,
     resolve_assignment_track,
     validate_shift_on_event,
 )
@@ -179,6 +182,9 @@ def create_assignment(
     )
     db.add(assignment)
     _flush_or_conflict(db)
+    log_assignment(
+        db, tournament_id, current_user, membership, removed=[], added=[audit_place(assignment)]
+    )
     mark_memberships(db, tournament_id, [row_scope(assignment)])
     db.commit()
 
@@ -272,12 +278,24 @@ def set_placements(
                 )
             )
 
+    # Per member, so moving someone from one placement to another is one entry.
+    removed = places_by_member(to_delete)
     mark_memberships(db, tournament_id, [row_scope(row) for row in to_delete + to_add])
     for row in to_delete:
         db.delete(row)
     db.add_all(to_add)
     _flush_or_conflict(db)
     ids = kept_ids + [row.id for row in to_add]
+    added = places_by_member(to_add)
+    for membership_id in removed | added:
+        log_assignment(
+            db,
+            tournament_id,
+            current_user,
+            get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership"),
+            removed=removed.get(membership_id, []),
+            added=added.get(membership_id, []),
+        )
     db.commit()
 
     rows = (
@@ -310,6 +328,7 @@ def update_assignment(
 
     assignment = _scoped_assignment(db, assignment_id, tournament_id)
     scope_before = row_scope(assignment)
+    place_before = audit_place(assignment)
 
     if payload.role_id is not None:
         role = get_scoped_or_404(db, TournamentRole, payload.role_id, tournament_id, "Role")
@@ -349,6 +368,16 @@ def update_assignment(
         )
 
     _flush_or_conflict(db)
+    # Its relationships still hold the old role, shift and track.
+    db.expire(assignment)
+    log_assignment(
+        db,
+        tournament_id,
+        current_user,
+        assignment.membership,
+        removed=[place_before],
+        added=[audit_place(assignment)],
+    )
     mark_memberships(db, tournament_id, [scope_before, row_scope(assignment)])
     db.commit()
 
@@ -376,6 +405,14 @@ def delete_assignment(
     require_not_archived(tournament)
 
     assignment = _scoped_assignment(db, assignment_id, tournament_id)
+    log_assignment(
+        db,
+        tournament_id,
+        current_user,
+        assignment.membership,
+        removed=[audit_place(assignment)],
+        added=[],
+    )
     mark_memberships(db, tournament_id, [row_scope(assignment)])
     db.delete(assignment)
     db.commit()

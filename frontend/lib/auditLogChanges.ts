@@ -46,8 +46,10 @@ const FIELD_LABELS: Record<string, string> = {
   over_21_needed: "21+ needed",
   label: "Name",
   track: "Track",
+  tracks: "Tracks",
   start: "Start",
   end: "End",
+  contents: "Contents",
 };
 
 const CAPITALIZED_FIELDS = new Set(["level", "event_type", "format"]);
@@ -57,6 +59,10 @@ export function eventOf(e: Extra): string {
     name: e.name as string | null,
     division: e.division as string | null,
   });
+}
+
+export function zoneOf(e: Extra, { isSimple }: AuditLogContext): string {
+  return isSimple ? (e.name as string) : `${e.name as string} on ${e.track as string}`;
 }
 
 export function shiftOf(e: Extra, { isSimple }: AuditLogContext): string {
@@ -75,7 +81,7 @@ export function shiftTimes(e: Extra, { timeZone }: AuditLogContext): string {
     : `${dayAndTime(start, timeZone)} to ${dayAndTime(end, timeZone)}`;
 }
 
-/** Which timezone an entry's shift times are in, or null when it has none or the viewer's
+/** Which timezone a shift entry's times are in, or null when it has none or the viewer's
  *  clock matches. */
 export function shiftZoneHint(e: Extra, { timeZone }: AuditLogContext): string | null {
   const changes = (e.changes as Change[] | undefined) ?? [];
@@ -127,8 +133,10 @@ export function changeLines(e: Extra, context: AuditLogContext): string[] {
   for (const change of changes) {
     const { field, track } = change;
     if (field === "start_date" || field === "end_date") continue;
-    if (field === "tracks") {
-      lines.push(listDifference("Tracks", change.old as string[], change.new as string[]));
+    if (field === "tracks" || field === "contents") {
+      lines.push(
+        listDifference(FIELD_LABELS[field], change.old as string[], change.new as string[]),
+      );
       continue;
     }
     if (field === "shifts") {

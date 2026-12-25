@@ -12,7 +12,7 @@ from app.core.tournament import (
     require_not_archived,
     tournament_local_date,
 )
-from app.core.tournament.assignments import reassign_track_role
+from app.core.tournament.assignments import log_assignment, places_by_member, reassign_track_role
 from app.core.tournament.audit import (
     TRACK_CREATED,
     TRACK_DELETE_CANCELLED,
@@ -103,6 +103,27 @@ def _reassign_default_role(
         return []
     new_role = get_scoped_or_404(db, TournamentRole, new_role_id, tournament.id, "Role")
     return reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
+
+
+def _log_reassigned(
+    db: Session, tournament_id: int, moved: list[TournamentTrackAssignment], actor: User
+) -> None:
+    """One entry per member for the rows `_reassign_default_role` moved. Flushes."""
+    # `role` still holds the old role until the row is flushed and reloaded.
+    removed = places_by_member(moved)
+    db.flush()
+    for row in moved:
+        db.expire(row, ["role"])
+    added = places_by_member(moved)
+    for membership in {row.membership_id: row.membership for row in moved}.values():
+        log_assignment(
+            db,
+            tournament_id,
+            actor,
+            membership,
+            removed=removed[membership.id],
+            added=added[membership.id],
+        )
 
 
 def _require_events_within(
@@ -331,6 +352,7 @@ def update_track(
     if payload.reassign_assignments:
         moved = _reassign_default_role(db, tournament, track, updates, current_user)
         scopes += [row_scope(row) for row in moved]
+        _log_reassigned(db, tournament_id, moved, current_user)
 
     # Buildings and zones exist only on competition days.
     if demoting:

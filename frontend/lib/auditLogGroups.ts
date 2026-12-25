@@ -16,6 +16,12 @@ const GROUPED_ACTIONS = {
   shift_created: [],
   shift_updated: [],
   shift_deleted: [],
+  zone_created: [],
+  zone_updated: [],
+  zone_deleted: [],
+  assignment_created: [],
+  assignment_updated: [],
+  assignment_deleted: [],
 } satisfies Record<string, string[]>;
 
 export type GroupedAction = keyof typeof GROUPED_ACTIONS;

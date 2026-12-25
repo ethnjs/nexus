@@ -21,7 +21,7 @@ const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 250;
 
 // Recipient / Status / For / Sent by / Time
-const ROW_COLUMNS = "minmax(170px, 1.6fr) 84px minmax(130px, 1.3fr) minmax(110px, 1.1fr) 156px";
+const ROW_COLUMNS = "minmax(170px, 1.6fr) 84px minmax(130px, 1.3fr) minmax(110px, 1.1fr) 172px";
 
 const ELLIPSIS = {
   overflow: "hidden",

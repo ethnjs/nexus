@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/Badge";
 import type { AuditLogEntry, MembershipField } from "@/lib/api";
+import { assignedPerson, describeAssignment } from "@/lib/auditLogAssignments";
 import {
   type AuditLogContext,
   changeLines,
@@ -8,6 +9,7 @@ import {
   shiftOf,
   shiftTimes,
   shiftZoneHint,
+  zoneOf,
 } from "@/lib/auditLogChanges";
 import type { GroupedAction } from "@/lib/auditLogGroups";
 import { externalRoleLabel, externalSystemFor } from "@/lib/exports/externalSystems";
@@ -39,6 +41,12 @@ export const ALL_AUDIT_ACTIONS = [
   "shift_created",
   "shift_updated",
   "shift_deleted",
+  "zone_created",
+  "zone_updated",
+  "zone_deleted",
+  "assignment_created",
+  "assignment_updated",
+  "assignment_deleted",
   "form_response_deleted",
   "discord_server_linked",
   "discord_server_unlinked",
@@ -74,7 +82,7 @@ export const ACTION_LABELS: Record<string, string> = {
   ownership_transferred: "Ownership transferred",
   track_created: "Track added",
   track_updated: "Track edited",
-  track_delete_pending: "Track deletion requested",
+  track_delete_pending: "Track deletion",
   track_delete_cancelled: "Track restored",
   track_purged: "Track deleted",
   event_created: "Event added",
@@ -83,6 +91,12 @@ export const ACTION_LABELS: Record<string, string> = {
   shift_created: "Shift added",
   shift_updated: "Shift edited",
   shift_deleted: "Shift deleted",
+  zone_created: "Zone added",
+  zone_updated: "Zone edited",
+  zone_deleted: "Zone deleted",
+  assignment_created: "Assigned",
+  assignment_updated: "Assignment changed",
+  assignment_deleted: "Unassigned",
   form_response_deleted: "Response deleted",
   discord_server_linked: "Discord server linked",
   discord_server_unlinked: "Discord server unlinked",
@@ -674,6 +688,19 @@ const DESCRIBERS: Record<
     details: [shiftTimes(e, context)],
   }),
 
+  zone_created: (e, _entry, context) => ({ summary: `Added zone ${zoneOf(e, context)}` }),
+
+  zone_updated: (e, _entry, context) => ({
+    summary: `Edited zone ${zoneOf(e, context)}`,
+    details: changeLines(e, context),
+  }),
+
+  zone_deleted: (e, _entry, context) => ({ summary: `Deleted zone ${zoneOf(e, context)}` }),
+
+  assignment_created: (e, _entry, context) => describeAssignment(e, context),
+  assignment_updated: (e, _entry, context) => describeAssignment(e, context),
+  assignment_deleted: (e, _entry, context) => describeAssignment(e, context),
+
   form_response_deleted: (e) => ({
     summary: `Deleted ${e.respondent_name as string}'s response to ${e.form_name as string}`,
   }),
@@ -852,6 +879,10 @@ function describeAuditLogEntry(
   return describe(entry.extra_data ?? {}, entry, context);
 }
 
+function assignedPeople(e: Record<string, unknown>, count: number): string {
+  return count === 1 ? assignedPerson(e) : `${count} people`;
+}
+
 // Reads only the fields a group's entries share, plus how many there are.
 const GROUP_SUMMARIES: Record<
   GroupedAction,
@@ -888,6 +919,16 @@ const GROUP_SUMMARIES: Record<
   shift_created: (_e, count) => `Added ${count} shifts`,
   shift_updated: (_e, count) => `Edited ${count} shifts`,
   shift_deleted: (_e, count) => `Deleted ${count} shifts`,
+  zone_created: (_e, count) => `Added ${count} zones`,
+  zone_updated: (_e, count) => `Edited ${count} zones`,
+  zone_deleted: (_e, count) => `Deleted ${count} zones`,
+
+  assignment_created: (e, count) => `Assigned ${assignedPeople(e, count)}`,
+  assignment_updated: (e, count) =>
+    count === 1
+      ? `Changed ${assignedPerson(e)}'s assignments`
+      : `Changed the assignments of ${count} people`,
+  assignment_deleted: (e, count) => `Removed ${assignedPeople(e, count)} from their assignments`,
 };
 
 /** One entry of a group, as a line of its details. */
@@ -902,6 +943,17 @@ function groupLine(entry: AuditLogEntry, context: AuditLogContext): string {
     case "shift_created":
     case "shift_deleted":
       return `${shiftOf(e, context)}: ${shiftTimes(e, context)}`;
+    case "zone_created":
+    case "zone_deleted":
+      return zoneOf(e, context);
+    case "zone_updated":
+      return `${zoneOf(e, context)}: ${changeLines(e, context).join("; ")}`;
+    case "assignment_created":
+    case "assignment_updated":
+    case "assignment_deleted": {
+      const { summary, details } = describeAssignment(e, context);
+      return details ? `${summary}: ${details.join("; ")}` : summary;
+    }
     case "shift_updated":
       return `${shiftOf(e, context)}: ${changeLines(e, context).join("; ")}`;
     default:
@@ -912,9 +964,10 @@ function groupLine(entry: AuditLogEntry, context: AuditLogContext): string {
 function describeEntries(entries: AuditLogEntry[], context: AuditLogContext): AuditLogDescription {
   const [newest] = entries;
   if (entries.length === 1) return describeAuditLogEntry(newest, context);
-  const isEdit = newest.action === "event_updated" || newest.action === "shift_updated";
+  const isEdit = ["event_updated", "shift_updated", "zone_updated"].includes(newest.action);
+  const isAssignment = newest.action.startsWith("assignment_");
   const targets = new Set(entries.map((entry) => entry.target_id));
-  // The panels save each field as it's edited, so one event or shift can fill a group.
+  // The panels save each field as it's edited, so one event, shift or zone can fill a group.
   if (isEdit && targets.size === 1) {
     return {
       ...describeAuditLogEntry(newest, context),
@@ -923,7 +976,7 @@ function describeEntries(entries: AuditLogEntry[], context: AuditLogContext): Au
   }
   const summary = GROUP_SUMMARIES[newest.action as GroupedAction](
     newest.extra_data ?? {},
-    isEdit ? targets.size : entries.length,
+    isEdit || isAssignment ? targets.size : entries.length,
   );
   const failed = entries.filter((entry) => entry.extra_data?.status === "failed").length;
   return {
@@ -938,7 +991,10 @@ export function describeAuditLogRow(
   context: AuditLogContext,
 ): AuditLogDescription {
   const description = describeEntries(entries, context);
-  const hint = entries.map((e) => shiftZoneHint(e.extra_data ?? {}, context)).find(Boolean);
+  const hint = entries
+    .filter((entry) => entry.action.startsWith("shift_"))
+    .map((entry) => shiftZoneHint(entry.extra_data ?? {}, context))
+    .find(Boolean);
   if (!hint) return description;
   return { ...description, details: [...(description.details ?? []), hint] };
 }

@@ -39,6 +39,12 @@ EVENT_DELETED = "event_deleted"
 SHIFT_CREATED = "shift_created"
 SHIFT_UPDATED = "shift_updated"
 SHIFT_DELETED = "shift_deleted"
+ZONE_CREATED = "zone_created"
+ZONE_UPDATED = "zone_updated"
+ZONE_DELETED = "zone_deleted"
+ASSIGNMENT_CREATED = "assignment_created"
+ASSIGNMENT_UPDATED = "assignment_updated"
+ASSIGNMENT_DELETED = "assignment_deleted"
 FORM_RESPONSE_DELETED = "form_response_deleted"
 DISCORD_SERVER_LINKED = "discord_server_linked"
 DISCORD_SERVER_UNLINKED = "discord_server_unlinked"
@@ -80,6 +86,12 @@ ALL_ACTIONS: list[str] = [
     SHIFT_CREATED,
     SHIFT_UPDATED,
     SHIFT_DELETED,
+    ZONE_CREATED,
+    ZONE_UPDATED,
+    ZONE_DELETED,
+    ASSIGNMENT_CREATED,
+    ASSIGNMENT_UPDATED,
+    ASSIGNMENT_DELETED,
     FORM_RESPONSE_DELETED,
     DISCORD_SERVER_LINKED,
     DISCORD_SERVER_UNLINKED,

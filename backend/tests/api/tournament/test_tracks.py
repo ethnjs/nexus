@@ -722,6 +722,16 @@ def test_reassign_moves_only_bars_whose_only_role_is_the_old_default(
     assert [row.role.label for row in moved] == ["Test Writer", "Test Writer"]
     assert [row.role.label for row in mixed] == ["Volunteer", "Runner"]
     assert other_track_row.role.label == "Volunteer"
+    # One entry for the member, though two of their rows moved.
+    [entry] = db.query(AuditLogEntry).filter_by(action="assignment_updated")
+    assert [(p["shift"], p["role"]) for p in entry.extra_data["removed"]] == [
+        ("Morning", "Volunteer"),
+        ("Afternoon", "Volunteer"),
+    ]
+    assert [(p["shift"], p["role"]) for p in entry.extra_data["added"]] == [
+        ("Morning", "Test Writer"),
+        ("Afternoon", "Test Writer"),
+    ]
 
 
 def test_reassign_leaves_a_bar_that_also_holds_the_new_role(
