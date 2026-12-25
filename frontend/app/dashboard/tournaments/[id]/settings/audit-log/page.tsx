@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Button } from "@/components/ui/Button";
@@ -10,7 +10,14 @@ import { Dropdown } from "@/components/ui/Dropdown";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { IconChevronRight, IconGavel, IconLock } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
-import { ApiError, type AuditLogActor, type AuditLogEntry, auditLogApi } from "@/lib/api";
+import {
+  ApiError,
+  type AuditLogActor,
+  type AuditLogEntry,
+  type AuditLogPage,
+  type AuditLogParams,
+  auditLogApi,
+} from "@/lib/api";
 import {
   ACTION_LABELS,
   ALL_AUDIT_ACTIONS,
@@ -23,7 +30,30 @@ import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
 import { useMyMembership } from "@/lib/useMyMembership";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 200;
+const MIN_NEW_ROWS = 25;
+const MAX_REQUESTS = 5;
+
+/** Adds pages after `loaded` until enough new rows show, since a whole page can fall in one group. */
+async function loadMoreRows(
+  tournamentId: number,
+  filters: AuditLogParams,
+  loaded: AuditLogPage,
+): Promise<AuditLogPage> {
+  const targetRows = groupAuditLogEntries(loaded.items).length + MIN_NEW_ROWS;
+  let { items, next_before_id } = loaded;
+  for (let request = 0; request < MAX_REQUESTS; request++) {
+    const page = await auditLogApi.list(tournamentId, {
+      ...filters,
+      limit: PAGE_SIZE,
+      before_id: next_before_id ?? undefined,
+    });
+    items = [...items, ...page.items];
+    next_before_id = page.next_before_id;
+    if (next_before_id === null || groupAuditLogEntries(items).length >= targetRows) break;
+  }
+  return { items, next_before_id };
+}
 
 function AuditLogRow({ entries, isLast }: { entries: AuditLogEntry[]; isLast: boolean }) {
   const [entry] = entries;
@@ -166,6 +196,8 @@ export default function AuditLogSettingsPage() {
   const [actors, setActors] = useState<AuditLogActor[] | null>(null);
   const [actionFilter, setActionFilter] = useState("");
   const [userFilter, setUserFilter] = useState("");
+  // Changes with the filters, so a load they interrupted is dropped.
+  const loadId = useRef(0);
 
   useEffect(() => {
     if (!canViewAuditLog) return;
@@ -177,36 +209,46 @@ export default function AuditLogSettingsPage() {
 
   useEffect(() => {
     if (!canViewAuditLog) return;
+    const id = ++loadId.current;
     setEntries(null);
     setLoadError(null);
-    auditLogApi
-      .list(tournamentId, {
-        limit: PAGE_SIZE,
+    loadMoreRows(
+      tournamentId,
+      {
         action: actionFilter || undefined,
         actor_id: userFilter ? Number(userFilter) : undefined,
-      })
+      },
+      { items: [], next_before_id: null },
+    )
       .then((page) => {
+        if (id !== loadId.current) return;
         setEntries(page.items);
         setNextBeforeId(page.next_before_id);
       })
-      .catch((e) =>
-        setLoadError(e instanceof ApiError ? e.message : "Failed to load the audit log."),
-      );
+      .catch((e) => {
+        if (id !== loadId.current) return;
+        setLoadError(e instanceof ApiError ? e.message : "Failed to load the audit log.");
+      });
   }, [tournamentId, canViewAuditLog, actionFilter, userFilter]);
 
   async function handleLoadMore() {
-    if (nextBeforeId === null) return;
+    if (entries === null || nextBeforeId === null) return;
+    const id = loadId.current;
     setLoadingMore(true);
     try {
-      const page = await auditLogApi.list(tournamentId, {
-        limit: PAGE_SIZE,
-        before_id: nextBeforeId,
-        action: actionFilter || undefined,
-        actor_id: userFilter ? Number(userFilter) : undefined,
-      });
-      setEntries((prev) => (prev ? [...prev, ...page.items] : page.items));
+      const page = await loadMoreRows(
+        tournamentId,
+        {
+          action: actionFilter || undefined,
+          actor_id: userFilter ? Number(userFilter) : undefined,
+        },
+        { items: entries, next_before_id: nextBeforeId },
+      );
+      if (id !== loadId.current) return;
+      setEntries(page.items);
       setNextBeforeId(page.next_before_id);
     } catch (e) {
+      if (id !== loadId.current) return;
       setLoadError(e instanceof ApiError ? e.message : "Failed to load more entries.");
     } finally {
       setLoadingMore(false);
