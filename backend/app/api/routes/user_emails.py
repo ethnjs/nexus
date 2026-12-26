@@ -16,6 +16,7 @@ from app.core.user_emails import (
     is_unclaimed,
     lock_emails,
     make_primary,
+    own_email,
 )
 from app.db.session import get_db
 from app.models.models import User, UserEmail, UserSession, utcnow
@@ -36,13 +37,6 @@ from app.services.email_service import (
 router = APIRouter(prefix="/users/me/emails", tags=["users"])
 
 STEP_UP_NEEDED = {"description": "A fresh code is needed first (detail.code step_up_required)"}
-
-
-def _own_email(user: User, email_id: int) -> UserEmail:
-    row = next((row for row in user.emails if row.id == email_id), None)
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Email not found")
-    return row
 
 
 def _responses(db: Session, user: User) -> list[UserEmailResponse]:
@@ -190,7 +184,7 @@ def update_my_email(
     if body.is_primary:
         require_recent_code(session)
     lock_emails(db, user)
-    row = _own_email(user, email_id)
+    row = own_email(user, email_id)
     if body.label is not None:
         row.label = body.label
     if body.is_primary and not row.is_primary:
@@ -228,7 +222,7 @@ def remove_my_email(
     links already sent to the address stop working. Removing the connected Google account's address
     also disconnects Google."""
     lock_emails(db, user)
-    row = _own_email(user, email_id)
+    row = own_email(user, email_id)
     if row.is_primary:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Make another email your primary before removing this one."

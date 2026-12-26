@@ -21,7 +21,7 @@ import { useAuth } from "@/lib/useAuth";
 
 type ProfileUser = Omit<
   AdminUserFull,
-  "owned_tournaments" | "discord_username" | "email_suppression"
+  "owned_tournaments" | "discord_username" | "emails" | "email_suppression"
 > &
   Partial<Pick<AdminUserFull, "email_suppression">>;
 

@@ -547,6 +547,19 @@ class UserEmail(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     user: Mapped["User"] = relationship("User", back_populates="emails")
+
+    @property
+    def verified(self) -> bool:
+        return self.verified_at is not None
+
+    @property
+    def google(self) -> bool:
+        """Whether this is the connected Google account's address."""
+        return any(
+            identity.provider == OAuthProvider.google and identity.email_at_provider == self.email
+            for identity in self.user.oauth_identities
+        )
+
     suppression: Mapped["EmailSuppression | None"] = relationship(
         "EmailSuppression",
         primaryjoin="foreign(EmailSuppression.email) == UserEmail.email",
@@ -923,6 +936,7 @@ class PersonAsUser(NamedTuple):
     competition_experience: tuple = ()
     volunteer_experience: tuple = ()
     memberships: tuple = ()
+    emails: tuple = ()
     discord_username: None = None
 
 

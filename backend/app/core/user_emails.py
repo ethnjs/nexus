@@ -4,6 +4,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any, cast
 
+from fastapi import HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
@@ -102,6 +103,13 @@ def mark_email_verified(user: User, email: str) -> None:
     for row in user.emails:
         if row.email == email.lower() and row.verified_at is None:
             row.verified_at = utcnow()
+
+
+def own_email(user: User, email_id: int) -> UserEmail:
+    row = next((row for row in user.emails if row.id == email_id), None)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Email not found")
+    return row
 
 
 def lock_emails(db: Session, user: User) -> None:

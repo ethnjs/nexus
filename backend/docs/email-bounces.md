@@ -7,13 +7,13 @@ SES reports permanent bounces and spam complaints to NEXUS, which stops emailing
 - `_send()` sends through the configuration set named by `SES_CONFIGURATION_SET`. The set publishes `Bounce` and `Complaint` events to an SNS topic.
 - SNS posts each event to `POST /webhooks/ses/` (`app/api/routes/webhooks.py`). SNS can't send an API key, so `main.py` registers the route with `include_public_router`, which lets it past `RequestGate` without one. Instead it accepts only the topic in `SES_SNS_TOPIC_ARN` and checks the SNS signature (`app/core/sns.py`).
 - `record_ses_event()` (`app/core/email_suppression.py`) stores the address in `email_suppressions`:
-  - A **permanent bounce** blocks every email to the address, and clears `verified_at` on its `user_emails` row.
+  - A **permanent bounce** blocks every email to the address, and clears `verified_at` on its `user_emails` row, so an address other than the primary also stops working for sign-in and matching.
   - A **complaint** blocks only invites: invite emails and the invitations staff or an import send, the emails the recipient didn't ask for. Codes, resets, email-change confirmations, and security notices still go out.
   - A transient bounce is ignored, since SES retries it.
   - Either report on a tournament's invite or invitation is also noted as `report` on that email's audit entry, found by its `message_id`, so `GET /tournaments/{id}/audit-log/emails/` shows it as `bounced` or `complained`.
 - `queue_email()` skips a suppressed address and returns `False`, and the outbox drain checks again before sending, since an address can bounce while its email waits ([email-outbox.md](email-outbox.md)). The code routes then answer with `email_undeliverable: true`, and the sign-in page tells the user to contact support.
 - A bounced user can still sign in with a one-time code from the admin users page. An admin code doesn't mark the email verified, since it proves nothing about the mailbox.
-- Admins see a badge on the user and can choose **Allow email again** (`DELETE /admin/users/{id}/email-suppression/`). That deletes the NEXUS row and the address's entry in the SES account suppression list.
+- Admins see a badge on the user and can choose **Allow email again** (`DELETE /admin/users/{id}/emails/{email_id}/suppression/`, for one address). That deletes the NEXUS row and the address's entry in the SES account suppression list. The address stays unverified until a code sent to it is entered.
 
 ## AWS setup
 

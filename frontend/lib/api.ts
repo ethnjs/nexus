@@ -258,15 +258,21 @@ export interface EmailSuppression {
   created_at: string;
 }
 
+// Matches AdminUserEmailsResponse: every address, the primary first. email_suppression is the
+// primary's.
+export interface AdminUserEmails extends AdminUserSlim {
+  emails: (Omit<UserEmail, "undeliverable"> & { suppression: EmailSuppression | null })[];
+  email_suppression: EmailSuppression | null;
+}
+
 // GET /admin/users/ — matches AdminUserListResponse: what the users table reads.
 export interface AdminUserListItem
-  extends AdminUserSlim,
+  extends AdminUserEmails,
     Pick<UserFull, "student_status" | "university" | "year_level" | "employer"> {
   discord_username: string | null;
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
-  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/ (default) — matches UserMeSlimResponse. No date_of_birth here.
@@ -304,6 +310,8 @@ export interface UserFull extends UserSlim {
 export interface MemberUser extends Omit<UserFull, "id" | "email"> {
   id: number | null;
   email: string | null;
+  /** Their primary, then their other verified addresses. Empty for a guest or pending member. */
+  emails: Pick<UserEmail, "email" | "label" | "is_primary">[];
   /** Null for a guest or pending member, as staff don't see their account. */
   discord_username: string | null;
   competition_experience_text?: string | null;
@@ -320,10 +328,9 @@ export interface OwnedTournamentRef {
   is_archived: boolean;
 }
 
-export interface AdminUserFull extends UserFull, AdminUserSlim {
+export interface AdminUserFull extends UserFull, AdminUserEmails {
   owned_tournaments: OwnedTournamentRef[];
   discord_username: string | null;
-  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
@@ -585,7 +592,9 @@ export const adminUsersApi = {
   getByEmail: (email: string) =>
     api.get<AdminUserFull>(`/admin/users/by-email/${encodeURIComponent(email)}/`),
   update: (id: number, body: AdminUserUpdate) =>
-    api.patch<AdminUserSlim>(`/admin/users/${id}/`, body),
+    api.patch<AdminUserEmails>(`/admin/users/${id}/`, body),
+  removeEmail: (id: number, emailId: number) =>
+    api.delete<AdminUserEmails>(`/admin/users/${id}/emails/${emailId}/`),
   delete: (id: number) => api.delete<void>(`/admin/users/${id}/`),
   // Sends the same email the public forgot-password flow does, but reports
   // real errors (400 no password / 429 rate-limited) instead of a uniform 200
@@ -593,7 +602,8 @@ export const adminUsersApi = {
   sendPasswordReset: (id: number) => api.post<void>(`/admin/users/${id}/password-reset/`, {}),
   createSignInCode: (id: number) =>
     api.post<AdminSignInCode>(`/admin/users/${id}/sign-in-code/`, {}),
-  clearEmailSuppression: (id: number) => api.delete<void>(`/admin/users/${id}/email-suppression/`),
+  clearEmailSuppression: (id: number, emailId: number) =>
+    api.delete<void>(`/admin/users/${id}/emails/${emailId}/suppression/`),
 };
 
 // -------------------------------------------------------------------------

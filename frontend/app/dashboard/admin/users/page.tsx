@@ -57,6 +57,7 @@ import {
 import {
   type AdminSignInCode,
   type AdminTournament,
+  type AdminUserEmails,
   type AdminUserListItem,
   type AdminUserSlim,
   ApiError,
@@ -496,7 +497,7 @@ export default function AdminUsersPage() {
       if (!query) return true;
       return (
         userName(u).toLowerCase().includes(query) ||
-        u.email.toLowerCase().includes(query) ||
+        u.emails.some((e) => e.email.toLowerCase().includes(query)) ||
         (u.phone?.includes(query) ?? false) ||
         (u.discord_username?.toLowerCase().includes(query) ?? false)
       );
@@ -534,7 +535,7 @@ export default function AdminUsersPage() {
 
   // Merged, not swapped: the PATCH answers with the slim user, and the row
   // still needs the profile the list loaded.
-  function replaceRow(updated: AdminUserSlim) {
+  function replaceRow(updated: AdminUserEmails) {
     setUsers((prev) => (prev ?? []).map((u) => (u.id === updated.id ? { ...u, ...updated } : u)));
   }
 
@@ -901,11 +902,19 @@ export default function AdminUsersPage() {
           onConfirm={() =>
             run(`Email allowed for ${pending.user.email}`, () =>
               adminUsersApi
-                .clearEmailSuppression(pending.user.id)
+                .clearEmailSuppression(pending.user.id, pending.user.emails[0].id)
                 .then(() =>
                   setUsers((prev) =>
                     (prev ?? []).map((u) =>
-                      u.id === pending.user.id ? { ...u, email_suppression: null } : u,
+                      u.id === pending.user.id
+                        ? {
+                            ...u,
+                            email_suppression: null,
+                            emails: u.emails.map((e) =>
+                              e.is_primary ? { ...e, suppression: null } : e,
+                            ),
+                          }
+                        : u,
                     ),
                   ),
                 ),

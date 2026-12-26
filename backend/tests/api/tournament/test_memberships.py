@@ -33,6 +33,7 @@ from app.models.models import (
     utcnow,
 )
 from tests.conftest import (
+    add_email,
     end_tournament,
     form_response,
     grant_role,
@@ -2005,6 +2006,23 @@ class TestDiscord:
             "pending@example.com",
             "unlinked@example.com",
         }
+
+    def test_staff_see_verified_emails_only_once_accepted(self, client, db, td_tournament):
+        for name, accepted in (("joined", True), ("pending", False)):
+            membership = self._member(db, td_tournament.id, name, accepted=accepted)
+            assert membership.user is not None
+            add_email(db, membership.user, f"{name}@school.edu")
+            add_email(db, membership.user, f"{name}@typo.com", verified=False)
+
+        login(client, "td@test.com", "tdpass")
+        rows = self._query(client, td_tournament.id, fields=["contact"])
+        assert rows["joined@example.com"]["user"]["emails"] == [
+            {"email": "joined@example.com", "label": None, "is_primary": True},
+            {"email": "joined@school.edu", "label": None, "is_primary": False},
+        ]
+        assert rows["pending@example.com"]["user"]["emails"] == []
+        rows = self._query(client, td_tournament.id, fields=["roles"])
+        assert "emails" not in next(iter(rows.values()))["user"]
 
     def test_server_state_per_track(self, client, db, td_tournament):
         day1 = primary_track_id(db, td_tournament.id)

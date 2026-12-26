@@ -157,8 +157,10 @@ def main(argv: list[str] | None = None) -> int:
 
         kept_ids = set(found.values())
         fake_emails = {
-            email: email if user_id in kept_ids else f"user{user_id}@{EMAIL_DOMAIN}"
-            for user_id, email in db.query(UserEmail.user_id, UserEmail.email)
+            row.email: row.email
+            if row.user_id in kept_ids
+            else f"user{row.user_id}{'' if row.is_primary else f'-{row.id}'}@{EMAIL_DOMAIN}"
+            for row in db.query(UserEmail)
         }
 
         def fake_email(email: str) -> str:
@@ -227,7 +229,15 @@ def main(argv: list[str] | None = None) -> int:
         db.execute(
             update(UserEmail)
             .where(UserEmail.user_id.notin_(kept_ids))
-            .values(email=func.concat("user", UserEmail.user_id, "@", EMAIL_DOMAIN))
+            .values(
+                email=func.concat(
+                    "user",
+                    UserEmail.user_id,
+                    case((UserEmail.is_primary, ""), else_=func.concat("-", UserEmail.id)),
+                    "@",
+                    EMAIL_DOMAIN,
+                )
+            )
             .execution_options(synchronize_session=False)
         )
 

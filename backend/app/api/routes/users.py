@@ -41,7 +41,15 @@ from app.core.saved_filters import (
     list_saved_filters,
     update_saved_filter,
 )
-from app.core.user_emails import google_identity, set_primary_email, users_by_email
+from app.core.user_emails import (
+    close_codes_and_links,
+    google_identity,
+    lock_emails,
+    make_primary,
+    own_email,
+    set_primary_email,
+    users_by_email,
+)
 from app.core.users import (
     check_if_email_exists,
     find_user_by_id,
@@ -74,9 +82,9 @@ from app.schemas.saved_filter import SavedFilterCreate, SavedFilterRead, SavedFi
 from app.schemas.session import SessionResponse
 from app.schemas.tournament.display_config import DisplayConfigSurface
 from app.schemas.user import (
+    AdminUserEmailsResponse,
     AdminUserFullResponse,
     AdminUserListResponse,
-    AdminUserSlimResponse,
     AdminUserUpdate,
     TermsAcceptanceRequest,
     UserMeFullResponse,
@@ -169,7 +177,7 @@ def get_user_by_email(
 # ---------------------------------------------------------------------------
 @router.patch(
     "/admin/users/{user_id}/",
-    response_model=AdminUserSlimResponse,
+    response_model=AdminUserEmailsResponse,
     responses={403: {"description": "A fresh code is needed first (detail.code step_up_required)"}},
 )
 def admin_update_user(
@@ -181,9 +189,12 @@ def admin_update_user(
 ):
     """
     Admin can update a user's role, status, and email. Changing the role or email needs a code
-    entered in the last 10 minutes; see POST /auth/step-up/. A new email is unverified until the
-    user next signs in with a code sent to it, and codes and links sent to the old one stop
-    working.
+    entered in the last 10 minutes; see POST /auth/step-up/.
+
+    An email that's already one of the user's others becomes their primary, and the old one stays
+    on the account. Any other email replaces the primary, unverified until the user next signs in
+    with a code sent to it, which also disconnects Google if the old one was its address. Either
+    way, codes and links already sent to the user stop working.
 
     Reactivating an account locked for an under-13 date of birth also clears the date, so the
     user enters it again at onboarding.
@@ -210,7 +221,13 @@ def admin_update_user(
     if email is not None and email.lower() != user.email:
         require_recent_code(session)
         check_if_email_exists(db, email, exclude_user_id=user.id)
-        set_primary_email(user, email, verified=False)
+        lock_emails(db, user)
+        extra = next((row for row in user.emails if row.email == email.lower()), None)
+        if extra is not None:
+            make_primary(db, user, extra)
+        else:
+            _disconnect_google_of(db, user, user.email)
+            set_primary_email(user, email, verified=False)
         # Codes and links already mailed to the old address stop working.
         now = datetime.now(UTC)
         db.query(EmailCode).filter(
@@ -309,33 +326,91 @@ def admin_delete_user(
     db.commit()
 
 
+def _disconnect_google_of(db: Session, user: User, email: str) -> None:
+    """Disconnects Google if `email` is its address, or whoever holds it could still sign in after
+    an admin takes the address off the account."""
+    google = google_identity(db, user)
+    if google is not None and google.email_at_provider == email:
+        db.delete(google)
+
+
 # ---------------------------------------------------------------------------
-# DELETE /admin/users/{user_id}/email-suppression/ — admin only
+# DELETE /admin/users/{user_id}/emails/{email_id}/ — admin only
 # ---------------------------------------------------------------------------
 @router.delete(
-    "/admin/users/{user_id}/email-suppression/",
+    "/admin/users/{user_id}/emails/{email_id}/",
+    response_model=AdminUserEmailsResponse,
+    responses={
+        400: {"description": "The primary email can't be removed"},
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+        404: {"description": "User or email not found"},
+    },
+)
+def admin_remove_email(
+    user_id: int,
+    email_id: int,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+    _: UserSession = Depends(require_recent_code),
+):
+    """
+    Removes one of a user's emails, other than the primary. Codes and links already sent to it stop
+    working, and Google is disconnected if it's Google's address, even when the user has no
+    password: they can set one with Forgot password. Needs a code entered in the last 10 minutes;
+    see POST /auth/step-up/.
+    """
+    user = find_user_by_id(db, user_id)
+    lock_emails(db, user)
+    row = own_email(user, email_id)
+    if row.is_primary:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Change the primary email instead of removing it."
+        )
+    _disconnect_google_of(db, user, row.email)
+    close_codes_and_links(db, user, email=row.email)
+    # Undo links too: one sent here while it was the primary could take the account back.
+    db.query(VerificationToken).filter(
+        VerificationToken.user_id == user.id,
+        VerificationToken.new_email == row.email,
+        VerificationToken.used_at.is_(None),
+    ).update({"used_at": datetime.now(UTC)}, synchronize_session=False)
+    user.emails.remove(row)
+    db.commit()
+    db.refresh(user)
+    logger.warning("Admin %s removed email %s from user %s", admin.id, email_id, user.id)
+    return user
+
+
+# ---------------------------------------------------------------------------
+# DELETE /admin/users/{user_id}/emails/{email_id}/suppression/ — admin only
+# ---------------------------------------------------------------------------
+@router.delete(
+    "/admin/users/{user_id}/emails/{email_id}/suppression/",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={502: {"description": "SES couldn't remove the address from its suppression list"}},
 )
 def admin_clear_email_suppression(
     user_id: int,
+    email_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
     """
-    Lets email reach a user's address again after a bounce or complaint, once they confirm it
-    works. Also removes the address from the SES account suppression list, which would
-    otherwise keep dropping it. Does nothing if the address isn't suppressed.
+    Lets email reach one of a user's addresses again after a bounce or complaint, once they
+    confirm it works. Also removes the address from the SES account suppression list, which would
+    otherwise keep dropping it. A bounced address stays unverified until a code sent to it is
+    entered. Does nothing if the address isn't suppressed.
     """
     user = find_user_by_id(db, user_id)
-    suppression = find_suppression(db, user.email)
+    email = own_email(user, email_id).email
+    suppression = find_suppression(db, email)
     if suppression is None:
         return
 
     try:
-        remove_from_ses_suppression_list(user.email)
+        remove_from_ses_suppression_list(email)
     except (BotoCoreError, ClientError) as e:
-        logger.exception("Couldn't remove %s from the SES suppression list", user.email)
+        logger.exception("Couldn't remove %s from the SES suppression list", email)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
         ) from e
