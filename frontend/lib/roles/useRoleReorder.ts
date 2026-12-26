@@ -86,8 +86,8 @@ export function useRoleReorder({
   // `reset` is true on mount and right after a save — a clean reset onto the
   // new `roles` is correct there. Any other `roles` change (e.g. another part
   // of the page creating a role) means someone else's action shouldn't
-  // silently discard an in-progress unsaved drag — merge instead: keep the
-  // draft's pending order for roles still present, append anything new.
+  // silently discard an in-progress unsaved drag — merge instead: take the new
+  // `roles`, but keep the pending rank of every role the user has moved.
   //
   // It lives in state rather than a ref precisely because this runs during
   // render: React may call a component body more than once for a single
@@ -105,14 +105,12 @@ export function useRoleReorder({
     if (synced.reset) {
       setDraft(source);
     } else {
-      const byId = new Map(source.map((r) => [r.id, r]));
-      const draftIds = new Set(draft.map((r) => r.id));
-      // Keep draft's order (preserves in-progress drag state) but refresh
-      // each role's fields from the latest source — otherwise edits made
-      // elsewhere (e.g. renaming a role) never show up here.
-      const kept = draft.filter((r) => byId.has(r.id)).map((r) => byId.get(r.id)!);
-      const added = source.filter((r) => !draftIds.has(r.id));
-      setDraft([...kept, ...added]);
+      const moved = new Map(rankChanges(synced.roles ?? [], draft).map((c) => [c.role_id, c.rank]));
+      setDraft(
+        source
+          .map((r) => ({ ...r, rank: moved.get(r.id) ?? r.rank }))
+          .sort((a, b) => a.rank - b.rank),
+      );
     }
     setError(undefined);
   }
