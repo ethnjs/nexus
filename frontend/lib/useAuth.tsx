@@ -66,8 +66,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch((err: unknown) => {
         if (apiErrorCode(err) === "under_minimum_age") leaveForAgeRestriction(true);
         else if (err instanceof ApiError && err.status === 401) {
+          // The page open now, since the user may have moved on before this reply.
           // Loading "/" also clears the dead cookie (proxy.ts).
-          if (isProtectedPath(pathname)) window.location.href = "/";
+          if (isProtectedPath(window.location.pathname)) window.location.href = "/";
           else setUser(null);
         }
       })
