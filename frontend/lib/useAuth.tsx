@@ -60,8 +60,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     usersApi
       .me()
-      // Pages reload their data when `user` changes, so a recheck keeps the same object.
-      .then((me) => setUser((current) => current ?? me))
+      // Pages reload their data when `user` changes, so a recheck keeps the same object
+      // unless another tab signed in to a different account.
+      .then((me) => setUser((current) => (current?.id === me.id ? current : me)))
       .catch((err: unknown) => {
         if (apiErrorCode(err) === "under_minimum_age") leaveForAgeRestriction(true);
         else if (err instanceof ApiError && err.status === 401) {
