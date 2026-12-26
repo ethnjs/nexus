@@ -58,23 +58,6 @@ class InviteEmailResponse(BaseModel):
     failed: list[str] = []
 
 
-class InviteEmailRecipient(BaseModel):
-    """One invite email: still queued in the outbox, or sent or failed per its
-    invite_email_sent audit entry. "sent" means SES accepted it, not that it was delivered."""
-
-    email: str
-    status: Literal["queued", "sent", "failed"]
-    join_code_id: int | None
-    join_code: str | None
-    label: str | None
-    # None once the invite row itself is gone.
-    invite_creator: PersonRefResponse | None
-    sender: PersonRefResponse
-    # Copied onto the audit entry, so it survives the sender's account being deleted.
-    sender_name: str | None
-    sent_at: datetime
-
-
 class JoinRedeemRequest(BaseModel):
     """Optional body for POST /join/. `age_disclosure_consent` only matters
     for a tournament join code that collects an age flag — a chapter code,

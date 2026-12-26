@@ -9,7 +9,7 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 - `queue_email` returns `False` without queuing when the address hard-bounced, or complained and the email is an invite. The code routes answer `email_undeliverable: true` then.
 - A code email passes `email_code=` and a link email passes `link_token=`. The row expires with its code or link, and is skipped once that's used, replaced by a newer one, or expired. A resent code marks the older queued email `skipped` at once. Other emails expire after 3 days (`LIFETIME`).
 - Invites (`Email.unsolicited`) get priority 1 and everything else 0. The drain always takes the lowest priority first, so a code waits at most for the one send in flight, even behind a large import.
-- Invites and import invitations carry an `OutboxAudit`. The drain writes its `invite_email_sent` or `import_email_sent` entry once the email is sent or fails for good, so the audit log records outcomes. A suppressed address gets its `failed` entry when it's queued.
+- Invites and import invitations carry an `OutboxAudit`. The drain writes its `invite_email_sent` or `member_invite_sent` entry once the email is sent or fails for good, so the audit log records outcomes. A suppressed address gets its `failed` entry when it's queued.
 - `queue_email` sends `pg_notify('email_outbox')`, which reaches the drain when the transaction commits.
 
 ## The drain

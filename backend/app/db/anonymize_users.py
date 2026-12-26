@@ -87,7 +87,8 @@ def scrub_json(value: Any, fake_email: Callable[[str], str]) -> Any:
         return [scrub_json(item, fake_email) for item in value]
     if isinstance(value, dict):
         scrubbed = {key: scrub_json(item, fake_email) for key, item in value.items()}
-        if value.get("field") in COPIED_FIELDS:
+        # An edited form response keeps old and new answers under its `question`.
+        if "question" in value or value.get("field") in COPIED_FIELDS:
             scrubbed.update({key: None for key in ("old", "new") if key in value})
         return scrubbed
     return value

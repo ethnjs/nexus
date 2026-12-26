@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.auth import get_current_user
 from app.core.discord.marks import mark_users
 from app.core.join_codes import find_join_code, is_join_code_expired
-from app.core.tournament.audit import MEMBERSHIP_ACCEPTED, log_action
+from app.core.tournament.audit import MEMBER_JOINED, MEMBERSHIP_ACCEPTED, log_action
 from app.core.tournament.memberships import get_membership_by_user
 from app.db.session import get_db
 from app.models.models import (
@@ -176,14 +176,6 @@ def _redeem_tournament_code(
         membership.accepted_at = now
         # Detached rather than deleted outright: the add below would cascade onto a deleted row.
         membership.person = None
-        log_action(
-            db,
-            join_code.tournament_id,
-            current_user.id,
-            MEMBERSHIP_ACCEPTED,
-            target_type="membership",
-            target_id=membership.id,
-        )
     else:
         membership = TournamentMembership(
             user_id=current_user.id,
@@ -194,15 +186,28 @@ def _redeem_tournament_code(
     if collects_age_flag:
         membership.age_consented_at = now
     held = {a.role_id for a in membership.track_assignments if a.is_tournament_wide}
+    new_roles = [role for role in _grantable_roles(join_code) if role.id not in held]
     membership.track_assignments += [
-        TournamentTrackAssignment(role_id=role.id, is_tournament_wide=True)
-        for role in _grantable_roles(join_code)
-        if role.id not in held
+        TournamentTrackAssignment(role_id=role.id, is_tournament_wide=True) for role in new_roles
     ]
     join_code.use_count += 1
 
     try:
         db.add(membership)
+        db.flush()
+        log_action(
+            db,
+            join_code.tournament_id,
+            current_user.id,
+            MEMBER_JOINED if existing is None else MEMBERSHIP_ACCEPTED,
+            target_type="membership",
+            target_id=membership.id,
+            extra_data={
+                "join_code": join_code.code,
+                "label": join_code.label,
+                "roles": [role.label for role in new_roles],
+            },
+        )
         mark_users(db, join_code.tournament_id, [current_user.id], [None])
         db.commit()
         db.refresh(membership)

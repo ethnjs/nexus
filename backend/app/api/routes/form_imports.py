@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.tournament.memberships import membership_detail
 from app.core.auth import get_current_user
-from app.core.email_outbox import OutboxAudit, queue_email
 from app.core.form import slugify
 from app.core.form.import_inference import field_keys, infer_fields
 from app.core.form.import_sources import (
@@ -31,15 +30,19 @@ from app.core.form.permissions import (
     require_form_not_archived,
 )
 from app.core.form.validation import FormFieldValidationError, validate_field_config
-from app.core.tournament import get_tournament, require_not_archived, tournament_display_name
+from app.core.tournament import get_tournament, require_not_archived
 from app.core.tournament.audit import (
     ACCOUNT_CREATED,
+    FORM_CREATED,
     FORM_IMPORTED,
-    IMPORT_EMAIL_SENT,
+    FORM_UPDATED,
     MEMBER_ADDED,
+    MEMBER_SWITCHED,
+    changed_fields,
     log_action,
 )
 from app.core.tournament.display_config import MEMBERS_PANEL
+from app.core.tournament.invitations import queue_invitation
 from app.core.tournament.permissions import (
     MANAGE_FORMS,
     MANAGE_MEMBERS,
@@ -56,7 +59,6 @@ from app.schemas.form_import import (
     ImportSettingsUpdate,
     ImportSource,
 )
-from app.services.email_service import invitation_email
 from app.services.google_import import (
     GoogleImportClient,
     parse_form_url,
@@ -283,6 +285,14 @@ def create_import_form(
                 import_mapping=inferred_field.import_mapping.model_dump(exclude_none=True),
             )
         )
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        FORM_CREATED,
+        target_type="form",
+        extra_data={"form_id": form.id, "form_name": form.name, "kind": form.kind},
+    )
     db.commit()
     db.refresh(form)
     return form
@@ -350,6 +360,7 @@ def update_import_settings(
     require_form_editable(form)
     assert form.import_source is not None
     source = ImportSource.model_validate(form.import_source)
+    before = {"as_guests": source.as_guests, "sheet_tab": source.sheet_tab}
     if payload.as_guests is not None:
         source.as_guests = payload.as_guests
     if payload.sheet_tab is not None:
@@ -368,6 +379,17 @@ def update_import_settings(
                 raise _unprocessable(e) from e
             source.headers = table.headers
     form.import_source = source.model_dump(exclude_none=True)
+    changes = changed_fields(before, {"as_guests": source.as_guests, "sheet_tab": source.sheet_tab})
+    if changes:
+        assert form.tournament_id is not None
+        log_action(
+            db,
+            form.tournament_id,
+            current_user.id,
+            FORM_UPDATED,
+            target_type="form",
+            extra_data={"form_id": form.id, "form_name": form.name, "changes": changes},
+        )
     db.commit()
     return _settings(db, form)
 
@@ -409,7 +431,7 @@ def _preview_members(
 )
 def import_rows(
     dry_run: Annotated[bool, Form()] = True,
-    send_emails: Annotated[bool, Form()] = False,
+    add_back: Annotated[list[str] | None, Form()] = None,
     preview_row: Annotated[int | None, Form()] = None,
     file: Annotated[UploadFile | None, File()] = None,
     db: Session = Depends(get_db),
@@ -424,8 +446,15 @@ def import_rows(
     account, matched on re-import by email or else by name. A pending member's or guest's
     details follow the row. Re-importing overwrites the responses of the people in the source
     and keeps everyone else's. With `dry_run` (the default) nothing is saved, and the report
-    says what the import would do. With `send_emails`, each pending member the import adds is
-    emailed: an unclaimed account is asked to sign up and claim it, an active one to sign in.
+    says what the import would do.
+
+    Each pending member the import adds is emailed an invitation, and so is one in the source who
+    was already pending but never sent one: an unclaimed account is asked to sign up and claim it,
+    an active one to sign in. Someone new whose address can't be emailed is skipped.
+
+    `held_back` lists the people who are added or invited only when `add_back` includes their
+    `key`: guests who declined their last invitation, who otherwise stay guests, and people who
+    left the tournament or whom staff removed, whose rows are otherwise skipped.
 
     A dry run's report includes how the members panel would show a sample of the people, or
     only the person on `preview_row`."""
@@ -452,7 +481,14 @@ def import_rows(
     # The source was read, so its headers are kept even when the run fails or is a dry run:
     # a TD fixing a renamed column needs the new names in the builder.
     try:
-        result = run_import(db, form, table, form.tournament.timezone, dry_run)
+        result = run_import(
+            db,
+            form,
+            table,
+            form.tournament.timezone,
+            dry_run,
+            set(add_back or []),
+        )
     except ImportSourceError as e:
         db.rollback()
         _remember_headers(form, table.headers)
@@ -484,13 +520,11 @@ def import_rows(
             "membership_ids": result.membership_ids,
             "response_ids": result.response_ids,
             "overwritten_response_ids": result.overwritten_response_ids,
-            "emailed": result.sign_up_emails + result.sign_in_emails if send_emails else [],
+            "emailed": [p.email for p in report.people if p.invited],
         },
     )
     # One entry per person as well, so an admin can trace how someone came to have an account
     # or a membership.
-    sign_up = set(result.sign_up_emails)
-    tournament_name = tournament_display_name(form.tournament)
     for person in report.people:
         person_data = {
             "email": person.email,
@@ -521,28 +555,29 @@ def import_rows(
                 target_id=membership_id,
                 extra_data=person_data,
             )
-            if person.guest:
-                continue
-            assert person.email is not None
-            if send_emails:
-                # sign_up for an unclaimed account, sign_in for an active one.
-                kind = "sign_up" if person.email in sign_up else "sign_in"
-                redirect = f"/forms/{form.id}/view"
-                audit = OutboxAudit(
-                    tournament_id=form.tournament_id,
-                    actor_id=current_user.id,
-                    action=IMPORT_EMAIL_SENT,
-                    target_type="membership",
-                    target_id=membership_id,
-                    extra_data={
-                        "email": person.email,
-                        "name": person.name,
-                        "kind": kind,
-                        "form_id": form.id,
-                        "form_name": form.name,
-                    },
-                )
-                email = invitation_email(person.email, tournament_name, redirect, kind)
-                queue_email(db, person.email, email, audit=audit)
+        if person.row in result.reinvited_rows:
+            log_action(
+                db,
+                form.tournament_id,
+                current_user.id,
+                MEMBER_SWITCHED,
+                target_type="membership",
+                target_id=membership_id,
+                extra_data={"name": person.name, "email": person.email, "to": "pending"},
+            )
+        if not person.invited:
+            continue
+        assert person.email is not None
+        queue_invitation(
+            db,
+            form.tournament,
+            current_user.id,
+            membership_id,
+            email=person.email,
+            name=person.name,
+            kind=result.invite_kind_by_row[person.row],
+            source="import",
+            form=(form.id, form.name),
+        )
     db.commit()
     return report

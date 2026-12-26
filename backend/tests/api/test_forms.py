@@ -10,6 +10,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.tournament.permissions import MANAGE_EVENTS
 from app.models.models import (
+    AuditLogEntry,
     ChapterMembership,
     Form,
     FormAnswer,
@@ -2446,6 +2447,57 @@ class TestPatchResponse:
         )
         assert untouched.value == ["opt_2"]
 
+    def test_filling_out_and_editing_are_audited(self, client, db, td_user, td_tournament):
+        form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
+        text = {"question_type": "short_text", "config": {"required": False, "max_length": 50}}
+        color = _make_field(db, form, field_key="color", label="Color", **text)
+        size = _make_field(db, form, order=2, field_key="size", label="Size", **text)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        self._submit(client, db, form, color, "red")
+
+        def patch(**answers):
+            fields = {"color": color, "size": size}
+            res = client.patch(
+                f"/forms/{form.id}/responses/me/",
+                json={
+                    "answers": [
+                        {"field_id": fields[key].id, "value": value}
+                        for key, value in answers.items()
+                    ]
+                },
+            )
+            assert res.status_code == 200, res.json()
+
+        patch(color="blue", size="M")
+        # Nothing changed, so nothing is logged.
+        patch(color="blue")
+
+        entries = (
+            db.query(AuditLogEntry)
+            .filter(AuditLogEntry.action.like("form_response_%"))
+            .order_by(AuditLogEntry.id)
+            .all()
+        )
+        named = {"form_id": form.id, "form_name": form.name}
+        membership_id = db.query(FormResponse).filter_by(form_id=form.id).one().membership_id
+        assert [(e.action, e.extra_data) for e in entries] == [
+            ("form_response_submitted", named),
+            (
+                "form_response_updated",
+                {
+                    **named,
+                    "changes": [
+                        {"question": "Color", "old": "red", "new": "blue"},
+                        {"question": "Size", "old": None, "new": "M"},
+                    ],
+                },
+            ),
+        ]
+        assert {(e.actor_id, e.target_type, e.target_id) for e in entries} == {
+            (td_user.id, "membership", membership_id)
+        }
+
     def test_patch_without_a_response_is_404(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
         field = _make_field(db, form, field_key="color")
@@ -4761,3 +4813,101 @@ class TestGridQuestion:
             patch({"row_sat": "col_am", "row_sun": "col_am", "row_fri": "col_am"}).status_code
             == 400
         )
+
+
+class TestFormAuditLog:
+    def _entries(self, db):
+        rows = (
+            db.query(AuditLogEntry)
+            .filter(AuditLogEntry.action.like("form_%"))
+            .order_by(AuditLogEntry.id)
+        )
+        return [(row.action, row.extra_data) for row in rows]
+
+    def test_a_forms_life_is_logged(self, client, db, td_user, td_tournament):
+        login(client, "td@test.com", "tdpass")
+        tid = td_tournament.id
+        runner = _role(db, td_tournament, "Runner")
+        form_id = client.post(
+            f"/tournaments/{tid}/forms/",
+            json={"name": "Interest", "owner_type": "tournament", "tournament_id": tid},
+        ).json()["id"]
+        conditions = {"roles": [{"ids": [runner.id]}]}
+        for _ in range(2):
+            client.patch(f"/forms/{form_id}/", json={"title": "Volunteer interest"})
+            client.patch(f"/tournaments/{tid}/forms/{form_id}/prerequisites/", json=conditions)
+        client.delete(f"/forms/{form_id}/")
+
+        form = {"form_id": form_id, "form_name": "Interest"}
+        title = {"field": "title", "old": "Interest", "new": "Volunteer interest"}
+        audience = {
+            "field": "prerequisites",
+            "old": [],
+            "new": [{"roles": ["Runner"], "match": "any", "inverse": False}],
+        }
+        assert self._entries(db) == [
+            ("form_created", {**form, "kind": "standard"}),
+            ("form_updated", {**form, "changes": [title]}),
+            ("form_updated", {**form, "changes": [audience]}),
+            ("form_deleted", form),
+        ]
+
+    def test_saving_questions_is_one_entry_naming_them(self, client, db, td_user, td_tournament):
+        form = _make_form(db, td_user, td_tournament)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+
+        def save(*entries):
+            res = client.put(f"/forms/{form.id}/fields/", json={"fields": list(entries)})
+            assert res.status_code == 200
+            return [
+                {k: f[k] for k in ("id", "field_key", "label", "question_type", "config")}
+                for f in res.json()
+            ]
+
+        color, size, pet = save(
+            _simple_entry(),
+            _simple_entry(field_key="size", label="Size"),
+            _simple_entry(field_key="pet", label="Pet"),
+        )
+        save(color, size, pet)
+        save(size, {**color, "label": "Best color"}, _simple_entry(field_key="food", label="Food"))
+
+        saves = [extra for _, extra in self._entries(db)]
+        diffs = [{k: e[k] for k in ("added", "changed", "removed", "reordered")} for e in saves]
+        assert diffs == [
+            {
+                "added": ["Favorite color", "Size", "Pet"],
+                "changed": [],
+                "removed": [],
+                "reordered": False,
+            },
+            {"added": ["Food"], "changed": ["Best color"], "removed": ["Pet"], "reordered": True},
+        ]
+
+    def test_deleting_a_question_counts_its_answers(self, client, db, td_user, td_tournament):
+        form = _make_form(db, td_user, td_tournament, status="published")
+        text = {"question_type": "short_text", "config": {"required": False, "max_length": 50}}
+        field = _make_field(db, form, field_key="color", **text)
+        _make_field(db, form, order=2, field_key="name", **text)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        client.post(
+            f"/forms/{form.id}/responses/",
+            json={"answers": [{"field_id": field.id, "value": "blue"}]},
+        )
+
+        client.delete(f"/forms/{form.id}/fields/{field.id}/")
+
+        action, extra = self._entries(db)[-1]
+        assert action == "form_question_deleted"
+        assert (extra["question"], extra["answers"]) == ("Favorite color", 1)
+
+    def test_chapter_forms_are_not_logged(self, client, db, chapter):
+        lead = _chapter_lead(db, chapter)
+        form = _make_chapter_form(db, lead, chapter)
+        db.commit()
+        login(client, "chapterlead@test.com", "LeadPass123!")
+
+        assert client.patch(f"/forms/{form.id}/", json={"name": "Renamed"}).status_code == 200
+        assert self._entries(db) == []

@@ -175,22 +175,6 @@ export function IconSliders({ size = 18, ...props }: IconProps) {
   );
 }
 
-export function IconHistory({ size = 18, ...props }: IconProps) {
-  return (
-    <svg
-      aria-hidden="true"
-      width={size}
-      height={size}
-      viewBox="-32 -64 640 640"
-      fill="currentColor"
-      style={{ flexShrink: 0, ...props.style }}
-      className={props.className}
-    >
-      <path d="M288 64c106 0 192 86 192 192S394 448 288 448c-65.2 0-122.9-32.5-157.6-82.3-10.1-14.5-30.1-18-44.6-7.9s-18 30.1-7.9 44.6C124.1 468.6 201 512 288 512 429.4 512 544 397.4 544 256S429.4 0 288 0C202.3 0 126.5 42.1 80 106.7L80 80c0-17.7-14.3-32-32-32S16 62.3 16 80l0 112c0 17.7 14.3 32 32 32l24.6 0c.5 0 1 0 1.5 0l86 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-38.3 0C154.9 102.6 217 64 288 64zm24 88c0-13.3-10.7-24-24-24s-24 10.7-24 24l0 104c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65 0-94.1z" />
-    </svg>
-  );
-}
-
 // Solid shield with the check knocked out of it rather than drawn on top:
 // one path, fill-rule evenodd, so the check shows whatever is behind the icon
 // and stays correct on any background (the nav row's active fill, dark mode).
@@ -687,7 +671,7 @@ export function IconGavel({ size = 14, ...props }: IconProps) {
       width={size}
       height={size}
       viewBox="0 0 640 640"
-      style={props.style}
+      style={{ flexShrink: 0, ...props.style }}
       className={props.className}
     >
       <path
@@ -1062,6 +1046,22 @@ export function IconMail({ size = 16, ...props }: IconProps) {
       className={props.className}
     >
       <path d="M112 128C85.5 128 64 149.5 64 176C64 191.1 71.1 205.3 83.2 214.4L291.2 370.4C308.3 383.2 331.7 383.2 348.8 370.4L556.8 214.4C568.9 205.3 576 191.1 576 176C576 149.5 554.5 128 528 128L112 128zM64 260L64 448C64 483.3 92.7 512 128 512L512 512C547.3 512 576 483.3 576 448L576 260L377.6 408.8C343.5 434.4 296.5 434.4 262.4 408.8L64 260z" />
+    </svg>
+  );
+}
+
+export function IconGuest({ size = 16, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="64 128 512 384"
+      fill="currentColor"
+      style={{ flexShrink: 0, ...props.style }}
+      className={props.className}
+    >
+      <path d="M280 128C266.7 128 256 138.7 256 152C256 165.3 266.7 176 280 176L296 176L296 209.3C188.8 220.7 104.2 307.7 96.6 416L543.5 416C535.8 307.7 451.2 220.7 344 209.3L344 176L360 176C373.3 176 384 165.3 384 152C384 138.7 373.3 128 360 128L280 128zM88 464C74.7 464 64 474.7 64 488C64 501.3 74.7 512 88 512L552 512C565.3 512 576 501.3 576 488C576 474.7 565.3 464 552 464L88 464z" />
     </svg>
   );
 }

@@ -1135,3 +1135,19 @@ def test_transfer_ownership_logs_both_parties(client, td_user, td_tournament, ot
     assert entry.extra_data["old"]["id"] == td_user.id
     assert entry.extra_data["new"]["id"] == other_user.id
     assert entry.extra_data["new"]["name"] == "Other User"
+
+
+def test_update_tournament_logs_only_what_changed(client, td_user, td_tournament, db):
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/"
+    client.patch(url, json={"level": td_tournament.level})
+    client.patch(url, json={"level": "state", "is_public": True, "name": td_tournament.name})
+
+    [entry] = db.query(AuditLogEntry).filter_by(action="tournament_updated")
+    assert entry.actor_id == td_user.id
+    assert entry.extra_data == {
+        "changes": [
+            {"field": "level", "old": "invitational", "new": "state"},
+            {"field": "is_public", "old": False, "new": True},
+        ]
+    }

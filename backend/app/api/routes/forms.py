@@ -8,6 +8,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.core.auth import get_current_user, require_admin
 from app.core.chapters import require_officer_or_lead
 from app.core.form import (
+    answer_text,
     assign_option_ids,
     resolve_field_options,
     selected_option_ids,
@@ -46,7 +47,18 @@ from app.core.form.write_through import (
     write_through_reserved_fields,
 )
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
-from app.core.tournament.audit import FORM_RESPONSE_DELETED, log_action
+from app.core.tournament.audit import (
+    FORM_CREATED,
+    FORM_DELETED,
+    FORM_QUESTION_DELETED,
+    FORM_QUESTIONS_UPDATED,
+    FORM_RESPONSE_DELETED,
+    FORM_RESPONSE_SUBMITTED,
+    FORM_RESPONSE_UPDATED,
+    FORM_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.form_flow import member_form_flow
 from app.core.tournament.form_prerequisites import (
     meets_prerequisites,
@@ -106,6 +118,95 @@ router = APIRouter(tags=["forms"])
 admin_router = APIRouter(prefix="/admin", tags=["forms"])
 
 
+def _log_form(db: Session, form: Form, actor: User, action: str, **extra) -> None:
+    """Chapter forms aren't logged: chapters have no audit log."""
+    if form.owner_type != "tournament":
+        return
+    assert form.tournament_id is not None
+    log_action(
+        db,
+        form.tournament_id,
+        actor.id,
+        action,
+        target_type="form",
+        extra_data={"form_id": form.id, "form_name": form.name, **extra},
+    )
+
+
+def _log_response(
+    db: Session, form: Form, response: FormResponse, actor: User, action: str, **extra
+) -> None:
+    """Chapter forms aren't logged: chapters have no audit log."""
+    if form.owner_type != "tournament":
+        return
+    assert form.tournament_id is not None
+    log_action(
+        db,
+        form.tournament_id,
+        actor.id,
+        action,
+        target_type="membership",
+        target_id=response.membership_id,
+        extra_data={"form_id": form.id, "form_name": form.name, **extra},
+    )
+
+
+def _audit_fields(form: Form) -> dict:
+    return {
+        "name": form.name,
+        "title": form.title,
+        "description": form.description,
+        "status": form.status,
+        "allow_response_edits": form.allow_response_edits,
+    }
+
+
+def _audit_prerequisites(db: Session, prerequisites: dict | None) -> list[dict]:
+    """A form's role conditions with roles by name. A deleted role's id is left out."""
+    conditions = (prerequisites or {}).get("roles", [])
+    ids = {role_id for condition in conditions for role_id in condition["ids"]}
+    rows = db.query(TournamentRole.id, TournamentRole.label).filter(TournamentRole.id.in_(ids))
+    labels = {role_id: label for role_id, label in rows}
+    return [
+        {
+            "roles": [labels[role_id] for role_id in condition["ids"] if role_id in labels],
+            "match": condition.get("match", "any"),
+            "inverse": condition.get("inverse", False),
+        }
+        for condition in conditions
+    ]
+
+
+def _audit_question(field: FormField) -> dict:
+    return {
+        "label": field.label,
+        "description": field.description,
+        "question_type": field.question_type,
+        "field_key": field.field_key,
+        "config": field.config,
+        "import_mapping": field.import_mapping,
+    }
+
+
+def _log_questions(
+    db: Session, form: Form, actor: User, before: dict[str, dict], fields: list[FormField]
+) -> None:
+    """Log a save of a form's questions as one entry, given the live ones it had, in order, and
+    the ones it has now."""
+    after = {field.id: _audit_question(field) for field in fields}
+    kept = [field_id for field_id in before if field_id in after]
+    diff = {
+        "added": [q["label"] for field_id, q in after.items() if field_id not in before],
+        "changed": [
+            after[field_id]["label"] for field_id in kept if after[field_id] != before[field_id]
+        ],
+        "removed": [q["label"] for field_id, q in before.items() if field_id not in after],
+        "reordered": kept != [field_id for field_id in after if field_id in before],
+    }
+    if any(diff.values()):
+        _log_form(db, form, actor, FORM_QUESTIONS_UPDATED, **diff)
+
+
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/forms/ — MANAGE_FORMS on the tournament.
 # ---------------------------------------------------------------------------
@@ -144,6 +245,7 @@ def create_tournament_form(
     # see the model docstring. is_onboarding starts False; the
     # onboarding-forms routes flip it.
     db.add(TournamentForm(tournament_id=tournament_id, form_id=form.id))
+    _log_form(db, form, current_user, FORM_CREATED, kind="standard")
 
     db.commit()
     db.refresh(form)
@@ -547,6 +649,12 @@ def update_tournament_form_prerequisites(
 
     prerequisites = payload.model_dump()
     _validate_prerequisite_role_ids(db, tournament_id, prerequisites)
+    changes = changed_fields(
+        {"prerequisites": _audit_prerequisites(db, tournament_form.prerequisites)},
+        {"prerequisites": _audit_prerequisites(db, prerequisites)},
+    )
+    if changes:
+        _log_form(db, form, current_user, FORM_UPDATED, changes=changes)
     tournament_form.prerequisites = prerequisites
     if tournament_form.is_onboarding:
         recompute_onboarding(db, tournament_id)
@@ -650,6 +758,7 @@ def update_form(
     payload: FormUpdate,
     db: Session = Depends(get_db),
     form: Form = Depends(require_form_manage_access),
+    current_user: User = Depends(get_current_user),
 ):
     require_form_not_archived(form)
     if payload.model_fields_set - {"status"}:
@@ -673,6 +782,7 @@ def update_form(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)
             ) from e
 
+    before = _audit_fields(form)
     if payload.name is not None:
         form.name = payload.name
     if payload.title is not None:
@@ -688,6 +798,9 @@ def update_form(
     # onboarded means — skipped steps don't count.
     if status_changed and form.tournament_form is not None and form.tournament_form.is_onboarding:
         recompute_onboarding(db, form.tournament_form.tournament_id)
+    changes = changed_fields(before, _audit_fields(form))
+    if changes:
+        _log_form(db, form, current_user, FORM_UPDATED, changes=changes)
 
     db.commit()
     db.refresh(form)
@@ -720,6 +833,7 @@ def _reject_if_onboarding(db: Session, form: Form) -> None:
 def delete_form(
     db: Session = Depends(get_db),
     form: Form = Depends(require_form_manage_access),
+    current_user: User = Depends(get_current_user),
 ):
     require_form_not_archived(form)
     has_responses = (
@@ -732,6 +846,7 @@ def delete_form(
         )
     _reject_if_onboarding(db, form)
 
+    _log_form(db, form, current_user, FORM_DELETED)
     db.delete(form)
     db.commit()
 
@@ -792,6 +907,7 @@ def bulk_update_fields(
         f.id: f for f in db.query(FormField).filter(FormField.form_id == form.id).all()
     }
     live_by_id = {fid: f for fid, f in existing_by_id.items() if not f.is_archived}
+    before = {f.id: _audit_question(f) for f in sorted(live_by_id.values(), key=lambda f: f.order)}
 
     submitted_ids = {e.id for e in payload.fields if e.id is not None}
     unknown_ids = submitted_ids - set(existing_by_id)
@@ -953,14 +1069,15 @@ def bulk_update_fields(
     # updated_at (and list_tournament_forms' ordering by it) reflects field
     # add/edit/reorder/delete, not just edits to the form's own name/title/etc.
     form.updated_at = utcnow()
-    db.commit()
-
-    return (
+    live_fields = (
         db.query(FormField)
         .filter(FormField.form_id == form.id, FormField.is_archived == False)
         .order_by(FormField.order)
-        .all()
     )
+    _log_questions(db, form, current_user, before, live_fields.all())
+    db.commit()
+
+    return live_fields.all()
 
 
 def _followers_by_anchor(
@@ -1138,6 +1255,18 @@ def _require_respondent_key(db: Session, form: Form, user: User) -> dict[str, in
     return key
 
 
+def _answer_changes(fields: list[FormField], before: dict, submitted: dict) -> list[dict]:
+    """What changed in these fields' answers, in words, given the stored answers and the
+    submitted ones replacing them."""
+    changes = []
+    for field in fields:
+        old = answer_text(field, before.get(field.id))
+        new = answer_text(field, snapshot_answer_value(field, submitted[field.id]))
+        if old != new:
+            changes.append({"question": field.label, "old": old, "new": new})
+    return changes
+
+
 def _store_answers(db: Session, response: FormResponse, fields_by_id: dict, answers: list) -> None:
     for answer_in in answers:
         field = fields_by_id[answer_in.field_id]
@@ -1214,6 +1343,7 @@ def submit_form_response(
         # field is legitimately writing for the first time.
         _write_through_reserved_fields(db, form, active_fields, answers_by_field, response)
 
+    _log_response(db, form, response, current_user, FORM_RESPONSE_SUBMITTED)
     db.commit()
     db.refresh(response)
     return response
@@ -1284,9 +1414,19 @@ def patch_form_response(
     _require_valid_other_answers(list(fields_by_id.values()), answers_by_field)
     _require_valid_grid_answers(list(fields_by_id.values()), answers_by_field, stored)
 
-    db.query(FormAnswer).filter(
+    replaced = db.query(FormAnswer).filter(
         FormAnswer.response_id == response.id, FormAnswer.field_id.in_(patched_ids)
-    ).delete(synchronize_session=False)
+    )
+    changes = _answer_changes(
+        [
+            field
+            for field in fields_by_id.values()
+            if stored.get(field.id) != answers_by_field[field.id]
+        ],
+        {answer.field_id: answer.value for answer in replaced},
+        answers_by_field,
+    )
+    replaced.delete(synchronize_session=False)
     _store_answers(db, response, fields_by_id, payload.answers)
 
     response.updated_at = utcnow()
@@ -1314,6 +1454,8 @@ def patch_form_response(
             track_scope_field_ids=patched_ids,
         )
 
+    if changes:
+        _log_response(db, form, response, current_user, FORM_RESPONSE_UPDATED, changes=changes)
     db.commit()
     db.refresh(response)
     return response
@@ -1346,6 +1488,7 @@ def invalidate_form_field(
     field_id: str,
     db: Session = Depends(get_db),
     form: Form = Depends(require_form_manage_access),
+    current_user: User = Depends(get_current_user),
 ):
     require_form_not_archived(form)
     require_form_editable(form)
@@ -1358,7 +1501,12 @@ def invalidate_form_field(
         )
 
     # FormAnswer's FK has no ON DELETE, so its rows go first.
-    db.query(FormAnswer).filter(FormAnswer.field_id == field.id).delete(synchronize_session=False)
+    question = field.label
+    answers = (
+        db.query(FormAnswer)
+        .filter(FormAnswer.field_id == field.id)
+        .delete(synchronize_session=False)
+    )
     db.delete(field)
     db.flush()
 
@@ -1374,6 +1522,7 @@ def invalidate_form_field(
         )
 
     form.updated_at = utcnow()
+    _log_form(db, form, current_user, FORM_QUESTION_DELETED, question=question, answers=answers)
     db.commit()
 
 

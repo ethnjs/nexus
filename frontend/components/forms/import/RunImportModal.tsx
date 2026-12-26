@@ -6,6 +6,7 @@ import { MEMBER_PANEL_WIDTH } from "@/components/tournament/members/MemberPanel"
 import { Badge } from "@/components/ui/Badge";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { FileInput } from "@/components/ui/FileInput";
 import { IconSearch } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
@@ -14,6 +15,7 @@ import { StatCard } from "@/components/ui/StatCard";
 import { Switch } from "@/components/ui/Switch";
 import {
   ApiError,
+  type ImportHeldBack,
   type ImportPerson,
   type ImportProblem,
   type ImportReport,
@@ -57,6 +59,12 @@ function groupProblems(problems: ImportProblem[]): ProblemGroup[] {
 
 function ReportSummary({ report }: { report: ImportReport }) {
   const would = report.dry_run;
+  const emailed = report.sign_up_emails + report.sign_in_emails;
+  // A dry run lists the people held back on their own, with a checkbox each.
+  const heldRows = new Set(would ? report.held_back.map((h) => h.row) : []);
+  const problems = report.problems.filter(
+    (p) => !(p.skipped && p.row !== null && heldRows.has(p.row)),
+  );
   const skippedRows = new Set(report.problems.filter((p) => p.skipped).map((p) => p.row)).size;
   const extras = [
     `${plural(report.rows, "row")} read.`,
@@ -64,6 +72,7 @@ function ReportSummary({ report }: { report: ImportReport }) {
       `${plural(report.new_memberships, "person", "people")} ${would ? "to add" : "added"} to the tournament.`,
     report.overwritten_responses > 0 &&
       `${plural(report.overwritten_responses, "earlier imported response")} ${would ? "to replace" : "replaced"}.`,
+    !would && emailed > 0 && `${plural(emailed, "person", "people")} emailed an invitation.`,
   ].filter((line): line is string => !!line);
 
   return (
@@ -71,7 +80,7 @@ function ReportSummary({ report }: { report: ImportReport }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px" }}>
         <StatCard label={would ? "To import" : "Imported"} value={report.imported} />
         <StatCard label="Existing accounts" value={report.existing_users} />
-        <StatCard label={would ? "New accounts" : "Invited"} value={report.invited_users} />
+        <StatCard label="New accounts" value={report.invited_users} />
         <StatCard
           label="Skipped rows"
           value={skippedRows}
@@ -79,7 +88,7 @@ function ReportSummary({ report }: { report: ImportReport }) {
         />
       </div>
       <p style={noteStyle}>{extras.join(" ")}</p>
-      {report.problems.length > 0 && (
+      {problems.length > 0 && (
         <div
           style={{
             display: "flex",
@@ -93,9 +102,9 @@ function ReportSummary({ report }: { report: ImportReport }) {
           }}
         >
           <span style={{ ...textStyle, fontWeight: 600, color: "var(--color-text-primary)" }}>
-            {plural(report.problems.length, "problem")}
+            {plural(problems.length, "problem")}
           </span>
-          {groupProblems(report.problems).map((group) => {
+          {groupProblems(problems).map((group) => {
             const [first] = group.problems;
             const many = group.problems.length > 1;
             return (
@@ -134,6 +143,82 @@ function ReportSummary({ report }: { report: ImportReport }) {
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+const HELD_BACK_REASON: Record<ImportHeldBack["reason"], string> = {
+  declined: "Declined",
+  removed: "Removed",
+  left: "Left",
+};
+
+/** People the import leaves alone unless they're ticked. */
+function HeldBackList({
+  people,
+  asGuests,
+  selected,
+  onToggle,
+}: {
+  people: ImportHeldBack[];
+  asGuests: boolean;
+  selected: ReadonlySet<string>;
+  onToggle: (key: string, selected: boolean) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+      <span style={{ ...textStyle, fontWeight: 600, color: "var(--color-text-primary)" }}>
+        Not added automatically
+      </span>
+      <span style={noteStyle}>
+        {asGuests
+          ? "They left this tournament or were removed. Check anyone you want to add back as a guest."
+          : "They declined an earlier invitation, left, or were removed. Check anyone you want to invite again. They'll be emailed."}
+      </span>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          maxHeight: "200px",
+          overflowY: "auto",
+          border: "1px solid var(--color-border)",
+          borderRadius: "var(--radius-md)",
+        }}
+      >
+        {people.map((person) => (
+          <label
+            key={person.key}
+            style={{
+              ...textStyle,
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              padding: "8px 12px",
+              borderBottom: "1px solid var(--color-border)",
+              cursor: "pointer",
+            }}
+          >
+            <Checkbox
+              checked={selected.has(person.key)}
+              onChange={(next) => onToggle(person.key, next)}
+            />
+            <span style={{ flexShrink: 0, color: "var(--color-text-tertiary)", width: "56px" }}>
+              Row {person.row}
+            </span>
+            <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>
+              {person.name && (
+                <strong style={{ fontWeight: 500, color: "var(--color-text-primary)" }}>
+                  {person.name}{" "}
+                </strong>
+              )}
+              {person.email}
+            </span>
+            <Badge variant={person.reason === "declined" ? "declined" : "removed"}>
+              {HELD_BACK_REASON[person.reason]}
+            </Badge>
+          </label>
+        ))}
+      </div>
     </div>
   );
 }
@@ -243,16 +328,21 @@ function PersonRow({
         {person.email}
       </span>
       {problems > 0 && <Badge variant="warning">{plural(problems, "problem")}</Badge>}
+      {person.invited && <Badge variant="pending">Email</Badge>}
       {person.replaces_response && <Badge variant="default">Replaces response</Badge>}
-      <Badge variant={person.new_account ? "pending" : "default"}>
-        {person.new_account
-          ? "New account"
-          : !person.new_member
-            ? "Already a member"
-            : person.guest
-              ? "New guest"
-              : "Joins"}
-      </Badge>
+      {(person.new_member || !person.invited) && (
+        <Badge variant={person.new_account ? "pending" : "default"}>
+          {person.new_account
+            ? "New account"
+            : person.new_member
+              ? person.guest
+                ? "New guest"
+                : "Joins"
+              : person.guest
+                ? "Already a guest"
+                : "Already a member"}
+        </Badge>
+      )}
     </button>
   );
 }
@@ -282,7 +372,9 @@ export function RunImportModal({
   const [asGuests, setAsGuests] = useState(source.as_guests);
   const [savingGuests, setSavingGuests] = useState(false);
   const [file, setFile] = useState<File | null>(null);
-  const [sendEmails, setSendEmails] = useState(false);
+  // Keys ticked in "Not added automatically", and the ones the dry run shown was run with.
+  const [addBack, setAddBack] = useState<ReadonlySet<string>>(new Set());
+  const [ranAddBack, setRanAddBack] = useState<ReadonlySet<string>>(addBack);
   const [dryRun, setDryRun] = useState<ImportReport | null>(null);
   const [result, setResult] = useState<ImportReport | null>(null);
   const [running, setRunning] = useState<"dry" | "import" | null>(null);
@@ -302,6 +394,13 @@ export function RunImportModal({
     if (!previews[row]) loadPreview(row);
   }
 
+  function toggleAddBack(key: string, selected: boolean) {
+    const next = new Set(addBack);
+    if (selected) next.add(key);
+    else next.delete(key);
+    setAddBack(next);
+  }
+
   // Saved on the import, like the builder's switch. A dry run already shown no longer says what
   // the import would do, so it's cleared.
   async function changeAsGuests(next: boolean) {
@@ -311,6 +410,7 @@ export function RunImportModal({
       const settings = await importsApi.updateSettings(formId, { as_guests: next });
       setAsGuests(next);
       setDryRun(null);
+      setAddBack(new Set());
       setPreviewOpen(false);
       setPreviews({});
       setPreviewErrors({});
@@ -329,7 +429,12 @@ export function RunImportModal({
   async function loadPreview(row: number) {
     setPreviewErrors(({ [row]: _, ...rest }) => rest);
     try {
-      const report = await importsApi.run(formId, { dryRun: true, file, previewRow: row });
+      const report = await importsApi.run(formId, {
+        dryRun: true,
+        addBack: ranAddBack,
+        file,
+        previewRow: row,
+      });
       const preview = report.member_previews[row];
       if (preview) setPreviews((all) => ({ ...all, [row]: preview }));
       else
@@ -355,11 +460,13 @@ export function RunImportModal({
     try {
       const report = await importsApi.run(formId, {
         dryRun: asDryRun,
-        sendEmails: !asDryRun && sendEmails,
+        addBack,
         file,
       });
-      if (asDryRun) setDryRun(report);
-      else setResult(report);
+      if (asDryRun) {
+        setDryRun(report);
+        setRanAddBack(addBack);
+      } else setResult(report);
       setPreviewOpen(false);
       setPreviews(report.member_previews);
       setPreviewErrors({});
@@ -395,6 +502,9 @@ export function RunImportModal({
   const people = (dryRun?.people ?? []).filter(
     (p) => !query || p.name.toLowerCase().includes(query) || !!p.email?.includes(query),
   );
+  const outdated =
+    addBack.size !== ranAddBack.size || [...addBack].some((key) => !ranAddBack.has(key));
+  const emailed = (dryRun?.sign_up_emails ?? 0) + (dryRun?.sign_in_emails ?? 0);
   const previewIndex = people.findIndex((p) => p.row === previewRow);
 
   return (
@@ -450,6 +560,7 @@ export function RunImportModal({
             onChange={(next) => {
               setFile(next);
               setDryRun(null);
+              setAddBack(new Set());
               setPreviewOpen(false);
               setError(undefined);
             }}
@@ -460,6 +571,14 @@ export function RunImportModal({
         {dryRun && (
           <>
             <ReportSummary report={dryRun} />
+            {dryRun.held_back.length > 0 && (
+              <HeldBackList
+                people={dryRun.held_back}
+                asGuests={asGuests}
+                selected={addBack}
+                onToggle={toggleAddBack}
+              />
+            )}
             {dryRun.people.length > 0 && (
               <PeopleList
                 report={dryRun}
@@ -471,29 +590,42 @@ export function RunImportModal({
               />
             )}
             {!asGuests && (
-              <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
-                <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "2px" }}>
-                  <span style={{ ...textStyle, color: "var(--color-text-primary)" }}>
-                    Email people
-                  </span>
-                  <span style={noteStyle}>
-                    {dryRun.sign_up_emails + dryRun.sign_in_emails === 0
-                      ? "Nobody new joins the tournament, so no one would be emailed."
-                      : `${plural(dryRun.sign_up_emails, "new account")} would be invited to sign up and accept, and ${plural(dryRun.sign_in_emails, "existing account")} to sign in and accept. People already in the tournament aren't emailed.`}
-                  </span>
-                </div>
-                <Switch checked={sendEmails} onChange={setSendEmails} />
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <span style={{ ...textStyle, fontWeight: 600, color: "var(--color-text-primary)" }}>
+                  {emailed === 0
+                    ? "No one will be emailed"
+                    : `${plural(emailed, "person", "people")} will be emailed an invitation`}
+                </span>
+                <span style={noteStyle}>
+                  {emailed === 0
+                    ? "There's no one new to invite."
+                    : `${[
+                        dryRun.sign_up_emails > 0 &&
+                          `${dryRun.sign_up_emails.toLocaleString()} to sign up and accept`,
+                        dryRun.sign_in_emails > 0 &&
+                          `${dryRun.sign_in_emails.toLocaleString()} to sign in and accept`,
+                      ]
+                        .filter(Boolean)
+                        .join(
+                          ", and ",
+                        )}. Emails go out as soon as you import. To add people without emailing them, turn on Add as guests.`}
+                </span>
               </div>
             )}
             <p style={noteStyle}>
               {asGuests
                 ? "Everyone joins as a guest. Their details follow the newest import, and guests are never emailed."
-                : "People join as pending members. Their details follow the newest import until they accept, when their own profile takes over."}{" "}
-              Check the problems above before importing.
+                : "People join as pending members. Their details follow the newest import until they accept, when their own profile takes over."}
             </p>
           </>
         )}
 
+        {dryRun && outdated && (
+          <Banner
+            variant="info"
+            message="You changed who to add back. Dry run again to update the numbers before importing."
+          />
+        )}
         {error && <Banner variant="error" message={error} />}
 
         {dryRun && previewRow !== null && (
@@ -523,7 +655,7 @@ export function RunImportModal({
             <>
               <Button
                 type="button"
-                variant="secondary"
+                variant={outdated ? "primary" : "secondary"}
                 size="md"
                 loading={running === "dry"}
                 disabled={!!running}
@@ -533,10 +665,10 @@ export function RunImportModal({
               </Button>
               <Button
                 type="button"
-                variant="primary"
+                variant={outdated ? "secondary" : "primary"}
                 size="md"
                 loading={running === "import"}
-                disabled={!!running || dryRun.imported === 0}
+                disabled={!!running || outdated || dryRun.imported === 0}
                 onClick={() => run(false)}
               >
                 Import {plural(dryRun.imported, "response")}

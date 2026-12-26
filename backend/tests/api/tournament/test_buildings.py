@@ -2,6 +2,7 @@
 
 from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.models.models import (
+    AuditLogEntry,
     TournamentEventTrack,
     TournamentEventTrackRoom,
     TournamentRole,
@@ -564,3 +565,38 @@ def test_deleting_a_building_deletes_its_rooms(client, db, td_user, td_tournamen
     client.post(_rooms_url(td_tournament.id, building["id"]), json={"names": ["210"]})
     client.delete(f"/tournaments/{td_tournament.id}/buildings/{building['id']}/")
     assert db.query(TournamentRoom).count() == 0
+
+
+def test_building_and_room_changes_are_logged(client, db, td_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    building = _make_building(client, td_tournament.id).json()
+    url = f"/tournaments/{td_tournament.id}/buildings/{building['id']}/"
+    rooms = client.post(f"{url}rooms/", json={"names": ["101", "102"]}).json()
+    client.post(f"{url}rooms/", json={"names": ["101"]})
+    for _ in range(2):
+        client.patch(url, json={"short_name": "RH"})
+        client.patch(f"{url}rooms/{rooms[0]['id']}/", json={"name": "101A"})
+    client.delete(f"{url}rooms/{rooms[1]['id']}/")
+    client.delete(url)
+
+    hall = {"name": "Rowland Hall"}
+    short_name = {"field": "short_name", "old": None, "new": "RH"}
+    renamed = {"field": "name", "old": "101", "new": "101A"}
+
+    def room(name):
+        return {"name": name, "building": "Rowland Hall"}
+
+    rows = (
+        db.query(AuditLogEntry)
+        .filter(AuditLogEntry.target_type.in_(["building", "room"]))
+        .order_by(AuditLogEntry.id)
+    )
+    assert [(row.action, row.extra_data) for row in rows] == [
+        ("building_created", {**hall, "tracks": ["Main"]}),
+        ("room_created", room("101")),
+        ("room_created", room("102")),
+        ("building_updated", {**hall, "changes": [short_name]}),
+        ("room_updated", {**room("101A"), "changes": [renamed]}),
+        ("room_deleted", room("102")),
+        ("building_deleted", {**hall, "rooms": 1, "locations_cleared": 0}),
+    ]

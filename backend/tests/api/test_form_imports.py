@@ -504,11 +504,7 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
     form, _ = _created(client, db, td_tournament)
     client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
     rows = [",,Pat Parent,M,,\n", ",other@test.com,Zed Q,M,,\n", ",,,M,,\n"]
-    report = client.post(
-        f"/forms/{form.id}/import/",
-        data={"dry_run": "false", "send_emails": "true"},
-        files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
-    ).json()
+    report = _run(client, form, rows).json()
     assert [(p["row"], p["email"], p["guest"]) for p in report["people"]] == [
         (2, None, True),
         (3, "other@test.com", True),
@@ -539,25 +535,177 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
     ]
 
 
-def test_import_skips_addresses_that_complained(
-    client, db, td_user, td_tournament, mock_send_email
-):
-    db.add(EmailSuppression(email="ann@example.com", reason="complaint"))
-    db.commit()
+def test_import_skips_new_people_it_cant_email(client, db, td_user, td_tournament, mock_send_email):
     login(client, "td@test.com", "tdpass")
     form, _ = _created(client, db, td_tournament)
-
-    client.post(
-        f"/forms/{form.id}/import/",
-        data={"dry_run": "false", "send_emails": "true"},
-        files={
-            "file": ("people.csv", (HEADER + ",ann@example.com,Ann Lee,M,,\n").encode(), "text/csv")
-        },
+    ann = "11/20/2025 9:00:00,ann@example.com,Ann Lee,M,,\n"
+    bo = "11/20/2025 9:00:00,bo@example.com,Bo Park,M,,\n"
+    _run(client, form, [ann])
+    db.add_all(
+        [
+            EmailSuppression(email="ann@example.com", reason="bounce"),
+            EmailSuppression(email="bo@example.com", reason="complaint"),
+        ]
     )
+    db.commit()
+    mock_send_email.reset_mock()
 
+    dry = _run(client, form, [ann, bo], dry_run=True).json()
+    # Ann was invited before her address bounced, so her answers still import.
+    assert [p["email"] for p in dry["people"]] == ["ann@example.com"]
+    assert [(p["email"], p["skipped"]) for p in dry["problems"]] == [("bo@example.com", True)]
+    assert "bounced or reported" in dry["problems"][0]["message"]
+    _run(client, form, [ann, bo])
     mock_send_email.assert_not_called()
-    entry = db.query(AuditLogEntry).filter_by(action="import_email_sent").one()
-    assert entry.extra_data["status"] == "failed"
+    assert db.query(User).filter_by(email="bo@example.com").first() is None
+
+    # Guests aren't emailed, so the address doesn't matter.
+    client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
+    assert _run(client, form, [bo]).json()["new_memberships"] == 1
+
+
+def test_reimport_emails_only_new_and_never_invited_people(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    ann, bo = ",ann@example.com,Ann Lee,M,,\n", ",bo@example.com,Bo Park,M,,\n"
+    zed = ",other@test.com,Zed Q,M,,\n"
+    _run(client, form, [ann, bo])
+    # As if Bo's import had been run without emailing anyone.
+    entries = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
+    db.delete(next(e for e in entries if e.extra_data["email"] == "bo@example.com"))
+    db.commit()
+    mock_send_email.reset_mock()
+
+    dry = _run(client, form, [ann, bo, zed], dry_run=True).json()
+    mock_send_email.assert_not_called()
+    report = _run(client, form, [ann, bo, zed]).json()
+    assert {p["email"] for p in report["people"] if p["invited"]} == {
+        "bo@example.com",
+        "other@test.com",
+    }
+    assert (report["sign_up_emails"], report["sign_in_emails"]) == (1, 1)
+    assert dry["people"] == report["people"]
+    emailed = {call.args[0] for call in mock_send_email.call_args_list}
+    assert emailed == {"bo@example.com", "other@test.com"}
+    imports = db.query(AuditLogEntry).filter_by(action="form_imported")
+    latest = imports.order_by(AuditLogEntry.id.desc()).first()
+    assert set(latest.extra_data["emailed"]) == emailed
+
+
+def test_import_skips_people_who_left(client, db, td_user, td_tournament, other_user):
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+    client.delete(f"/tournaments/{td_tournament.id}/members/me/")
+
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    rows = ["11/20/2025 9:00:00,other@test.com,Zed Q,M,,\n"]
+    report = _run(client, form, rows).json()
+    assert [(h["key"], h["reason"], h["added"]) for h in report["held_back"]] == [
+        ("other@test.com", "left", False)
+    ]
+    assert [(p["message"], p["skipped"]) for p in report["problems"]] == [
+        ("left this tournament", True)
+    ]
+    added = _run(client, form, rows, add_back=["other@test.com"]).json()
+    assert [(p["new_member"], p["invited"]) for p in added["people"]] == [(True, True)]
+
+    # The latest departure is the reason given.
+    member_id = _member(db, td_tournament, "other@test.com").id
+    client.delete(f"/tournaments/{td_tournament.id}/members/{member_id}/")
+    assert _run(client, form, rows).json()["held_back"][0]["reason"] == "removed"
+
+
+def test_import_skips_removed_people_unless_added_back(
+    client, db, td_user, td_tournament, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    ann = "11/20/2025 9:00:00,ann@example.com,Ann Lee,M,,\n"
+    pat = "11/20/2025 9:00:00,,Pat Parent,M,,\n"
+    _run(client, form, [ann])
+    client.delete(f"{members_url}{_member(db, td_tournament, 'ann@example.com').id}/")
+    mock_send_email.reset_mock()
+
+    skipped = _run(client, form, [ann]).json()
+    held = {
+        "key": "ann@example.com",
+        "row": 2,
+        "email": "ann@example.com",
+        "name": "Ann Lee",
+        "reason": "removed",
+    }
+    assert (skipped["held_back"], skipped["people"]) == ([{**held, "added": False}], [])
+    assert [(p["message"], p["skipped"]) for p in skipped["problems"]] == [
+        ("was removed from this tournament", True)
+    ]
+    mock_send_email.assert_not_called()
+
+    # Added back, they're emailed however recently they were invited.
+    added = _run(client, form, [ann], add_back=["ann@example.com"]).json()
+    assert added["held_back"] == [{**held, "added": True}]
+    assert (added["people"][0]["new_member"], added["people"][0]["invited"]) == (True, True)
+    mock_send_email.assert_called_once()
+    # In the tournament again, they're not held back.
+    assert _run(client, form, [ann]).json()["held_back"] == []
+
+    # Guests are held back too, by name when they have no email.
+    client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
+    _run(client, form, [pat])
+    guest = db.query(MembershipPerson).filter_by(first_name="Pat").one()
+    client.delete(f"{members_url}{guest.membership_id}/")
+    assert _run(client, form, [pat]).json()["people"] == []
+    again = _run(client, form, [pat], add_back=["pat parent"]).json()
+    assert [(p["name"], p["new_member"]) for p in again["people"]] == [("Pat Parent", True)]
+
+
+def test_reimport_leaves_decliners_as_guests_unless_invited_again(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    _run(client, form, [",other@test.com,Zed Q,M,,\n"])
+    login(client, "other@test.com", "otherpass")
+    client.delete(f"/tournaments/{td_tournament.id}/members/me/")
+    login(client, "td@test.com", "tdpass")
+    mock_send_email.reset_mock()
+
+    rows = [",other@test.com,Zed New,M,,\n"]
+    listed = {
+        "key": "other@test.com",
+        "row": 2,
+        "email": "other@test.com",
+        "name": "Zed New",
+        "reason": "declined",
+    }
+    report = _run(client, form, rows).json()
+    assert report["held_back"] == [{**listed, "added": False}]
+    # Their details and answers still follow the sheet, as any guest's do.
+    assert (report["new_memberships"], report["overwritten_responses"]) == (0, 1)
+    mock_send_email.assert_not_called()
+    db.expire_all()
+    member = _member(db, td_tournament, "other@test.com")
+    member_id = member.id
+    assert (member.is_declined, member.user_id, member.person.last_name) == (True, None, "New")
+
+    report = _run(client, form, rows, add_back=["other@test.com"]).json()
+    assert report["held_back"] == [{**listed, "added": True}]
+    assert (report["sign_in_emails"], report["new_memberships"]) == (1, 0)
+    mock_send_email.assert_called_once()
+    db.expire_all()
+    member = _member(db, td_tournament, "other@test.com")
+    assert (member.id, member.is_pending, member.is_declined, member.user_id) == (
+        member_id,
+        True,
+        False,
+        other_user.id,
+    )
+    switched = db.query(AuditLogEntry).filter_by(action="member_switched").one()
+    assert (switched.target_id, switched.extra_data["to"]) == (member_id, "pending")
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):
@@ -675,19 +823,15 @@ def test_imported_answers_show_on_members_and_claim_emails(
             raise ClientError(error, "SendEmail")
 
     mock_send_email.side_effect = fail_for_other
-    res = client.post(
-        f"/forms/{form.id}/import/",
-        data={"dry_run": "false", "send_emails": "true"},
-        files={"file": ("people.csv", (HEADER + "".join(rows)).encode(), "text/csv")},
-    )
+    res = _run(client, form, rows)
     assert (res.json()["sign_up_emails"], res.json()["sign_in_emails"]) == (1, 1)
-    # A new account is invited to sign up and an active one to sign in, each linked to their
-    # response; td@test.com was already in the tournament, so hears nothing.
+    # A new account is invited to sign up and an active one to sign in, each linked to the
+    # tournament dashboard; td@test.com was already in the tournament, so hears nothing.
     sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
     assert sent.keys() == {"ann@example.com", "other@test.com"}
     assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
     assert (
-        f"redirect=%2Fforms%2F{form.id}%2Fview#linked_email=other%40test.com"
+        f"redirect=%2Fdashboard%2Ftournaments%2F{td_tournament.id}%2Foverview#linked_email=other%40test.com"
         in sent["other@test.com"]
     )
 
@@ -697,7 +841,7 @@ def test_imported_answers_show_on_members_and_claim_emails(
     other_membership = _member(db, td_tournament, "other@test.com")
     # Each person gets their own entries: an account only for the one the import created, and
     # each email logged once it's sent or fails for good.
-    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action != "form_imported").all()
+    entries = db.query(AuditLogEntry).filter(AuditLogEntry.action.not_like("form_%")).all()
     logged = {
         (e.action, e.target_type, e.target_id, e.extra_data.get("kind"), e.extra_data.get("status"))
         for e in entries
@@ -706,8 +850,8 @@ def test_imported_answers_show_on_members_and_claim_emails(
         ("account_created", "user", ann.id, None, None),
         ("member_added", "membership", membership.id, None, None),
         ("member_added", "membership", other_membership.id, None, None),
-        ("import_email_sent", "membership", membership.id, "sign_up", "sent"),
-        ("import_email_sent", "membership", other_membership.id, "sign_in", "failed"),
+        ("member_invite_sent", "membership", membership.id, "sign_up", "sent"),
+        ("member_invite_sent", "membership", other_membership.id, "sign_in", "failed"),
     }
     custom = client.get(f"/tournaments/{td_tournament.id}/members/{membership.id}/").json()[
         "custom_responses"

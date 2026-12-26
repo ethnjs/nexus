@@ -1,3 +1,5 @@
+import { deviceTimeZone } from "@/lib/timeFormat";
+
 const VIA_PROXY = !process.env.NEXT_PUBLIC_API_URL;
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/proxy";
 
@@ -1426,10 +1428,12 @@ export interface MembershipFull extends MembershipBase {
   is_pending: boolean;
   /** Added by staff with no account, and never asked to make one. */
   is_guest: boolean;
+  /** A guest who turned down an invitation. */
+  is_declined: boolean;
   /** A guest whose entered email is a member's account email here: likely one person twice. */
   also_member: boolean;
   join_code?: MembershipJoinCodeInfo | null;
-  // null = unanswered. Declining deletes the membership, so there's no declined value.
+  // null = unanswered. Declining ends the membership, so there's no declined value.
   age_disclosure?: "consented" | null;
   notes?: string | null;
   // What this member is staffing. On MembershipFull, not MembershipBase:
@@ -1468,6 +1472,7 @@ export type MembershipView = Omit<MembershipBase, "id" | "created_at" | "updated
       | "is_invited"
       | "is_pending"
       | "is_guest"
+      | "is_declined"
       | "also_member"
       | "join_code"
       | "hidden_sections"
@@ -1510,10 +1515,35 @@ export interface MembershipPersonWrite {
 export interface MembershipCoordinatorUpdate {
   notes?: string | null;
   person?: MembershipPersonWrite;
+  /** False on a guest emails them an invitation right away. */
   is_guest?: boolean;
-  /** With is_guest false on a guest: email them to sign up or sign in and accept. */
-  send_email?: boolean;
 }
+
+/** Matches MembershipUpdateResponse. */
+export interface MembershipUpdated extends MembershipFull {
+  /** Null unless the edit invited a guest. */
+  invite_result: "queued" | "undeliverable" | null;
+}
+
+export type MemberInviteResult =
+  | "queued"
+  | "undeliverable"
+  /** Invited in the last 24 hours, or still queued. */
+  | "recently_invited"
+  | "not_pending"
+  /** `detail` says why. */
+  | "cannot_invite"
+  | "outranked"
+  | "not_found";
+
+export interface MemberInvite {
+  membership_id: number;
+  result: MemberInviteResult;
+  detail: string | null;
+}
+
+/** Who besides pending members to invite; `guest` leaves out people who declined. */
+export type InviteInclude = "guest" | "declined";
 
 // Matches MembershipMeResponse — GET /members/me/, the caller's own row plus
 // what they may do here. The membership data is identical to what
@@ -1659,7 +1689,13 @@ export const membersApi = {
   addGuest: (tournamentId: number, person: MembershipPersonWrite) =>
     api.post<MembershipFull>(`/tournaments/${tournamentId}/members/`, { person }),
   update: (tournamentId: number, id: number, body: Partial<MembershipCoordinatorUpdate>) =>
-    api.patch<MembershipFull>(`/tournaments/${tournamentId}/members/${id}/`, body),
+    api.patch<MembershipUpdated>(`/tournaments/${tournamentId}/members/${id}/`, body),
+  /** Each member gets their own result; only `queued` ones are emailed. */
+  invite: (tournamentId: number, membershipIds: number[], include: InviteInclude[]) =>
+    api.post<MemberInvite[]>(`/tournaments/${tournamentId}/members/invites/`, {
+      membership_ids: membershipIds,
+      include,
+    }),
   delete: (tournamentId: number, id: number) =>
     api.delete<void>(`/tournaments/${tournamentId}/members/${id}/`),
   // A grant has to say where it applies: exactly one of `track_id` or
@@ -1803,19 +1839,6 @@ export interface InviteEmailResponse {
   failed: string[];
 }
 
-export interface InviteEmailRecipient {
-  email: string;
-  // "sent" means the email provider accepted it, not that it was delivered.
-  status: "queued" | "sent" | "failed";
-  join_code_id: number | null;
-  join_code: string | null;
-  label: string | null;
-  invite_creator: PersonRef | null;
-  sender: PersonRef;
-  sender_name: string | null;
-  sent_at: string;
-}
-
 // -------------------------------------------------------------------------
 // Discord — per-track server links, under /tournaments/{id}/tracks/{track_id}/discord/
 // -------------------------------------------------------------------------
@@ -1900,8 +1923,6 @@ export const invitesApi = {
     api.post<InviteEmailResponse>(`/tournaments/${tournamentId}/join-codes/${id}/emails/`, {
       emails,
     }),
-  listEmails: (tournamentId: number) =>
-    api.get<InviteEmailRecipient[]>(`/tournaments/${tournamentId}/join-codes/emails/`),
 };
 
 // -------------------------------------------------------------------------
@@ -1949,8 +1970,32 @@ export interface AuditLogParams {
   target_type?: string;
   target_id?: number;
   actor_id?: number;
+  q?: string;
+  filter?: FilterGroup;
   since?: string;
   until?: string;
+}
+
+// Matches TournamentEmailRead: an invite code or a member invitation the tournament emailed.
+export interface TournamentEmail {
+  // Null on some older invitations, which didn't record it.
+  email: string | null;
+  name: string | null;
+  purpose: "join_code" | "import" | "members" | "switch";
+  // "sent" means the email provider accepted it, not that it was delivered.
+  status: "queued" | "sent" | "failed" | "bounced" | "complained";
+  sender: PersonRef;
+  sender_name: string | null;
+  // When it was sent or failed, or queued if it's still waiting.
+  at: string;
+  join_code: string | null;
+  join_code_label: string | null;
+  form_name: string | null;
+}
+
+export interface TournamentEmailPage {
+  items: TournamentEmail[];
+  next_before: string | null;
 }
 
 // Matches DataExportLog: an export the browser just copied or downloaded.
@@ -1964,6 +2009,13 @@ export interface DataExportLog {
   columns?: string[];
 }
 
+/** Adds an audit log filter, whose days are the viewer's, as the log's times are. */
+function setAuditFilter(qs: URLSearchParams, filter: FilterGroup | undefined) {
+  if (!filter || filter.conditions.length === 0) return;
+  qs.set("filter", JSON.stringify(filter));
+  qs.set("time_zone", deviceTimeZone());
+}
+
 export const auditLogApi = {
   list: (tournamentId: number, params: AuditLogParams = {}) => {
     const qs = new URLSearchParams();
@@ -1973,12 +2025,26 @@ export const auditLogApi = {
     if (params.target_type) qs.set("target_type", params.target_type);
     if (params.target_id !== undefined) qs.set("target_id", String(params.target_id));
     if (params.actor_id !== undefined) qs.set("actor_id", String(params.actor_id));
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
     if (params.since) qs.set("since", params.since);
     if (params.until) qs.set("until", params.until);
     return api.get<AuditLogPage>(`/tournaments/${tournamentId}/audit-log/?${qs.toString()}`);
   },
   actors: (tournamentId: number) =>
     api.get<AuditLogActor[]>(`/tournaments/${tournamentId}/audit-log/actors/`),
+  emails: (
+    tournamentId: number,
+    params: { limit: number; before?: string; q?: string; filter?: FilterGroup },
+  ) => {
+    const qs = new URLSearchParams({ limit: String(params.limit) });
+    if (params.before) qs.set("before", params.before);
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
+    return api.get<TournamentEmailPage>(
+      `/tournaments/${tournamentId}/audit-log/emails/?${qs.toString()}`,
+    );
+  },
   logExport: (tournamentId: number, data: DataExportLog) =>
     api.post<void>(`/tournaments/${tournamentId}/audit-log/exports/`, data),
 };
@@ -2616,11 +2682,12 @@ export interface ImportReport {
   existing_users: number;
   new_memberships: number;
   overwritten_responses: number;
-  /** Who `sendEmails` emails (or would): only people the import adds to the tournament. */
+  /** How many of the `invited` people are asked to sign up, and how many to sign in. */
   sign_up_emails: number;
   sign_in_emails: number;
   problems: ImportProblem[];
   people: ImportPerson[];
+  held_back: ImportHeldBack[];
   /** A dry run's members-panel reads by row number, for a sample of people or the one asked for. */
   member_previews: Record<number, MembershipFull>;
 }
@@ -2635,6 +2702,20 @@ export interface ImportPerson {
   new_member: boolean;
   guest: boolean;
   replaces_response: boolean;
+  /** The import emails them an invitation. */
+  invited: boolean;
+}
+
+/** Someone the import adds or invites only when `addBack` has their key. Otherwise a decliner
+ *  stays a guest, and anyone else's row is skipped. */
+export interface ImportHeldBack {
+  key: string;
+  row: number;
+  /** Null for a guest row without one. */
+  email: string | null;
+  name: string;
+  reason: "declined" | "removed" | "left";
+  added: boolean;
 }
 
 /** A file upload or a Google Sheets link: where an import reads its rows. */
@@ -2680,11 +2761,11 @@ export const importsApi = {
   /** An upload source needs the file again; a Google Sheet is fetched. Dry run unless told otherwise. */
   run: (
     formId: string,
-    body: { dryRun: boolean; sendEmails?: boolean; file?: File | null; previewRow?: number },
+    body: { dryRun: boolean; addBack?: Iterable<string>; file?: File | null; previewRow?: number },
   ) => {
     const data = new FormData();
     data.append("dry_run", String(body.dryRun));
-    data.append("send_emails", String(!!body.sendEmails));
+    for (const key of body.addBack ?? []) data.append("add_back", key);
     if (body.file) data.append("file", body.file);
     if (body.previewRow !== undefined) data.append("preview_row", String(body.previewRow));
     return api.post<ImportReport>(`/forms/${formId}/import/`, data);

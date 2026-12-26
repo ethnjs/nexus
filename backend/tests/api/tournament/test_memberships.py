@@ -3101,6 +3101,7 @@ def test_age_disclosure_decline_removes_membership(client, td_user, td_tournamen
     assert db.query(TournamentMembershipLunch).filter_by(membership_id=membership_id).count() == 0
     assert db.query(FormResponse).filter_by(membership_id=membership_id).count() == 0
     assert td_tournament.id not in {t["id"] for t in client.get("/tournaments/me/").json()}
+    assert db.query(AuditLogEntry).filter_by(action="member_left").count() == 1
 
 
 def test_age_disclosure_owner_cannot_decline(client, td_user, td_tournament, db):
@@ -3198,9 +3199,28 @@ def test_invited_member_accepts(client, db, td_user, td_tournament, other_user, 
     )
 
 
-def test_invited_member_declines_by_leaving(client, db, td_tournament, other_user):
+def test_invited_member_who_declines_becomes_a_guest(
+    client, db, td_user, td_tournament, other_user
+):
     membership = _pending_member(db, td_tournament, other_user)
     membership_id = membership.id
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    imported, own = (
+        Form(
+            name=kind,
+            title=kind,
+            owner_type="tournament",
+            tournament_id=td_tournament.id,
+            kind=kind,
+            created_by=td_user.id,
+        )
+        for kind in ("import", "standard")
+    )
+    db.add_all([imported, own])
+    db.flush()
+    db.add_all([form_response(db, form, other_user.id) for form in (imported, own)])
+    db.commit()
+    imported_id = imported.id
 
     login(client, "other@test.com", "otherpass")
     assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
@@ -3212,9 +3232,31 @@ def test_invited_member_declines_by_leaving(client, db, td_tournament, other_use
         "OTHER@TEST.COM",
         membership_id,
     )
-    assert (
-        client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={}).status_code
-        == 404
+    # They're out of the tournament, and may decline nothing twice.
+    me_url = f"/tournaments/{td_tournament.id}/members/me/"
+    assert client.post(f"{me_url}accept/", json={}).status_code == 404
+    assert client.delete(me_url).status_code == 404
+
+    # Staff keep what they entered, imported and assigned, but not what the person submitted.
+    db.expire_all()
+    declined = db.get(TournamentMembership, membership_id)
+    assert (declined.user_id, declined.is_guest, declined.is_declined) == (None, True, True)
+    assert declined.person.first_name == "Entered"
+    assert [role.label for role in declined.held_roles] == ["Volunteer"]
+    responses = db.query(FormResponse).filter_by(membership_id=membership_id).all()
+    assert [r.form_id for r in responses] == [imported_id]
+
+    login(client, "td@test.com", "tdpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    condition = {"conditions": [_cond("status", "declined")]}
+    roster = client.post(f"{members_url}query/", json={"filter": condition}).json()
+    assert [(m["id"], m["is_declined"]) for m in roster] == [(membership_id, True)]
+    # Inviting them again clears it.
+    again = client.patch(f"{members_url}{membership_id}/", json={"is_guest": False}).json()
+    assert (again["is_pending"], again["is_declined"], again["invite_result"]) == (
+        True,
+        False,
+        "queued",
     )
 
 
@@ -3231,11 +3273,19 @@ def test_a_pending_members_roles_grant_nothing_until_they_accept(
     assert client.post(query_url, json={}).status_code == 200
 
 
-def test_leaving_after_accepting_logs_no_decline(client, db, td_tournament, other_user):
-    grant_role(db, td_tournament, other_user, "Volunteer")
+def test_leaving_after_accepting_is_logged_as_leaving(client, db, td_tournament, other_user):
+    membership_id = grant_role(db, td_tournament, other_user, "Volunteer").id
+    db.commit()
     login(client, "other@test.com", "otherpass")
     assert client.delete(f"/tournaments/{td_tournament.id}/members/me/").status_code == 204
-    assert db.query(AuditLogEntry).filter_by(action="membership_declined").count() == 0
+    entry = db.query(AuditLogEntry).one()
+    assert (entry.action, entry.actor_id, entry.actor_email, entry.target_id) == (
+        "member_left",
+        other_user.id,
+        "other@test.com",
+        membership_id,
+    )
+    assert db.get(TournamentMembership, membership_id) is None
 
 
 def test_staff_add_edit_and_switch_a_guest(
@@ -3286,46 +3336,51 @@ def test_staff_add_edit_and_switch_a_guest(
     # Inviting them needs an email, which gets an invited account made and linked.
     assert client.patch(url, json={"is_guest": False}).status_code == 422
     client.patch(url, json={"person": {"first_name": "Pat", "email": "Pat@Example.com"}})
-    switched = client.patch(url, json={"is_guest": False, "send_email": True}).json()
+    switched = client.patch(url, json={"is_guest": False}).json()
     assert (switched["is_guest"], switched["is_pending"], switched["is_invited"]) == (
         False,
         True,
         True,
     )
+    assert switched["invite_result"] == "queued"
     invited = db.query(User).filter_by(email="pat@example.com").one()
     assert (invited.status, invited.first_name) == ("invited", "Pat")
     assert mock_send_email.call_args.args[0] == "pat@example.com"
     assert "/sign-up?" in mock_send_email.call_args.args[2]
 
-    # Back to a guest unlinks the invited account, and inviting them again links it again.
+    # Back to a guest unlinks the invited account, and inviting them again links it again. The wait
+    # between invitations is only for repeating one, so they're emailed again.
+    mock_send_email.reset_mock()
     back = client.patch(url, json={"is_guest": True}).json()
-    assert (back["is_guest"], back["user"]["id"]) == (True, None)
+    assert (back["is_guest"], back["user"]["id"], back["invite_result"]) == (True, None, None)
     again = client.patch(url, json={"is_guest": False}).json()
     assert (again["is_pending"], again["is_invited"]) == (True, True)
+    assert again["invite_result"] == "queued"
+    mock_send_email.assert_called_once()
     assert db.get(TournamentMembership, guest["id"]).user_id == invited.id
     switches = db.query(AuditLogEntry).filter_by(action="member_switched").all()
-    assert [
-        (e.extra_data["name"], e.extra_data["email"], e.extra_data["to"], e.extra_data["emailed"])
-        for e in switches
-    ] == [
-        ("Pat", "pat@example.com", "pending", True),
-        ("Pat", "pat@example.com", "guest", False),
-        ("Pat", "pat@example.com", "pending", False),
+    assert [e.extra_data for e in switches] == [
+        {"name": "Pat", "email": "pat@example.com", "to": to}
+        for to in ("pending", "guest", "pending")
     ]
+    invites = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
+    sent = {
+        "email": "pat@example.com",
+        "name": "Pat",
+        "kind": "sign_up",
+        "source": "switch",
+        "status": "sent",
+    }
+    assert [(e.target_id, e.extra_data) for e in invites] == [(guest["id"], sent)] * 2
+
     # Once they mark an invite as spam, inviting them again sends nothing.
     db.add(EmailSuppression(email="pat@example.com", reason="complaint"))
     db.commit()
     mock_send_email.reset_mock()
     client.patch(url, json={"is_guest": True})
-    client.patch(url, json={"is_guest": False, "send_email": True})
+    blocked = client.patch(url, json={"is_guest": False}).json()
+    assert blocked["invite_result"] == "undeliverable"
     mock_send_email.assert_not_called()
-    last = (
-        db.query(AuditLogEntry)
-        .filter_by(action="member_switched")
-        .order_by(AuditLogEntry.id.desc())
-        .first()
-    )
-    assert last is not None and last.extra_data["emailed"] is False
     # An accepted member can't become a guest.
     td_row = next(
         m
@@ -3333,6 +3388,111 @@ def test_staff_add_edit_and_switch_a_guest(
         if m["user"]["id"] == td_user.id
     )
     assert client.patch(f"{members_url}{td_row['id']}/", json={"is_guest": True}).status_code == 409
+
+
+def test_invite_members_again(
+    client, db, td_user, td_tournament, other_user, other_tournament, mock_send_email
+):
+    pending = _pending_member(db, td_tournament, other_user)
+    unclaimed = User(email="new@example.com", status="invited")
+    db.add(unclaimed)
+    db.flush()
+    invited = _make_membership(db, td_tournament.id, unclaimed.id, accepted_at=null())
+    db.add(
+        MembershipPerson(
+            membership=invited, tournament_id=td_tournament.id, email="new@example.com"
+        )
+    )
+    elsewhere = _owner_membership(db, other_tournament)
+    db.commit()
+    pending_id, invited_id, elsewhere_id = pending.id, invited.id, elsewhere.id
+    td_id = _owner_membership(db, td_tournament).id
+
+    login(client, "td@test.com", "tdpass")
+    guest = client.post(
+        f"/tournaments/{td_tournament.id}/members/",
+        json={"person": {"first_name": "Pat", "email": "pat@example.com"}},
+    ).json()
+    mock_send_email.reset_mock()
+    url = f"/tournaments/{td_tournament.id}/members/invites/"
+
+    def invite(*ids: int) -> list[tuple[int, str]]:
+        res = client.post(url, json={"membership_ids": list(ids)})
+        assert res.status_code == 200
+        return [(r["membership_id"], r["result"]) for r in res.json()]
+
+    assert invite(pending_id) == [(pending_id, "queued")]
+    # The ones who can't be invited don't stop the one who can.
+    assert invite(elsewhere_id, td_id, guest["id"], pending_id, invited_id) == [
+        (elsewhere_id, "not_found"),
+        (td_id, "not_pending"),
+        (guest["id"], "not_pending"),
+        (pending_id, "recently_invited"),
+        (invited_id, "queued"),
+    ]
+    sent = {call.args[0].lower(): call.args[2] for call in mock_send_email.call_args_list}
+    assert mock_send_email.call_count == 2
+    assert "/sign-in?" in sent["other@test.com"] and "/sign-up?" in sent["new@example.com"]
+    entries = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
+    assert {(e.actor_id, e.target_id, e.extra_data["source"]) for e in entries} == {
+        (td_user.id, pending_id, "members"),
+        (td_user.id, invited_id, "members"),
+    }
+
+    # The wait ends after a day.
+    for entry in entries:
+        entry.created_at = utcnow() - timedelta(hours=25)
+    db.commit()
+    assert invite(pending_id) == [(pending_id, "queued")]
+
+
+def test_invite_members_can_include_guests_and_the_declined(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    declined = _pending_member(db, td_tournament, other_user)
+    db.add(EmailSuppression(email="bounced@example.com", reason="bounce"))
+    db.commit()
+    declined_id = declined.id
+    login(client, "other@test.com", "otherpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    assert client.delete(f"{members_url}me/").status_code == 204
+
+    login(client, "td@test.com", "tdpass")
+
+    def add_guest(name: str, email: str | None) -> int:
+        person = {"first_name": name, "email": email}
+        return client.post(members_url, json={"person": person}).json()["id"]
+
+    guest_id = add_guest("Pat", "pat@example.com")
+    no_email_id = add_guest("Kim", None)
+    bounced_id = add_guest("Max", "bounced@example.com")
+    ids = [declined_id, guest_id, no_email_id, bounced_id]
+    mock_send_email.reset_mock()
+
+    def invite(*include: str) -> list[str]:
+        res = client.post(
+            f"{members_url}invites/", json={"membership_ids": ids, "include": list(include)}
+        )
+        assert res.status_code == 200
+        return [r["result"] for r in res.json()]
+
+    # Each has to be asked for: `guest` leaves the person who declined alone.
+    assert invite() == ["not_pending"] * 4
+    assert invite("guest") == ["not_pending", "queued", "cannot_invite", "undeliverable"]
+    # The guest is pending now, so the wait applies to them.
+    assert invite("declined") == ["queued", "recently_invited", "not_pending", "not_pending"]
+
+    assert {c.args[0].lower() for c in mock_send_email.call_args_list} == {
+        "other@test.com",
+        "pat@example.com",
+    }
+    status = {
+        m["id"]: (m["is_pending"], m["is_guest"], m["is_declined"])
+        for m in client.post(f"{members_url}query/", json={"fields": []}).json()
+    }
+    assert status[declined_id] == status[guest_id] == (True, False, False)
+    # Those who couldn't be emailed are still guests, whose email staff can edit.
+    assert status[no_email_id] == status[bounced_id] == (False, True, False)
 
 
 def test_guest_isnt_mistaken_for_a_missing_owner(client, db, td_user, td_tournament):
@@ -3433,7 +3593,15 @@ def test_delete_membership(client, td_user, td_tournament, db):
     u = _make_user(db)
     m = _make_membership(db, td_tournament.id, u["id"])
     login(client, "td@test.com", "tdpass")
-    assert client.delete(f"/tournaments/{td_tournament.id}/members/{m.id}/").status_code == 204
+    membership_id = m.id
+    url = f"/tournaments/{td_tournament.id}/members/{membership_id}/"
+    assert client.delete(url).status_code == 204
+    entry = db.query(AuditLogEntry).filter_by(action="member_removed").one()
+    assert (entry.actor_id, entry.target_id, entry.extra_data) == (
+        td_user.id,
+        membership_id,
+        {"name": "Alice Smith", "email": "alice@example.com"},
+    )
 
 
 def test_delete_membership_deletes_form_responses(client, td_user, td_tournament, db):
@@ -3456,13 +3624,15 @@ def test_delete_membership_not_found(client, td_user, td_tournament):
     assert client.delete(f"/tournaments/{td_tournament.id}/members/9999/").status_code == 404
 
 
-def test_delete_membership_requires_manage_members(client, td_user, other_tournament, db):
+def test_delete_and_invite_require_manage_members(client, td_user, other_tournament, db):
     u = _make_user(db)
     m = _make_membership(db, other_tournament.id, u["id"])
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
-    response = client.delete(f"/tournaments/{other_tournament.id}/members/{m.id}/")
-    assert response.status_code == 403
+    members_url = f"/tournaments/{other_tournament.id}/members/"
+    assert client.delete(f"{members_url}{m.id}/").status_code == 403
+    invite = client.post(f"{members_url}invites/", json={"membership_ids": [m.id]})
+    assert invite.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -3540,7 +3710,7 @@ def test_delete_membership_owner_target_forbidden_even_when_owner_has_no_role(
 
 
 @pytest.mark.parametrize("pending", [False, True])
-def test_delete_membership_target_outranks_actor_forbidden(
+def test_delete_or_invite_target_outranks_actor_forbidden(
     client, td_user, other_tournament, db, pending
 ):
     """A non-owner target who's strictly senior to the actor is protected, even before they
@@ -3561,8 +3731,13 @@ def test_delete_membership_target_outranks_actor_forbidden(
     grant_role(db, other_tournament, td_user, "Weak Staff")
     login(client, "td@test.com", "tdpass")
 
-    response = client.delete(f"/tournaments/{other_tournament.id}/members/{target_membership.id}/")
-    assert response.status_code == 403
+    members_url = f"/tournaments/{other_tournament.id}/members/"
+    assert client.delete(f"{members_url}{target_membership.id}/").status_code == 403
+    if pending:
+        invite = client.post(
+            f"{members_url}invites/", json={"membership_ids": [target_membership.id]}
+        )
+        assert [r["result"] for r in invite.json()] == ["outranked"]
 
 
 def test_delete_membership_tied_rank_target_allowed(client, td_user, other_tournament, db):

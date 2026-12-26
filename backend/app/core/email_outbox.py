@@ -87,7 +87,12 @@ class OutboxAudit:
     extra_data: dict[str, Any]
 
 
-def _audit_extra(action: str, extra: dict[str, Any], to: str, status: str) -> dict[str, Any]:
+def _audit_extra(
+    action: str, extra: dict[str, Any], to: str, status: str, message_id: str | None
+) -> dict[str, Any]:
+    if message_id is not None:
+        # record_ses_event finds the entry by it when the email bounces or is reported.
+        extra = {**extra, "message_id": message_id}
     if action == INVITE_EMAIL_SENT:
         return {**extra, "recipients": [{"email": to, "status": status}]}
     return {**extra, "status": status}
@@ -100,6 +105,7 @@ def _log_outcome(
     audit: dict[str, Any],
     to: str,
     status: Literal["sent", "failed"],
+    message_id: str | None = None,
 ) -> None:
     log_action(
         db,
@@ -108,7 +114,7 @@ def _log_outcome(
         audit["action"],
         target_type=audit["target_type"],
         target_id=audit["target_id"],
-        extra_data=_audit_extra(audit["action"], audit["extra_data"], to, status),
+        extra_data=_audit_extra(audit["action"], audit["extra_data"], to, status, message_id),
     )
 
 
@@ -222,7 +228,9 @@ def _finish(
         log.warning("Email to %s failed for good: %s (%s)", row.to_email, row.subject, error)
     if row.audit is not None and row.tournament_id is not None:
         outcome: Literal["sent", "failed"] = "sent" if status == "sent" else "failed"
-        _log_outcome(db, row.tournament_id, row.actor_id, row.audit, row.to_email, outcome)
+        _log_outcome(
+            db, row.tournament_id, row.actor_id, row.audit, row.to_email, outcome, message_id
+        )
 
 
 def _dead(

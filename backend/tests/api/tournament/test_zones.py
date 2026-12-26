@@ -6,7 +6,7 @@ and staffing.
 """
 
 from app.core.tournament.permissions import MANAGE_MEMBERS
-from app.models.models import TournamentRole
+from app.models.models import AuditLogEntry, TournamentRole
 from tests.conftest import grant_role, login, primary_track_id
 
 
@@ -879,3 +879,54 @@ def test_adding_a_rule_validates_it_against_the_zones_track(client, db, td_user,
         client, td_tournament.id, zone["id"], {"kind": "building", "building_id": building["id"]}
     )
     assert response.status_code == 422
+
+
+def test_zone_changes_and_coverage_are_logged(client, db, td_user, other_user, td_tournament):
+    login(client, "td@test.com", "tdpass")
+    track = _track(db, td_tournament)
+    building = _building(client, td_tournament.id, [track])
+    event = _event(client, td_tournament.id, track)
+    north = _zone(client, td_tournament.id, track).json()
+    south = _zone(client, td_tournament.id, track, "South").json()
+    url = f"/tournaments/{td_tournament.id}/zones"
+    rules = [
+        {"kind": "floor", "building_id": building["id"], "floor": "2"},
+        {"kind": "event", "tournament_event_id": event["id"]},
+    ]
+    client.patch(f"{url}/{north['id']}/", json={"members": rules})
+    client.patch(f"{url}/{north['id']}/", json={"members": rules})
+    # Moves the rule out of North, so both zones changed.
+    client.post(f"{url}/{south['id']}/rules/", json=rules[0])
+    member = grant_role(db, td_tournament, other_user, "Volunteer")
+    runner = _role(client, td_tournament.id, "Runner")
+    client.post(
+        f"/tournaments/{td_tournament.id}/zone-assignments/",
+        json={"zone_id": south["id"], "membership_id": member.id, "role_id": runner},
+    )
+    client.delete(f"{url}/{north['id']}/")
+
+    entries = (
+        db.query(AuditLogEntry)
+        .filter(AuditLogEntry.action.like("zone_%") | AuditLogEntry.action.like("assignment_%"))
+        .order_by(AuditLogEntry.id)
+        .all()
+    )
+    logged = [(e.action, e.extra_data) for e in entries]
+    floor, anatomy = "Rowland Hall floor 2", "Anatomy C"
+
+    def contents(name, old, new):
+        changes = [{"field": "contents", "old": old, "new": new}]
+        return ("zone_updated", {"name": name, "track": "Main", "changes": changes})
+
+    assert logged[:5] == [
+        ("zone_created", {"name": "North", "track": "Main"}),
+        ("zone_created", {"name": "South", "track": "Main"}),
+        contents("North", [], [anatomy, floor]),
+        contents("North", [anatomy, floor], [anatomy]),
+        contents("South", [], [floor]),
+    ]
+    assert (logged[5][0], logged[5][1]["added"]) == (
+        "assignment_created",
+        [{"zone": "South", "track": "Main", "role": "Runner"}],
+    )
+    assert logged[6:] == [("zone_deleted", {"name": "North", "track": "Main"})]

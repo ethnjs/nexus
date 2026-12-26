@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from app.models.models import (
+    AuditLogEntry,
     TournamentEvent,
     TournamentEventShift,
     TournamentEventTrack,
@@ -1535,3 +1536,65 @@ class TestAssignmentCardSurface:
 
         assert row["user"]["first_name"]
         assert row["id"]
+
+
+def test_placements_log_one_entry_per_member(client, db, td_user, td_tournament, other_user):
+    """Moving someone between events is one entry saying both, and saving again adds none."""
+    login(client, "td@test.com", "tdpass")
+    track_id = primary_track_id(db, td_tournament.id)
+    shift = _make_shift(db, td_tournament)
+    old, new = (_make_event(db, td_tournament, name) for name in ("Anatomy", "Astronomy"))
+    _attach_shift(db, new, shift)
+    member = grant_role(db, td_tournament, other_user, "Volunteer")
+    role = db.query(TournamentRole).filter_by(tournament_id=td_tournament.id, label="Runner").one()
+
+    def save(event, shift_ids):
+        return {
+            "membership_id": member.id,
+            "tournament_event_id": event.id,
+            "tournament_track_id": track_id,
+            "cells": [{"tournament_shift_id": s, "role_id": role.id} for s in shift_ids],
+        }
+
+    url = f"/tournaments/{td_tournament.id}/assignments/placements/"
+    for body in (
+        [save(old, [None])],
+        [save(old, []), save(new, [shift.id])],
+        [save(old, []), save(new, [shift.id])],
+        [save(new, [])],
+    ):
+        assert client.put(url, json=body).status_code == 200
+
+    was = {"event": "Anatomy", "division": "C", "shift": None, "track": "Main", "role": "Runner"}
+    now = {**was, "event": "Astronomy", "shift": "Shift 1"}
+    who = {"name": f"{other_user.first_name} {other_user.last_name}", "email": "other@test.com"}
+    entries = db.query(AuditLogEntry).order_by(AuditLogEntry.id).all()
+    assert [(e.action, e.target_id, e.extra_data) for e in entries] == [
+        ("assignment_created", member.id, {**who, "added": [was]}),
+        ("assignment_updated", member.id, {**who, "removed": [was], "added": [now]}),
+        ("assignment_deleted", member.id, {**who, "removed": [now]}),
+    ]
+
+
+def test_editing_an_assignment_logs_its_new_role(client, db, td_user, td_tournament, other_user):
+    login(client, "td@test.com", "tdpass")
+    event = _make_event(db, td_tournament)
+    member = grant_role(db, td_tournament, other_user, "Volunteer")
+    roles = {
+        r.label: r.id for r in db.query(TournamentRole).filter_by(tournament_id=td_tournament.id)
+    }
+    url = f"/tournaments/{td_tournament.id}/assignments/"
+    body = {
+        "tournament_event_id": event.id,
+        "membership_id": member.id,
+        "role_id": roles["Volunteer"],
+        "tournament_track_id": primary_track_id(db, td_tournament.id),
+    }
+    row = client.post(url, json=body).json()
+
+    client.patch(f"{url}{row['id']}/", json={"role_id": roles["Runner"]})
+    client.patch(f"{url}{row['id']}/", json={"role_id": roles["Runner"]})
+
+    [entry] = db.query(AuditLogEntry).filter_by(action="assignment_updated")
+    assert [p["role"] for p in entry.extra_data["removed"]] == ["Volunteer"]
+    assert [p["role"] for p in entry.extra_data["added"]] == ["Runner"]

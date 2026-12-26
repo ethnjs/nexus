@@ -164,6 +164,23 @@ class ImportPerson(BaseModel):
     new_member: bool
     guest: bool = False
     replaces_response: bool
+    # The import emails them an invitation: a new pending member, a guest who declined and is
+    # being invited again, or someone already pending who was never sent one.
+    invited: bool = False
+
+
+class ImportHeldBack(BaseModel):
+    """Someone in the source an import doesn't add or invite unless told to: a guest who declined
+    their last invitation, or someone who left or whom staff removed."""
+
+    # What `add_back` names them by: their email, or for a guest without one, their name.
+    key: str
+    row: int
+    email: str | None
+    name: str
+    reason: Literal["declined", "removed", "left"]
+    # Named in `add_back`. Otherwise a decliner stays a guest, and anyone else's row is skipped.
+    added: bool
 
 
 class ImportReport(BaseModel):
@@ -174,12 +191,13 @@ class ImportReport(BaseModel):
     existing_users: int
     new_memberships: int
     overwritten_responses: int
-    # The emails `send_emails` sends (or would): sign up for an unclaimed account, sign in for
-    # an active one, each only to someone the import adds to the tournament.
+    # The invitations the import queues (or would): sign up for an unclaimed account, sign in for
+    # an active one.
     sign_up_emails: int = 0
     sign_in_emails: int = 0
     problems: list[ImportProblem]
     people: list[ImportPerson] = Field(default_factory=list)
+    held_back: list[ImportHeldBack] = Field(default_factory=list)
     # A dry run's member-panel reads, by row, as GET /members/{id}/ would return them for the
     # members panel after the import. Only a sample of people has one.
     member_previews: dict[int, dict[str, Any]] = Field(default_factory=dict)
