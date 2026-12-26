@@ -2,6 +2,7 @@
 or, when the import adds guests (`ImportSource.as_guests`), a guest. A dry run does every write
 and rolls them back, so it reports exactly what the real run would do."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -16,7 +17,7 @@ from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
 from app.core.tournament.guests import departed_people, make_pending, set_person
 from app.core.tournament.invitations import already_invited
-from app.core.user_emails import new_user
+from app.core.user_emails import USABLE_EMAIL, new_user
 from app.models.models import (
     Form,
     FormAnswer,
@@ -159,14 +160,19 @@ def _held_back_key(person: RowPerson) -> str:
     return person.email if person.email is not None else normalize(_full_name(person))
 
 
-def _same_person_key(person: RowPerson) -> tuple[str, ...]:
-    """Rows with the same email are one person; without one (a guest), the same name."""
-    if person.email is not None:
-        return ("email", person.email)
-    return ("name", *_name_key(person.first_name, person.last_name))
+def _duplicate_reason(row: _Row, newer: _Row) -> str:
+    if row.person.email is None:
+        same = "has the same name"
+    elif row.person.email == newer.person.email:
+        same = "has the same email"
+    else:
+        same = "is the same person under another email"
+    return f"row {newer.number} {same} and is newer"
 
 
-def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem]]:
+def _latest_per_person(
+    rows: list[_Row], same_person_key: Callable[[RowPerson], tuple]
+) -> tuple[list[_Row], list[ImportProblem]]:
     """The newest row for each person by timestamp, a missing one counting as oldest; among
     equals, the later row."""
 
@@ -174,9 +180,9 @@ def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem
         stamp = row.person.submitted_at
         return (stamp is not None, stamp or datetime.min.replace(tzinfo=UTC), row.number)
 
-    kept: dict[tuple[str, ...], _Row] = {}
+    kept: dict[tuple, _Row] = {}
     for row in rows:
-        key = _same_person_key(row.person)
+        key = same_person_key(row.person)
         current = kept.get(key)
         if current is None or newness(row) > newness(current):
             kept[key] = row
@@ -185,12 +191,11 @@ def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem
     for row in rows:
         if id(row) in winners:
             continue
-        key = _same_person_key(row.person)
         problems.append(
             ImportProblem(
                 row=row.number,
                 email=row.person.email,
-                message=f"row {kept[key].number} has the same {key[0]} and is newer",
+                message=_duplicate_reason(row, kept[same_person_key(row.person)]),
                 skipped=True,
             )
         )
@@ -229,16 +234,16 @@ def run_import(
     parsed, row_problems = _parse_rows(
         table, identity, present, timezone, _universities(db), as_guests
     )
-    rows, duplicate_problems = _latest_per_person(parsed)
-    problems += row_problems + duplicate_problems
-
-    emails = [r.person.email for r in rows if r.person.email is not None]
+    emails = [r.person.email for r in parsed if r.person.email is not None]
     accounts = (
-        db.query(UserEmail.email, User)
+        db.query(UserEmail.email, User, USABLE_EMAIL)
         .join(User, User.id == UserEmail.user_id)
-        .filter(UserEmail.email.in_(emails), UserEmail.is_primary)
+        .filter(UserEmail.email.in_(emails))
+        .all()
     )
-    users: dict[str, User] = {email: user for email, user in accounts}
+    users: dict[str, User] = {email: user for email, user, usable in accounts if usable}
+    # Unverified on someone's account, so nothing says whose they are.
+    unusable = {email for email, _, usable in accounts if not usable}
     members = (
         db.query(TournamentMembership)
         .options(selectinload(TournamentMembership.person))
@@ -255,8 +260,29 @@ def run_import(
             key = _name_key(m.person.first_name, m.person.last_name)
             unemailed_guests.setdefault(key, []).append(m)
 
+    def membership_with(email: str) -> TournamentMembership | None:
+        """The membership `email` belongs to. One entered with it wins over the account's own
+        pending one, since entered emails are unique here and the row's replaces the entered one."""
+        user, entered = users.get(email), by_entered_email.get(email)
+        own = by_user.get(user.id) if user is not None else None
+        return own if own is not None and (own.accepted_at or entered is None) else entered
+
+    def same_person_key(person: RowPerson) -> tuple:
+        if person.email is None:
+            return ("name", *_name_key(person.first_name, person.last_name))
+        membership, user = membership_with(person.email), users.get(person.email)
+        if membership is not None:
+            return ("membership", membership.id)
+        # A guest is never tied to an account, so two emails are two guests.
+        if user is not None and not as_guests:
+            return ("account", user.id)
+        return ("email", person.email)
+
+    rows, duplicate_problems = _latest_per_person(parsed, same_person_key)
+    problems += row_problems + duplicate_problems
+
     suppressed = suppressed_emails(db, emails)
-    already = already_invited(db, form.tournament_id, emails)
+    already = already_invited(db, form.tournament_id, [*emails, *by_entered_email])
     departed = {
         email.lower() if email is not None else normalize(name): reason
         for email, name, reason in departed_people(db, form.tournament_id)
@@ -280,9 +306,7 @@ def run_import(
         person = row.person
         user = users.get(person.email) if person.email is not None else None
         if person.email is not None:
-            membership = (
-                by_user.get(user.id) if user is not None else None
-            ) or by_entered_email.get(person.email)
+            membership = membership_with(person.email)
         else:
             matches = unemailed_guests.get(_name_key(person.first_name, person.last_name), [])
             if len(matches) > 1:
@@ -302,7 +326,9 @@ def run_import(
         key = _held_back_key(person)
         if membership is None and not as_guests:
             assert person.email is not None
-            if user is not None and user.status not in ATTACHABLE_STATUSES:
+            if person.email in unusable or (
+                user is not None and user.status not in ATTACHABLE_STATUSES
+            ):
                 problems.append(
                     ImportProblem(
                         row=row.number,
@@ -319,7 +345,14 @@ def run_import(
                     )
                 )
                 continue
-        if membership is None and key in departed:
+        # Someone who left may be in the source under another of their account's emails.
+        known = (
+            [key, *(e.email for e in user.emails if e.is_primary or e.verified_at)]
+            if user
+            else [key]
+        )
+        reason = next((departed[k] for k in known if k in departed), None)
+        if membership is None and reason is not None:
             added = key in add_back
             report.held_back.append(
                 ImportHeldBack(
@@ -327,7 +360,7 @@ def run_import(
                     row=row.number,
                     email=person.email,
                     name=_full_name(person),
-                    reason=departed[key],
+                    reason=reason,
                     added=added,
                 )
             )
@@ -337,7 +370,7 @@ def run_import(
                         row=row.number,
                         email=person.email,
                         message="left this tournament"
-                        if departed[key] == "left"
+                        if reason == "left"
                         else "was removed from this tournament",
                         skipped=True,
                     )
@@ -376,7 +409,9 @@ def run_import(
             assert person.email is not None
             reinvite = key in add_back
             blocked = None
-            if user is not None and user.status not in ATTACHABLE_STATUSES:
+            if person.email in unusable or (
+                user is not None and user.status not in ATTACHABLE_STATUSES
+            ):
                 blocked = "this email can't be invited"
             elif person.email in suppressed:
                 blocked = UNDELIVERABLE
@@ -411,6 +446,7 @@ def run_import(
             report.new_memberships += 1
             result.membership_ids.append(membership.id)
 
+        entered = membership.person.email if membership.person is not None else None
         # Only what was entered for a pending member or guest follows the sheet; an accepted
         # member's own account is never touched.
         if membership.accepted_at is None:
@@ -481,7 +517,11 @@ def run_import(
         if (
             membership.is_pending
             and not as_guests
-            and (new_member or reinvite_kind is not None or person.email not in already)
+            and (
+                new_member
+                or reinvite_kind is not None
+                or already.isdisjoint({person.email, (entered or "").lower()})
+            )
         ):
             if person.email in suppressed:
                 problems.append(

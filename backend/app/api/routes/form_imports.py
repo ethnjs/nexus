@@ -98,7 +98,13 @@ def require_shared(google: GoogleImportClient, file_id: str, user: User, what: s
     """Every Google file is read for someone it's shared with, so a link alone can't be used to
     read a sheet shared with the service account for another tournament. Site admins are exempt."""
     if user.role != "admin":
-        google.require_shared_with(file_id, user.email, what)
+        accepted = [row.email for row in user.emails if row.is_primary or row.verified_at]
+        accepted += [
+            identity.email_at_provider
+            for identity in user.oauth_identities
+            if identity.email_at_provider and identity.email_at_provider not in accepted
+        ]
+        google.require_shared_with(file_id, accepted, what)
 
 
 def read_sheet(

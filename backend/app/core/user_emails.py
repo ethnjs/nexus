@@ -61,16 +61,23 @@ def new_user(*, email: str, email_verified: bool = False, **columns: Any) -> Use
     return User(emails=[primary], **columns)
 
 
+# The addresses an account can be found by.
+USABLE_EMAIL = or_(UserEmail.is_primary, UserEmail.verified_at.is_not(None))
+
+
+def is_unclaimed(row: UserEmail) -> bool:
+    """Whether `row` is on an account that an import or invitation made and nobody has signed up
+    for yet. Proving the inbox lets another account take the address and the invitations."""
+    return row.user.status == "invited"
+
+
 def users_by_email(db: Session, email: str) -> Query[User]:
     """The account that can sign in with `email`, as a query that matches at most one: any of its
     verified addresses works, and its primary even while unverified."""
     return (
         db.query(User)
         .join(UserEmail, UserEmail.user_id == User.id)
-        .filter(
-            UserEmail.email == email.lower(),
-            or_(UserEmail.is_primary, UserEmail.verified_at.is_not(None)),
-        )
+        .filter(UserEmail.email == email.lower(), USABLE_EMAIL)
     )
 
 

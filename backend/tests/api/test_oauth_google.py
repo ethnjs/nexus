@@ -714,6 +714,17 @@ class TestGoogleAddress:
         assert db.query(OAuthIdentity).count() == 0
         mock_send_email.assert_not_called()
 
+    @pytest.mark.parametrize("email,connected", [("in@gmail.com", True), ("in@yahoo.com", False)])
+    def test_an_invited_address_is_taken_over_only_when_proven(
+        self, client, db, td_user, google_settings, monkeypatch, email, connected
+    ):
+        db.add(new_user(email=email, status="invited"))
+        db.commit()
+        path = _connect(client, monkeypatch, email)
+        assert path.endswith("?linked=google" if connected else "?error=google_email_invited")
+        assert db.query(User).filter(User.status == "invited").count() == (0 if connected else 1)
+        assert len(_emails(db, td_user)) == (2 if connected else 1)
+
     def test_refused_at_the_limit_unless_already_added(
         self, client, db, td_user, google_settings, monkeypatch
     ):

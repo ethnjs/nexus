@@ -14,7 +14,7 @@ Two CHECK constraints on `tournament_memberships` hold the shape: a guest has no
 
 - A member is their account. A guest or pending member is their `MembershipPerson`: what staff or an import entered (name, email, phone, pronouns, school or employer, year, major, graduation year, shirt, dietary, and free-text experience). Staff reads go through `TournamentMembership.member_user`, which returns that record in `User`'s shape (`PersonAsUser`: no account id, maybe no email) or else the account. `MembershipFullResponse.user` is `MemberUserRead` for that reason.
 - Profile filters (affiliation, year level) match an accepted member's account or a guest's or pending member's entered details (`_on_profile` in `member_filters.py`). Experience filters match only accounts, since entered experience is free text.
-- A guest whose entered email is the account email of a member here is flagged `also_member`: likely one person twice, after a guest joined on their own.
+- A guest whose entered email is on the account of a member here (their primary, or any verified one) is flagged `also_member`: likely one person twice, after a guest joined on their own.
 
 ## Pending
 
@@ -26,8 +26,16 @@ Two CHECK constraints on `tournament_memberships` hold the shape: a guest has no
 - `queue_invitation` (`core/tournament/invitations.py`) sends every invitation. Adding someone by import and making a guest pending always email them.
 - `POST /members/invites/` invites pending members again, with Remove's rank check, and returns each one's result: `queued`, or why nothing was sent. Only this route has a wait: an address already invited to the tournament in the last 24 hours, by any means, isn't emailed again. That counts `member_invite_sent` entries with status `sent` and invitations still queued in the outbox, but not failed ones. `include` (`guest`, `declined`) also invites those among them, making them pending as the switch does: no wait, but someone whose address is suppressed keeps their status, so staff can still correct the address.
 
+### An invited address added to another account
+
+Someone invited under one address may already use NEXUS under another. They can add an address that only an unclaimed `invited` account has, once they enter the code sent to it, or by connecting a Google account that proves it (see `oauth-identities.md`). An address on any other account is refused.
+
+- `absorb_invited_account` moves the invited account's pending memberships, with their answers, to the person's account, still pending, and deletes the invited account.
+- Where the person is already in that tournament, the invited membership becomes a guest instead, flagged `also_member`. The `member_switched` entry has no actor and names the person as entered, as declining does, since staff may not know whose address it is.
+- Removing the address later, or undoing its addition, takes only the address. The invitations stay with the account.
+
 ## Guests
 
 - A guest never has an account and is never looked up by email, so their email is only contact info: it can't link them, invite them, or show them the tournament. Staff add guests with `POST /members/`, or an import adds them when `ImportSource.as_guests` is on.
 - Only a guest's details can be edited (`PATCH /members/{id}/` with `person`). A pending member's come from their invitation; a member edits their own profile.
-- `PATCH /members/{id}/` with `is_guest` switches between guest and pending. Becoming pending needs an email (`make_pending`) and always sends the invitation (`queue_invitation`), and the response's `invite_result` says whether it was queued. Becoming a guest unlinks the account (`make_guest`); an invited one stays in the admin users table.
+- `PATCH /members/{id}/` with `is_guest` switches between guest and pending. Becoming pending needs an email (`make_pending`), one that isn't unverified on someone's account, and always sends the invitation (`queue_invitation`), and the response's `invite_result` says whether it was queued. Becoming a guest unlinks the account (`make_guest`); an invited one stays in the admin users table.

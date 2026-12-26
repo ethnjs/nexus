@@ -7,6 +7,8 @@ const GOOGLE_AUTH_ERRORS: Record<string, string> = {
   google_already_linked: "That Google account is already connected to a different NEXUS account.",
   google_link_exists: "Your NEXUS account is already connected to a different Google account.",
   google_email_taken: "That Google account's email is already on another NEXUS account.",
+  google_email_invited:
+    "That Google account's email has an invitation waiting. Add the email in Account settings with a code first, then connect Google.",
   google_email_limit:
     "Connecting Google adds its email, and your account already has 5. Remove one first.",
 };

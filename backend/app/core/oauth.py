@@ -19,12 +19,14 @@ from app.core.auth import create_undo_token
 from app.core.config import get_settings
 from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
+from app.core.tournament.guests import absorb_invited_account
 from app.core.user_emails import (
     MAX_EMAILS,
     can_sign_in_with,
     clear_label,
     close_codes_and_links,
     google_identity,
+    is_unclaimed,
     lock_emails,
     new_user,
     users_by_email,
@@ -164,13 +166,19 @@ def find_google_user(db: Session, sub: str) -> User | None:
     return identity.user
 
 
-def _google_email_row(db: Session, user: User, email: str) -> UserEmail | None:
-    """The user's row for `email`, or None if no account has it. Raises IdentityLinkError when
-    another one does, even unverified."""
+def _google_email_row(db: Session, user: User, email: str, *, proven: bool) -> UserEmail | None:
+    """The user's row for `email`, or None if it's free to add, absorbing an unclaimed invited
+    account that has it when the address is proven. Raises IdentityLinkError when another account
+    has it, even unverified."""
     row = db.query(UserEmail).filter(UserEmail.email == email).first()
-    if row is not None and row.user_id != user.id:
+    if row is None or row.user_id == user.id:
+        return row
+    if not is_unclaimed(row):
         raise IdentityLinkError("google_email_taken")
-    return row
+    if not proven:
+        raise IdentityLinkError("google_email_invited")
+    absorb_invited_account(db, user, email)
+    return None
 
 
 def connect_google(db: Session, user: User, sub: str, email: str, *, proven: bool) -> None:
@@ -186,7 +194,7 @@ def connect_google(db: Session, user: User, sub: str, email: str, *, proven: boo
         return
     proven = proven and blocking_suppression(db, email) is None
     try:
-        row = _google_email_row(db, user, email)
+        row = _google_email_row(db, user, email, proven=proven)
         added = row is None
         if row is None:
             if len(user.emails) >= MAX_EMAILS:

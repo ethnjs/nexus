@@ -47,7 +47,7 @@ Unlinking is also refused when the account has no password, since it would lock 
 Google's address is one of the account's `user_emails`. It's the row that matches the identity's `email_at_provider`, so nothing else stores which one it is, and there may be none.
 
 - **Trust.** Google's claim is enough to call an address verified only when Google runs its mail: Gmail, or Workspace (the `hd` claim), with `email_verified` (`google_proves_inbox`). A bounced address isn't verified this way. This never decides who may sign in, only the address's state on an account its owner has already signed in to.
-- **Linking** adds the address, unverified if it isn't trusted (`connect_google`). It's refused when another account has the address, even unverified, or when the account is full (`MAX_EMAILS`).
+- **Linking** adds the address, unverified if it isn't trusted (`connect_google`). An unclaimed invited account that has a trusted address is absorbed (`absorb_invited_account`); an untrusted one gets `google_email_invited`, which says to add the address by code first. It's refused when any other account has the address, even unverified, or when the account is full (`MAX_EMAILS`).
 - **Unlinking** leaves the address alone. Removing the address does disconnect Google, or an address its owner thinks is gone could still sign in. That's refused when the account has no password.
 - **A changed address** is picked up at the next Google sign-in, before its code is entered (`refresh_google_email`). A trusted one replaces the old row, even the primary, and the old address gets a notice with no undo link. An untrusted one never replaces the primary: it's added unverified. If another account has the new address, the rows don't change and sign-in still works.
 

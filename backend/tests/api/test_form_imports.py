@@ -21,6 +21,8 @@ from app.models.models import (
     FormField,
     FormResponse,
     MembershipPerson,
+    OAuthIdentity,
+    OAuthProvider,
     TournamentForm,
     TournamentMembership,
     TournamentMembershipTrackStatus,
@@ -29,7 +31,7 @@ from app.models.models import (
     User,
 )
 from app.services.google_import import GoogleForm, GoogleQuestion, SheetTab
-from tests.conftest import grant_role, login, primary_track_id
+from tests.conftest import add_email, emailed_code, grant_role, login, primary_track_id
 
 CSV = (
     b"Timestamp,Email Address,Name,Shirt,Avail [Sat],Avail [Sun]\n"
@@ -44,9 +46,9 @@ class FakeGoogle:
         # Each file's share list; unlisted files are shared with the TD.
         self.shared_with: dict[str, set[str]] = {}
 
-    def require_shared_with(self, file_id, email, what):
-        if email not in self.shared_with.get(file_id, {"td@test.com"}):
-            raise ImportSourceError(f"That {what} isn't shared with your NEXUS email, {email}.")
+    def require_shared_with(self, file_id, accepted, what):
+        if self.shared_with.get(file_id, {"td@test.com"}).isdisjoint(accepted):
+            raise ImportSourceError(f"That {what} isn't shared with your NEXUS email.")
 
     def sheet_tabs(self, spreadsheet_id):
         return [SheetTab(gid=0, title="Notes"), SheetTab(gid=77, title="Form Responses 1")]
@@ -215,6 +217,26 @@ def test_google_files_are_read_only_for_people_they_are_shared_with(
     assert client.post(f"/forms/{form.id}/import/", data={"dry_run": "true"}).status_code == 422
     assert client.patch(f"/forms/{form.id}/import/", json={"sheet_tab": "Notes"}).status_code == 422
     assert google.read_tabs == []
+
+    # Any verified address counts, and the connected Google account's, but not an unverified one.
+    add_email(db, td_user, "td@school.edu")
+    add_email(db, td_user, "unproven@school.edu", verified=False)
+    db.add(
+        OAuthIdentity(
+            user_id=td_user.id,
+            provider=OAuthProvider.google,
+            provider_account_id="td-sub",
+            email_at_provider="td@yahoo.com",
+        )
+    )
+    db.commit()
+    for shared_with, status in (
+        ("unproven@school.edu", 422),
+        ("td@school.edu", 201),
+        ("td@yahoo.com", 201),
+    ):
+        google.shared_with["abc123"] = {shared_with}
+        assert _create(client, td_tournament, files={}, sheet_url=sheet).status_code == status
 
     # Site admins are exempt.
     login(client, "admin@test.com", "adminpass")
@@ -707,6 +729,121 @@ def test_reimport_leaves_decliners_as_guests_unless_invited_again(
     )
     switched = db.query(AuditLogEntry).filter_by(action="member_switched").one()
     assert (switched.target_id, switched.extra_data["to"]) == (member_id, "pending")
+
+
+def test_import_holds_back_someone_who_left_under_another_email(
+    client, db, td_user, td_tournament, other_user
+):
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    add_email(db, other_user, "other@school.edu")
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+    client.delete(f"/tournaments/{td_tournament.id}/members/me/")
+
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    rows = [",other@school.edu,Zed Q,M,,\n"]
+    report = _run(client, form, rows).json()
+    assert [(h["key"], h["reason"]) for h in report["held_back"]] == [("other@school.edu", "left")]
+    added = _run(client, form, rows, add_back=["other@school.edu"]).json()
+    assert added["people"][0]["new_member"] is True
+
+
+def test_import_matches_any_verified_email(client, db, td_user, td_tournament, other_user):
+    add_email(db, other_user, "other@school.edu")
+    add_email(db, other_user, "unproven@school.edu", verified=False)
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    report = _run(
+        client,
+        form,
+        [
+            "11/12/2026 10:00:00,other@test.com,Zed Old,M,,\n",
+            "11/13/2026 10:00:00,other@school.edu,Zed New,M,,\n",
+            "11/13/2026 10:00:00,unproven@school.edu,Who,M,,\n",
+        ],
+    ).json()
+    assert {(p["row"], p["message"]) for p in report["problems"] if p["skipped"]} == {
+        (2, "row 3 is the same person under another email and is newer"),
+        (4, "this email can't be added"),
+    }
+    member = db.query(TournamentMembership).filter_by(user_id=other_user.id).one()
+    # Staff see, and the invitation goes to, the address in the source.
+    assert member.person is not None and member.person.email == "other@school.edu"
+    assert db.query(User).filter(User.status == "invited").count() == 0
+
+
+def test_guest_import_never_joins_two_emails(client, db, td_user, td_tournament, other_user):
+    """Two guests stay two, though one account has both addresses."""
+    add_email(db, other_user, "other@school.edu")
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    client.patch(f"/forms/{form.id}/import/", json={"as_guests": True})
+    rows = [",other@test.com,Zed A,M,,\n", ",other@school.edu,Zed B,M,,\n"]
+    assert _run(client, form, rows).json()["new_memberships"] == 2
+
+
+def test_adding_an_invited_email_brings_its_invitation(
+    client, db, td_user, td_tournament, other_user
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    rows = ["11/13/2026 10:00:00,zed@school.edu,Zed Q,M,,\n"]
+    _run(client, form, rows)
+    invited_id = db.query(User).filter_by(status="invited").one().id
+    membership_id = _member(db, td_tournament, "zed@school.edu").id
+    response_id = _response(db, form, "zed@school.edu").id
+
+    login(client, "other@test.com", "otherpass")
+    assert _add_email(client, "zed@school.edu").status_code == 200
+    db.expire_all()
+    assert db.get(User, invited_id) is None
+    membership = db.get(TournamentMembership, membership_id)
+    assert membership is not None and membership.user_id == other_user.id
+    assert membership.is_pending
+    assert db.get(FormResponse, response_id) is not None
+
+    # Re-importing finds the same membership rather than inviting anyone again.
+    login(client, "td@test.com", "tdpass")
+    report = _run(client, form, rows).json()
+    assert [(p["new_member"], p["invited"]) for p in report["people"]] == [(False, False)]
+
+    login(client, "other@test.com", "otherpass")
+    accept = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    assert accept.status_code == 200
+
+
+def test_adding_an_invited_email_when_already_a_member_makes_a_guest(
+    client, db, td_user, td_tournament, other_user
+):
+    grant_role(db, td_tournament, other_user, "Volunteer")
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    _run(client, form, [",zed@school.edu,Zed Q,M,,\n"])
+    guest_id = _member(db, td_tournament, "zed@school.edu").id
+
+    login(client, "other@test.com", "otherpass")
+    assert _add_email(client, "zed@school.edu").status_code == 200
+    db.expire_all()
+    guest = db.get(TournamentMembership, guest_id)
+    assert guest is not None and guest.is_guest and guest.user_id is None
+    entry = db.query(AuditLogEntry).filter_by(action="member_switched").one()
+    assert (entry.actor_id, entry.actor_name, entry.actor_email) == (
+        None,
+        "Zed Q",
+        "zed@school.edu",
+    )
+    login(client, "td@test.com", "tdpass")
+    roster = client.post(f"/tournaments/{td_tournament.id}/members/query/", json={}).json()
+    assert [m["id"] for m in roster if m["also_member"]] == [guest_id]
+
+
+def _add_email(client, email):
+    res = client.post("/users/me/emails/", json={"email": email})
+    assert res.status_code == 200, res.text
+    body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
+    return client.post("/users/me/emails/verify/", json=body)
 
 
 def test_skipped_rows_and_duplicate_emails(client, db, td_user, td_tournament):

@@ -314,8 +314,8 @@ class GoogleImportClient:
             )
         return self._unreachable(what)
 
-    def require_shared_with(self, file_id: str, email: str, what: str) -> None:
-        """Raises unless the file's share list names `email` itself. Sharing with a domain, a
+    def require_shared_with(self, file_id: str, accepted: list[str], what: str) -> None:
+        """Raises unless the file's share list names one of the `accepted` emails itself. Sharing with a domain, a
         group or anyone with the link doesn't count."""
         emails: set[str] = set()
         page_token = None
@@ -344,10 +344,14 @@ class GoogleImportClient:
             raise self._not_readable(e.resp.status, what) from e
         except _UNREACHABLE as e:
             raise self._unreachable(what) from e
-        if email.lower() not in emails:
+        if emails.isdisjoint(accepted):
+            whose = (
+                f"your NEXUS email, {accepted[0]}"
+                if len(accepted) == 1
+                else f"any of your NEXUS emails ({', '.join(accepted)})"
+            )
             raise ImportSourceError(
-                f"That {what} isn't shared with your NEXUS email, {email}. Ask its owner to add "
-                "you, then try again."
+                f"That {what} isn't shared with {whose}. Ask its owner to add you, then try again."
             )
 
     def _unreachable(self, what: str) -> ImportSourceError:

@@ -296,12 +296,12 @@ def test_require_shared_with_reads_every_page_and_counts_only_named_users():
         },
         {"permissions": [{"type": "user", "emailAddress": "TD@Example.com"}]},
     )
-    client.require_shared_with("abc", "td@example.com", "sheet")
+    client.require_shared_with("abc", ["td@school.edu", "td@example.com"], "sheet")
     assert client._drive.tokens == [None, "next"]
 
     client._drive = _Drive({"permissions": [{"type": "domain", "domain": "example.com"}]})
     with pytest.raises(ImportSourceError, match="isn't shared with your NEXUS email"):
-        client.require_shared_with("abc", "td@example.com", "sheet")
+        client.require_shared_with("abc", ["td@example.com"], "sheet")
 
 
 def test_require_shared_with_asks_for_editor_when_google_hides_the_list(monkeypatch):
@@ -310,4 +310,4 @@ def test_require_shared_with_asks_for_editor_when_google_hides_the_list(monkeypa
     client = GoogleImportClient()
     client._drive = _Drive(error=forbidden)
     with pytest.raises(ImportSourceError, match="nexus@iam.example as an editor"):
-        client.require_shared_with("abc", "td@example.com", "form")
+        client.require_shared_with("abc", ["td@example.com"], "form")

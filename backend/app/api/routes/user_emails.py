@@ -7,11 +7,13 @@ from app.core.auth import create_undo_token, get_current_session, get_current_us
 from app.core.email_codes import require_recent_code, start_challenge, verify_challenge
 from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
+from app.core.tournament.guests import absorb_invited_account
 from app.core.user_emails import (
     MAX_EMAILS,
     clear_label,
     close_codes_and_links,
     google_identity,
+    is_unclaimed,
     lock_emails,
     make_primary,
 )
@@ -60,9 +62,10 @@ def _responses(db: Session, user: User) -> list[UserEmailResponse]:
 
 
 def _require_addable(db: Session, user: User, email: str) -> None:
-    """`email` is a new address, or one of the user's own that isn't verified yet."""
+    """`email` is a new address, one that only an unclaimed invited account has, or one of the
+    user's own that isn't verified yet."""
     row = db.query(UserEmail).filter(UserEmail.email == email).first()
-    if row is None:
+    if row is None or (row.user_id != user.id and is_unclaimed(row)):
         if len(user.emails) >= MAX_EMAILS:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
@@ -133,7 +136,8 @@ def verify_email(
 ):
     """
     Checks the code from POST /users/me/emails/ and adds the address, or marks the account's own
-    verified. The primary address is emailed a link that undoes an addition.
+    verified. Any invitations waiting for the address on an account nobody has signed up for move
+    to this one. The primary address is emailed a link that undoes an addition.
     """
     challenge, _ = verify_challenge(
         db, body.challenge_token, body.code, purposes=("add_email",), session_id=session.id
@@ -144,6 +148,7 @@ def verify_email(
 
     row = next((row for row in user.emails if row.email == email), None)
     if row is None:
+        absorb_invited_account(db, user, email)
         row = UserEmail(email=email, label=body.label or clear_label(email))
         user.emails.append(row)
     row.verified_at = utcnow()
