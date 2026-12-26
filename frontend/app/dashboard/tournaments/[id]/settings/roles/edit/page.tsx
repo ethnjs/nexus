@@ -85,6 +85,8 @@ export default function RoleEditorPage() {
   // has loaded, since the default label and rank are derived from it.
   const pendingNewRoleRef = useRef(searchParams.get("role") === "new");
 
+  const deletedIdsRef = useRef(new Set<number>());
+
   // The server list is authoritative for real roles, but unsaved temp drafts
   // have to survive a refetch — except the ones whose create just landed. The caller
   // passes what each save returned, by list id, so a failed refetch can lay it over
@@ -99,7 +101,9 @@ export default function RoleEditorPage() {
             .sort((a, b) => a.rank - b.rank);
         }
         const temps = (cur ?? []).filter((r) => isTempRole(r) && !landed?.has(r.id));
-        return temps.length > 0 ? [...next, ...temps] : next;
+        // A list requested before a delete can arrive after it.
+        const live = next.filter((r) => !deletedIdsRef.current.has(r.id));
+        return [...live, ...temps];
       });
     },
     [tournamentId],
@@ -346,8 +350,8 @@ export default function RoleEditorPage() {
   // An unsaved role has no backend row, so there's nothing for the members tab
   // to read or assign against — only Details is meaningful until it's saved.
   const activeIsTemp = activeRole !== null && isTempRole(activeRole);
-  const dropActiveRole = () => {
-    setRoles((cur) => (cur ?? []).filter((r) => r.id !== activeRoleId));
+  const dropRole = (id: number) => {
+    setRoles((cur) => (cur ?? []).filter((r) => r.id !== id));
     setActiveRoleId(null);
   };
   const tabs: ("details" | "members")[] = activeIsTemp ? ["details"] : ["details", "members"];
@@ -470,9 +474,12 @@ export default function RoleEditorPage() {
                   locked={lockReason(activeRole) !== null}
                   canGrantPermission={canGrantPermission}
                   memberCount={memberCounts[activeRole.id] ?? 0}
-                  onDeleted={dropActiveRole}
+                  onDeleted={() => {
+                    deletedIdsRef.current.add(activeRole.id);
+                    dropRole(activeRole.id);
+                  }}
                   // Never persisted, so discarding is just dropping it locally.
-                  onDiscard={activeIsTemp ? dropActiveRole : undefined}
+                  onDiscard={activeIsTemp ? () => dropRole(activeRole.id) : undefined}
                 />
               ) : (
                 <RoleMembersTab

@@ -18,7 +18,13 @@ import {
 } from "react";
 import { ApiError, type Role, rolesApi } from "@/lib/api";
 import { splitDragListeners, useListSensors, withinReach } from "@/lib/dnd";
-import { applyDrop, type DropZoneKind, groupByRank, rankChanges } from "@/lib/roles/roleReorder";
+import {
+  applyDrop,
+  type DropZoneKind,
+  groupByRank,
+  rankChanges,
+  signature,
+} from "@/lib/roles/roleReorder";
 
 const collisionDetection = withinReach(closestCenter);
 
@@ -106,11 +112,12 @@ export function useRoleReorder({
       setDraft(source);
     } else {
       const moved = new Map(rankChanges(synced.roles ?? [], draft).map((c) => [c.role_id, c.rank]));
-      setDraft(
-        source
-          .map((r) => ({ ...r, rank: moved.get(r.id) ?? r.rank }))
-          .sort((a, b) => a.rank - b.rank),
-      );
+      const merged = source
+        .map((r) => ({ ...r, rank: moved.get(r.id) ?? r.rank }))
+        .sort((a, b) => a.rank - b.rank);
+      // Once the dragged role is gone, the ranks it pushed down are no longer a change.
+      const unchanged = signature(groupByRank(merged)) === signature(groupByRank(source));
+      setDraft(unchanged ? source : merged);
     }
     setError(undefined);
   }
