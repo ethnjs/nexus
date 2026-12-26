@@ -13,10 +13,10 @@ export function saveChallenge(key: string, challenge: CodeChallenge | null): voi
 }
 
 /** The saved challenge, unless it has expired. */
-export function loadOpenChallenge<T extends CodeChallenge = CodeChallenge>(key: string): T | null {
+export function loadOpenChallenge(key: string): CodeChallenge | null {
   try {
     const raw = sessionStorage.getItem(key);
-    const challenge = raw ? (JSON.parse(raw) as T) : null;
+    const challenge = raw ? (JSON.parse(raw) as CodeChallenge) : null;
     return challenge && new Date(challenge.expires_at).getTime() > Date.now() ? challenge : null;
   } catch {
     return null;

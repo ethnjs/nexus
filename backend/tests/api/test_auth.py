@@ -30,7 +30,7 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import add_email, deliver_emails, emailed_code, login, sent_emails
+from tests.conftest import add_email, deliver_emails, emailed_code, login, sent_emails, step_up
 
 
 @pytest.fixture
@@ -427,19 +427,12 @@ class TestStepUpGuards:
         assert res.status_code == 403
         assert res.json()["detail"]["code"] == "step_up_required"
 
-    def test_session_from_before_codes_needs_step_up(self, client, db, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        db.query(UserSession).update({"code_verified_at": None})
-        db.commit()
+    def test_sign_in_code_does_not_count(self, client, step_up_setup, action):
+        login(client, "td@test.com", "tdpass", stepped_up=False)
         assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code == 403
 
-    def test_works_right_after_code_sign_in(self, client, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code < 300
-
     def test_works_after_step_up(self, client, db, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        _age_sessions(db)
+        login(client, "td@test.com", "tdpass", stepped_up=False)
         _step_up(client)
         assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code < 300
 
@@ -450,28 +443,13 @@ class TestStepUp:
         assert client.post("/auth/step-up/").status_code == 200
         assert sent_emails(mock_send_email) == [("td@test.com", "Confirm it's you on NEXUS")]
 
-    def test_code_can_go_to_another_verified_address(self, client, db, td_user, mock_send_email):
-        add_email(db, td_user, "td@gmail.com")
-        login(client, "td@test.com", "tdpass")
-        _age_sessions(db)
-        assert client.post("/auth/step-up/").status_code == 200
-        res = client.post("/auth/step-up/", json={"email": "TD@gmail.com"})
-        assert res.status_code == 200
-        assert [to for to, _ in sent_emails(mock_send_email)] == ["td@test.com", "td@gmail.com"]
-        # Going back to the first address doesn't skip its one-minute wait.
-        assert client.post("/auth/step-up/").status_code == 429
-
-        body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
-        assert client.post("/auth/step-up/verify/", json=body).status_code == 200
-
-    @pytest.mark.parametrize("email", ["unproven@gmail.com", "other@test.com"])
-    def test_code_refused_to_an_address_not_proven_here(
-        self, client, db, td_user, other_user, mock_send_email, email
+    def test_code_goes_to_the_primary_when_signed_in_with_another(
+        self, client, db, td_user, mock_send_email
     ):
-        add_email(db, td_user, "unproven@gmail.com", verified=False)
-        login(client, "td@test.com", "tdpass")
-        assert client.post("/auth/step-up/", json={"email": email}).status_code == 400
-        mock_send_email.assert_not_called()
+        add_email(db, td_user, "td@gmail.com")
+        login(client, "td@gmail.com", "tdpass", stepped_up=False)
+        client.post("/auth/step-up/", json={"email": "td@gmail.com"})
+        assert [to for to, _ in sent_emails(mock_send_email)] == ["td@test.com"]
 
     def test_requires_sign_in(self, client):
         assert client.post("/auth/step-up/").status_code == 401
@@ -1301,7 +1279,8 @@ class TestSetPassword:
         from app.core.auth import create_session
 
         other = create_session(db, volunteer_no_password.id)
-        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        token = create_session(db, volunteer_no_password.id)
+        step_up(db, token)
         client.cookies.set("access_token", token)
         assert client.get("/users/me/").json()["has_password"] is False
 

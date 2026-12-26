@@ -57,8 +57,7 @@ def start_challenge(
     """
     Commits a new challenge and returns (raw_token, code, row). Invalidates older open
     challenges for the same purpose and user (email for sign_up, session for step_up).
-    Raises 429 if one was created within RATE_LIMIT_WINDOW, though a step_up can go to a
-    different address of the account right away.
+    Raises 429 if one was created within RATE_LIMIT_WINDOW.
     """
     now = datetime.now(UTC)
 
@@ -73,15 +72,11 @@ def start_challenge(
         query = query.filter(EmailCode.user_id == user.id)
     existing = query.filter(EmailCode.consumed_at.is_(None), EmailCode.expires_at > now).all()
     # A challenge closed by wrong codes still counts, or starting over would buy 5 free guesses.
-    recent = query.filter(EmailCode.created_at > now - RATE_LIMIT_WINDOW)
-    failed = recent.filter(EmailCode.attempts >= MAX_ATTEMPTS).first() is not None
-    if purpose == "step_up":
-        # Counts closed ones too, or switching addresses back and forth would skip the wait.
-        too_soon = recent.filter(EmailCode.email == email).first() is not None
-    else:
-        too_soon = any(now - row.created_at < RATE_LIMIT_WINDOW for row in existing)
+    failed = query.filter(
+        EmailCode.created_at > now - RATE_LIMIT_WINDOW, EmailCode.attempts >= MAX_ATTEMPTS
+    ).first()
 
-    if failed or too_soon:
+    if failed or any(now - row.created_at < RATE_LIMIT_WINDOW for row in existing):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "We sent you a code less than a minute ago. Wait a minute before requesting another.",
@@ -265,8 +260,9 @@ def require_recent_code(
     session_row: UserSession = Depends(get_current_session),
 ) -> UserSession:
     """
-    Dependency for sensitive actions: the session must have entered a code (at sign-in or
-    step-up) within STEP_UP_WINDOW. Otherwise 403 with detail.code "step_up_required".
+    Dependency for sensitive actions: the session must have entered a step-up code within
+    STEP_UP_WINDOW. A sign-in code doesn't count, since it can go to any of the account's
+    addresses. Otherwise 403 with detail.code "step_up_required".
     """
     if not get_settings().login_codes_required:
         return session_row

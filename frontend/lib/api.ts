@@ -422,9 +422,7 @@ export const authApi = {
     api
       .post<CodeChallenge & SecondsLeft>("/auth/code/resend/", { challenge_token: challengeToken })
       .then(onLocalClock),
-  // `email` is another verified address on the account; without it the code goes to the primary.
-  startStepUp: (email?: string) =>
-    api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", { email }).then(onLocalClock),
+  startStepUp: () => api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", {}).then(onLocalClock),
   verifyStepUp: (challengeToken: string, code: string) =>
     api.post<void>("/auth/step-up/verify/", { challenge_token: challengeToken, code }),
 

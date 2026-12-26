@@ -42,7 +42,6 @@ from app.core.email_outbox import queue_email
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
 from app.core.user_emails import (
-    can_sign_in_with,
     close_codes_and_links,
     lock_emails,
     mark_email_verified,
@@ -76,7 +75,6 @@ from app.schemas.auth import (
     PasswordResetRequest,
     PasswordSetRequest,
     RegisterRequest,
-    StepUpRequest,
 )
 from app.schemas.user import AdminUserSlimResponse
 from app.services.email_service import (
@@ -269,7 +267,6 @@ def verify_code(
         user.id,
         user_agent=request.headers.get("user-agent"),
         ip_address=get_client_ip(request),
-        code_verified=True,
     )
     set_auth_cookie(response, raw_token)
     db.refresh(user)
@@ -355,28 +352,23 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     "/auth/step-up/",
     response_model=CodeChallengeResponse,
     responses={
-        400: {"description": "Not a verified address on this account"},
         429: {"description": "Code sent too recently"},
     },
 )
 def start_step_up(
-    body: StepUpRequest | None = None,
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ):
     """
-    Emails a code to the signed-in user, at their primary address or the verified one given as
-    `email`. Call this when a request fails with a 403 whose
-    detail.code is "step_up_required", then send the code to POST /auth/step-up/verify/.
+    Emails a code to the signed-in user's primary address, whichever one they signed in with.
+    Call this when a request fails with a 403 whose detail.code is "step_up_required", then send
+    the code to POST /auth/step-up/verify/.
     """
-    email = body.email.lower() if body is not None and body.email is not None else user.email
-    if not can_sign_in_with(user, email):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "That isn't a verified email on your account."
-        )
-    raw_token, code, row = start_challenge(db, "step_up", user=user, session=session, email=email)
-    sent = queue_email(db, email, step_up_code_email(code), email_code=row)
+    raw_token, code, row = start_challenge(
+        db, "step_up", user=user, session=session, email=user.email
+    )
+    sent = queue_email(db, user.email, step_up_code_email(code), email_code=row)
     db.commit()
     return _challenge_response(raw_token, row, sent)
 
@@ -492,8 +484,7 @@ def set_password(
 ) -> dict[str, str]:
     """
     Sets the first password on an account that signed up with Google, and signs out its other
-    sessions. There's no current password to confirm, so the session must have entered an
-    emailed code in the last 10 minutes.
+    sessions. There's no current password to confirm, so it needs a recent code.
     """
     if user.has_password:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A password is already set")

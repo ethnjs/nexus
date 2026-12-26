@@ -16,7 +16,7 @@ from sqlalchemy import create_engine, func, text
 from sqlalchemy.orm import Session
 
 from app.core import auth
-from app.core.auth import hash_password
+from app.core.auth import _hash_token, hash_password
 from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
 from app.core.user_emails import new_user
@@ -34,6 +34,7 @@ from app.models.models import (
     TournamentTrackAssignment,
     User,
     UserEmail,
+    UserSession,
 )
 from app.schemas import tournament as tournament_schemas
 from app.services.discord.rest import DiscordRest
@@ -557,11 +558,21 @@ def end_on_local_day(
     db.commit()
 
 
-def login(client: TestClient, email: str, password: str):
+def step_up(db: Session, raw_token: str) -> None:
+    """Lets the session make sensitive requests, as entering a step-up code would."""
+    db.query(UserSession).filter(UserSession.token_hash == _hash_token(raw_token)).update(
+        {"code_verified_at": datetime.now(UTC)}
+    )
+    db.commit()
+
+
+def login(client: TestClient, email: str, password: str, *, stepped_up: bool = True):
     """
-    Signs in through the password and code steps, storing the cookie on the client. Returns the
-    code verify response, or the login response when it didn't ask for a code (such as a 401).
+    Signs in through the password and code steps, storing the cookie on the client, and steps up
+    unless told not to. Returns the code verify response, or the login response when it didn't
+    ask for a code (such as a 401).
     """
+    from app.main import app
     from app.services import email_service
 
     res = client.post("/auth/login/", json={"email": email, "password": password})
@@ -576,4 +587,6 @@ def login(client: TestClient, email: str, password: str):
     )
     # So tests that count sends see only their own.
     email_service._send.reset_mock()  # ty: ignore[missing-attribute]
+    if stepped_up and verify.status_code == 200:
+        step_up(next(app.dependency_overrides[get_db]()), verify.cookies["access_token"])
     return verify

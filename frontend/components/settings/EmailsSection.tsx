@@ -45,7 +45,7 @@ export function EmailsSection() {
   return (
     <SettingsSection
       title="Emails"
-      description="Any verified email can sign in, and staff of tournaments you join can see them. NEXUS sends email to your primary."
+      description="Any verified email can sign in, and staff of tournaments you join can see them. Your primary gets email from NEXUS and the codes that approve account changes, so switch it before you lose access, such as when you graduate."
       action={
         emails &&
         emails.length < MAX_EMAILS && (
@@ -97,11 +97,8 @@ export function EmailsSection() {
             </>
           }
           onConfirm={async () => {
-            const others = emails?.filter((e) => e.verified && !e.is_primary) ?? [];
             setEmails(
-              await withStepUp(() => usersApi.updateEmail(open.email.id, { is_primary: true }), {
-                otherEmails: others.map((e) => e.email),
-              }),
+              await withStepUp(() => usersApi.updateEmail(open.email.id, { is_primary: true })),
             );
             await refreshUser();
           }}

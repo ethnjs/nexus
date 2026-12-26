@@ -9,7 +9,7 @@ from app.core.auth import create_session
 from app.core.user_emails import new_user
 from app.models.models import OAuthIdentity, OAuthProvider, UserSession
 from app.services.discord.oauth import DiscordOAuthError
-from tests.conftest import login
+from tests.conftest import login, step_up
 
 
 @pytest.fixture
@@ -248,7 +248,8 @@ class TestDiscordIdentities:
 
     def test_unlink_needs_no_password(self, client, db, volunteer_no_password, mock_send_email):
         _add_identity(db, volunteer_no_password, username="volhandle")
-        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        token = create_session(db, volunteer_no_password.id)
+        step_up(db, token)
         client.cookies.set("access_token", token)
         res = client.delete("/users/me/identities/discord/")
         assert res.status_code == 200

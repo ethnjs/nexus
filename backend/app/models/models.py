@@ -76,8 +76,8 @@ class UserSession(Base):
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Last time this session proved inbox access with a code. Null for sessions
-    # created before codes existed, so those need step-up for a sensitive action.
+    # Last time this session entered a step-up code, which only the primary address is sent.
+    # Signing in leaves it null.
     code_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["User"] = relationship("User")

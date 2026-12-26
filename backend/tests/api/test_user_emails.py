@@ -129,6 +129,14 @@ class TestUpdate:
             ("td@test.com", "Your primary email on NEXUS was changed")
         ]
 
+    def test_code_open_at_the_old_primary_stops_working(self, signed_in, db, td_user):
+        add_email(db, td_user, "td@gmail.com")
+        res = signed_in.post("/auth/step-up/")
+        body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
+        url = f"/users/me/emails/{_row(td_user, 'td@gmail.com').id}/"
+        assert signed_in.patch(url, json={"is_primary": True}).status_code == 200
+        assert signed_in.post("/auth/step-up/verify/", json=body).status_code == 400
+
     def test_unverified_email_cannot_be_primary(self, signed_in, db, td_user):
         add_email(db, td_user, "td@gmail.com", verified=False)
         url = f"/users/me/emails/{_row(td_user, 'td@gmail.com').id}/"

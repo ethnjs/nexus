@@ -194,6 +194,8 @@ def update_my_email(
         token = create_undo_token(db, user, "primary", row.email)
         queue_email(db, old, primary_email_changed_notice(row.email, token), link_token=token)
         make_primary(db, user, row)
+        # A code still open at the old primary must not approve anything more.
+        close_codes_and_links(db, user, email=old)
     db.commit()
     db.refresh(user)
     return _responses(user)

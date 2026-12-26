@@ -18,7 +18,7 @@ from app.models.models import (
     User,
     UserSession,
 )
-from tests.conftest import add_email, emailed_code, login, sent_emails
+from tests.conftest import add_email, emailed_code, login, sent_emails, step_up
 
 
 @pytest.fixture
@@ -697,7 +697,8 @@ class TestIdentities:
         assert db.query(OAuthIdentity).count() == 1
 
     def test_unlink_blocked_without_password(self, client, db, volunteer_no_password):
-        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        token = create_session(db, volunteer_no_password.id)
+        step_up(db, token)
         client.cookies.set("access_token", token)
         db.add(
             OAuthIdentity(
