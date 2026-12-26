@@ -48,7 +48,7 @@ export function groupByRank(roles: Role[]): Role[][] {
 
 // Identity of an ordering: group boundaries + membership, ignoring rank values.
 // Two orderings with the same signature are the same list to the user.
-function signature(groups: Role[][]): string {
+export function signature(groups: Role[][]): string {
   return groups
     .map((g) =>
       [...g]

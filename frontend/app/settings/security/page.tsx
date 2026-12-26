@@ -78,7 +78,7 @@ export default function SecuritySettingsPage() {
       setChecks(EMPTY_PASSWORD_CHECKS);
       setSuccess(hasPassword ? "Your password has been changed." : "Your password has been set.");
     } catch (error: unknown) {
-      if (hasPassword && error instanceof ApiError && error.status === 401) {
+      if (hasPassword && error instanceof ApiError && error.status === 400) {
         setErrors((er) => ({ ...er, current_password: error.message }));
       } else if (error instanceof ApiError && error.status === 422) {
         setErrors((er) => ({ ...er, new_password: error.message }));

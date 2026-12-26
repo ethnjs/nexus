@@ -1122,7 +1122,7 @@ class TestChangePassword:
                 "new_password": VALID_PASSWORD,
             },
         )
-        assert res.status_code == 401
+        assert res.status_code == 400
 
     def test_new_password_same_as_current_rejected(self, client, db, td_user):
         td_user.hashed_password = hash_password(VALID_PASSWORD)
