@@ -361,9 +361,16 @@ export interface AuthRegister {
   accepted_terms: boolean;
 }
 
-export interface EmailPendingChange {
-  new_email: string | null;
-  can_resend_at: string | null;
+export type EmailLabel = "school" | "work" | "personal";
+
+// Matches UserEmailResponse
+export interface UserEmail {
+  id: number;
+  email: string;
+  label: EmailLabel | null;
+  is_primary: boolean;
+  verified: boolean;
+  undeliverable: boolean;
 }
 
 // Matches CodeChallengeResponse: a code was emailed; send it back with challenge_token.
@@ -415,15 +422,11 @@ export const authApi = {
     api
       .post<CodeChallenge & SecondsLeft>("/auth/code/resend/", { challenge_token: challengeToken })
       .then(onLocalClock),
-  startStepUp: () => api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", {}).then(onLocalClock),
+  // `email` is another verified address on the account; without it the code goes to the primary.
+  startStepUp: (email?: string) =>
+    api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", { email }).then(onLocalClock),
   verifyStepUp: (challengeToken: string, code: string) =>
     api.post<void>("/auth/step-up/verify/", { challenge_token: challengeToken, code }),
-
-  getPendingEmailChange: () => api.get<EmailPendingChange>("/auth/email/pending-change/"),
-  requestEmailChange: (newEmail: string) =>
-    api.post<EmailPendingChange>("/auth/email/request-change/", { new_email: newEmail }),
-  confirmEmailChange: (token: string) =>
-    api.get<void>(`/auth/email/confirm-change/?token=${token}`),
 
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post<void>("/auth/password/change/", {
@@ -446,7 +449,7 @@ export const authApi = {
   startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),
 
   revertEmailChange: (token: string, newPassword: string) =>
-    api.post<void>("/auth/email/revert/", { token, new_password: newPassword }),
+    api.post<{ restored: boolean }>("/auth/email/revert/", { token, new_password: newPassword }),
 
   // Send the browser to the returned Discord URL; Discord comes back to `redirect`.
   startDiscordLink: (redirect?: string) =>
@@ -479,6 +482,19 @@ export const usersApi = {
   // GET /users/me/ (default) — matches UserMeSlimResponse
   me: () => api.get<UserMeSlim>("/users/me/"),
   identities: () => api.get<OAuthIdentity[]>("/users/me/identities/"),
+  // The list calls below return every address, as listEmails does, the primary first.
+  listEmails: () => api.get<UserEmail[]>("/users/me/emails/"),
+  startAddingEmail: (email: string) =>
+    api.post<CodeChallenge & SecondsLeft>("/users/me/emails/", { email }).then(onLocalClock),
+  verifyEmail: (challengeToken: string, code: string, label: EmailLabel | null) =>
+    api.post<UserEmail[]>("/users/me/emails/verify/", {
+      challenge_token: challengeToken,
+      code,
+      label,
+    }),
+  updateEmail: (id: number, body: { label?: EmailLabel; is_primary?: true }) =>
+    api.patch<UserEmail[]>(`/users/me/emails/${id}/`, body),
+  removeEmail: (id: number) => api.delete<UserEmail[]>(`/users/me/emails/${id}/`),
   unlinkGoogle: () => api.delete<void>("/users/me/identities/google/"),
   unlinkDiscord: () => api.delete<void>("/users/me/identities/discord/"),
   // GET /users/me/?full=true — matches UserMeFullResponse

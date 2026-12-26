@@ -349,32 +349,55 @@ def step_up_code_email(code: str) -> Email:
     )
 
 
-def email_change_email(token: str) -> Email:
+def add_email_code_email(code: str) -> Email:
     return Email(
-        subject="Confirm your new email on NEXUS",
-        heading="Confirm your new email",
-        paragraphs=[
-            "You requested to change the email address on your NEXUS account to this address.",
-            "Confirm the change below. Your current email stays active until you do.",
-        ],
-        cta_label="Confirm new email",
-        cta_url=_cta_url("/confirm-email-change", token),
-        footnote=f"This link expires in 24 hours. If you didn't request this change, {_CONTACT_SUPPORT}.",
+        subject="Your code to verify this email on NEXUS",
+        heading="Verify your email",
+        paragraphs=["Enter this code in NEXUS to verify this address for your account."],
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't request it, {_CONTACT_SUPPORT}.",
     )
 
 
-def email_change_requested_notice(new_email: str, revert_token: str) -> Email:
+def _email_change_notice(subject: str, heading: str, change: str, revert_token: str) -> Email:
     return Email(
-        subject="Your NEXUS account email is being changed",
-        heading="Your email address is being changed",
+        subject=subject,
+        heading=heading,
         paragraphs=[
-            f"A request was made to change the email on your NEXUS account to {new_email}.",
-            _Bold("If you made this request, no action is needed."),
-            "If this wasn't you, please secure your account below.",
+            change,
+            _Bold("If you made this change, no action is needed."),
+            "If this wasn't you, undo it below. You'll set a new password, and every device will be signed out.",
         ],
-        cta_label="Secure your account",
+        cta_label="Undo and secure account",
         cta_url=_cta_url("/revert-email-change", revert_token),
-        footnote=f"This link expires in 24 hours. If you need help, {_CONTACT_SUPPORT}.",
+        footnote=f"This link expires in 7 days. If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
+def email_added_notice(added: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "An email was added to your NEXUS account",
+        "An email was added to your account",
+        f"{added} was added to your NEXUS account. It can now be used to sign in and reset your password.",
+        revert_token,
+    )
+
+
+def primary_email_changed_notice(new_primary: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Your primary email on NEXUS was changed",
+        "Your primary email was changed",
+        f"{new_primary} is now the primary email on your NEXUS account. Email from NEXUS will go there instead of here.",
+        revert_token,
+    )
+
+
+def email_removed_notice(removed: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "An email was removed from your NEXUS account",
+        "An email was removed from your account",
+        f"{removed} was removed from your NEXUS account. It can no longer be used to sign in.",
+        revert_token,
     )
 
 

@@ -1,5 +1,6 @@
 """
-Emailed 6-digit code challenges: sign-in, sign-up, step-up, and admin-issued sign-in codes.
+Emailed 6-digit code challenges: sign-in, sign-up, step-up, adding an email, and admin-issued
+sign-in codes.
 
 A challenge with a token stores sha256(f"{raw_token}:{code}"). The raw token lives only on
 the client, so a leaked database can't be brute-forced offline over the million codes.
@@ -25,7 +26,7 @@ from app.core.auth import (
 from app.core.config import get_settings
 from app.models.models import EmailCode, User, UserSession
 
-CodePurpose = Literal["sign_in", "sign_up", "step_up", "admin_sign_in"]
+CodePurpose = Literal["sign_in", "sign_up", "step_up", "add_email", "admin_sign_in"]
 
 CODE_TTL = timedelta(minutes=10)
 ADMIN_CODE_TTL = timedelta(minutes=30)
@@ -43,7 +44,7 @@ def _code_hash(raw_token: str, code: str) -> str:
 
 def start_challenge(
     db: Session,
-    purpose: Literal["sign_in", "sign_up", "step_up"],
+    purpose: Literal["sign_in", "sign_up", "step_up", "add_email"],
     *,
     email: str,
     user: User | None = None,

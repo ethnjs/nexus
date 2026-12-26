@@ -23,7 +23,6 @@ from app.core.auth import (
     get_client_ip,
     get_current_session,
     get_current_user,
-    get_pending_email_change,
     hash_password,
     revoke_all_other_sessions,
     revoke_all_sessions,
@@ -40,13 +39,14 @@ from app.core.email_codes import (
     verify_challenge,
 )
 from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
 from app.core.user_emails import (
     can_sign_in_with,
+    close_codes_and_links,
+    lock_emails,
     mark_email_verified,
-    set_primary_email,
+    undo_email_change,
     users_by_email,
 )
 from app.core.users import (
@@ -59,19 +59,15 @@ from app.core.users import (
 from app.db.session import get_db
 from app.models.models import (
     EmailCode,
-    OAuthIdentity,
-    OAuthProvider,
     User,
     UserSession,
-    VerificationToken,
 )
 from app.schemas.auth import (
     CodeChallengeResponse,
     CodeResendRequest,
     CodeVerifyRequest,
-    EmailChangeRequest,
     EmailChangeRevertConfirm,
-    EmailPendingChangeResponse,
+    EmailChangeRevertResponse,
     LoginRequest,
     LoginResponse,
     MessageResponse,
@@ -85,8 +81,7 @@ from app.schemas.auth import (
 from app.schemas.user import AdminUserSlimResponse
 from app.services.email_service import (
     Email,
-    email_change_email,
-    email_change_requested_notice,
+    add_email_code_email,
     google_sign_up_code_email,
     identity_linked_notice,
     password_changed_notice,
@@ -103,6 +98,7 @@ CODE_EMAILS = {
     "sign_in": sign_in_code_email,
     "sign_up": sign_up_code_email,
     "step_up": step_up_code_email,
+    "add_email": add_email_code_email,
 }
 
 INACTIVE_ACCOUNT = "This account isn't active. Contact support if you think that's a mistake."
@@ -408,173 +404,37 @@ def verify_step_up(
 
 
 # ---------------------------------------------------------------------------
-# Email change
+# Undoing an email change (logged out)
 # ---------------------------------------------------------------------------
-
-
-@router.get(
-    "/auth/email/pending-change/",
-    status_code=status.HTTP_200_OK,
-    response_model=EmailPendingChangeResponse,
-)
-def get_pending_email_change_route(
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Whether the current user has an email change awaiting confirmation."""
-    token_row = get_pending_email_change(db, user.id)
-    if token_row is None:
-        return EmailPendingChangeResponse()
-
-    return EmailPendingChangeResponse(
-        new_email=token_row.new_email,
-        can_resend_at=token_row.created_at + RATE_LIMIT_WINDOW,
-    )
-
-
-@router.post(
-    "/auth/email/request-change/",
-    status_code=status.HTTP_200_OK,
-    response_model=EmailPendingChangeResponse,
-    responses={
-        400: {"description": "Email to the new address has bounced"},
-        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
-        409: {"description": "Email already registered to another account"},
-        429: {"description": "Email change requested too recently"},
-    },
-)
-def request_email_change(
-    body: EmailChangeRequest,
-    user: User = Depends(get_current_user),
-    _: UserSession = Depends(require_recent_code),
-    db: Session = Depends(get_db),
-):
-    """
-    Emails a confirmation link to the new address, and a notice with an undo
-    link to the current one. The account email changes only once the link is
-    confirmed. Call again with the same new_email to resend.
-    """
-    check_if_email_exists(db, body.new_email, exclude_user_id=user.id)
-    if blocking_suppression(db, body.new_email):
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Email to {body.new_email} has bounced, so a confirmation link can't reach it. "
-            "Use a different address.",
-        )
-
-    # The undo link goes out now, not on confirm, so the owner can stop a change
-    # they didn't make; once applied, /forgot-password would reach the new address.
-    # Created first because a just-confirmed change leaves its revert token unused,
-    # so a quick second request is rate-limited here, before anything is written.
-    revert_token = create_verification_token(
-        db, user.id, "email_change_revert", new_email=user.email
-    )
-    token = create_verification_token(db, user.id, "email_change", new_email=body.new_email)
-    queue_email(db, body.new_email, email_change_email(token), link_token=token)
-    queue_email(
-        db,
-        user.email,
-        email_change_requested_notice(body.new_email, revert_token),
-        link_token=revert_token,
-    )
-    db.commit()
-
-    token_row = get_pending_email_change(db, user.id)
-    assert token_row is not None
-    return EmailPendingChangeResponse(
-        new_email=token_row.new_email,
-        can_resend_at=token_row.created_at + RATE_LIMIT_WINDOW,
-    )
-
-
-@router.get(
-    "/auth/email/confirm-change/",
-    status_code=status.HTTP_200_OK,
-    response_model=MessageResponse,
-    responses={
-        400: {"description": "Invalid or expired token"},
-    },
-)
-def confirm_email_change(token: str, db: Session = Depends(get_db)):
-    """
-    Clicking this link is itself proof of ownership of the new address,
-    so the address is marked verified here, with no separate re-verification.
-    """
-    token_row = consume_verification_token(db, token, "email_change")
-    if token_row is None:
-        raise HTTPException(400, "Invalid or expired token")
-    assert token_row.new_email is not None
-
-    user = find_user_by_id(db, token_row.user_id)
-
-    set_primary_email(user, token_row.new_email, verified=True)
-    db.commit()
-
-    return {"detail": "Email successfully updated"}
 
 
 @router.post(
     "/auth/email/revert/",
     status_code=status.HTTP_200_OK,
-    response_model=MessageResponse,
-    responses={
-        400: {"description": "Invalid or expired token"},
-    },
+    response_model=EmailChangeRevertResponse,
+    responses={400: {"description": "Invalid or expired token"}},
 )
 def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(get_db)):
     """
-    Consumes an email_change_revert token. Handles both cases in one route,
-    since the token doesn't know which state it'll find things in:
-
-    - Change was requested but never confirmed (still pending): the
-      email_change token is still valid/unconsumed. Cancel it so it can't
-      be confirmed later. user.email is untouched since it was never
-      mutated in the first place.
-    - Change was already confirmed and applied: user.email currently holds
-      the attacker's address. Revert it to the address stored on this token.
-
-    Either branch, or both, end the same way: reaching this route at all
-    means assume compromise: force a new password, disconnect Google, and
-    revoke every session, not a partial fix.
+    Undoes the one email change its link was sent for: removes an added address, puts back a
+    removed one, or switches the primary back. Also sets a new password and signs out every
+    session, since someone else may have made the change. restored is false when another account
+    now has the address to put back; the password and sessions are still reset.
     """
     token_row = consume_verification_token(db, body.token, "email_change_revert")
-    if token_row is None:
+    if token_row is None or token_row.undo is None:
         raise HTTPException(400, "Invalid or expired token")
 
     user = find_user_by_id(db, token_row.user_id)
-    original_email = token_row.new_email  # reused column — see VerificationToken.new_email comment
-    assert original_email is not None
-
-    now = datetime.now(UTC)
-
-    # Case 1: still-pending email_change token — cancel it.
-    pending = (
-        db.query(VerificationToken)
-        .filter(
-            VerificationToken.user_id == user.id,
-            VerificationToken.purpose == "email_change",
-            VerificationToken.used_at.is_(None),
-            VerificationToken.expires_at > now,
-        )
-        .first()
-    )
-    if pending:
-        pending.used_at = now
-
-    # Case 2: already applied — this is a no-op if it wasn't.
-    # Assumes the original address was verified before the takeover.
-    set_primary_email(user, original_email, verified=True)
-
+    lock_emails(db, user)
+    restored = undo_email_change(db, user, token_row)
+    close_codes_and_links(db, user)
     user.hashed_password = hash_password(body.new_password)
-    # A linked Google account signs in too, and it may be one the attacker linked.
-    db.query(OAuthIdentity).filter(
-        OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google
-    ).delete(synchronize_session=False)
     db.commit()
 
     revoke_all_sessions(db, user.id)
 
-    return {"detail": "Email reverted and account secured"}
+    return EmailChangeRevertResponse(restored=restored)
 
 
 # ---------------------------------------------------------------------------

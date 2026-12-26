@@ -15,6 +15,7 @@ from pydantic import (
 
 from app.core.legal import TERMS_VERSION
 from app.core.phone import normalize_phone as _normalize_phone
+from app.models.models import EmailLabel
 from app.schemas.university import UniversityResponse
 from app.schemas.user_experience import CompetitionExperienceResponse, VolunteerExperienceResponse
 
@@ -257,3 +258,34 @@ class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):
     date_of_birth: date | None = None
     missing_profile_fields: list[str] = []
+
+
+# ---------------------------------------------------------------------------
+# /users/me/emails/
+# ---------------------------------------------------------------------------
+
+
+class UserEmailResponse(BaseModel):
+    id: int
+    email: str
+    label: EmailLabel | None
+    is_primary: bool
+    verified: bool
+    # Mail to it has bounced, so no code can reach it.
+    undeliverable: bool
+
+
+class UserEmailAdd(BaseModel):
+    email: EmailStr
+
+
+class UserEmailVerify(BaseModel):
+    challenge_token: str
+    code: str = Field(max_length=32)
+    # For a new address; left out, a school or personal one is recognized by its domain.
+    label: EmailLabel | None = None
+
+
+class UserEmailUpdate(BaseModel):
+    label: EmailLabel | None = None
+    is_primary: Literal[True] | None = None

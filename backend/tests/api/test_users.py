@@ -1299,10 +1299,7 @@ class TestUpdateMe:
         assert client.get("/users/me/").json()["last_name"] == "User"
 
     def test_email_field_ignored(self, client, td_user):
-        # Email changes must go through the verify-before-apply flow
-        # (POST /auth/email/request-change/ + GET /auth/email/confirm-change/),
-        # not this generic partial-update route. `email` isn't a declared
-        # field on UserUpdate, so pydantic silently drops it.
+        # Emails change only at /users/me/emails/, which proves each one first.
         login(client, "td@test.com", "tdpass")
         res = client.patch(
             "/users/me/", json={"email": "newemail@test.com", "first_name": "Updated"}

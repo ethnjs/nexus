@@ -48,19 +48,35 @@ export function SettingsRow({
 
 interface SettingsSectionProps {
   title?: string;
+  /** Under the title, and shown only with one. */
+  description?: string;
+  /** At the right of the title, such as an add button. */
+  action?: ReactNode;
   children: ReactNode;
   /** "danger" gives the section a red title and edge tint, for irreversible actions. */
   variant?: "normal" | "danger";
 }
 
-export function SettingsSection({ title, children, variant = "normal" }: SettingsSectionProps) {
+export function SettingsSection({
+  title,
+  description,
+  action,
+  children,
+  variant = "normal",
+}: SettingsSectionProps) {
   const accentColor = variant === "danger" ? "var(--color-danger)" : "var(--color-text-tertiary)";
 
   return (
     <Card radius="lg" variant={variant} className={styles.section}>
       {title && (
-        <div className={styles.sectionTitle} style={{ color: accentColor }}>
-          {title}
+        <div className={styles.sectionHeader}>
+          <div className={styles.rowLabel}>
+            <div className={styles.sectionTitle} style={{ color: accentColor }}>
+              {title}
+            </div>
+            {description && <div className={styles.rowHelper}>{description}</div>}
+          </div>
+          {action && <div style={{ flexShrink: 0 }}>{action}</div>}
         </div>
       )}
       <div>{children}</div>

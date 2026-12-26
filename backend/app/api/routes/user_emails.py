@@ -1,0 +1,233 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.api.routes.auth import _challenge_response
+from app.core.auth import create_undo_token, get_current_session, get_current_user
+from app.core.email_codes import require_recent_code, start_challenge, verify_challenge
+from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocking_suppression
+from app.core.user_emails import (
+    MAX_EMAILS,
+    clear_label,
+    close_codes_and_links,
+    lock_emails,
+    make_primary,
+)
+from app.db.session import get_db
+from app.models.models import User, UserEmail, UserSession, utcnow
+from app.schemas.auth import CodeChallengeResponse
+from app.schemas.user import (
+    UserEmailAdd,
+    UserEmailResponse,
+    UserEmailUpdate,
+    UserEmailVerify,
+)
+from app.services.email_service import (
+    add_email_code_email,
+    email_added_notice,
+    email_removed_notice,
+    primary_email_changed_notice,
+)
+
+router = APIRouter(prefix="/users/me/emails", tags=["users"])
+
+STEP_UP_NEEDED = {"description": "A fresh code is needed first (detail.code step_up_required)"}
+
+
+def _own_email(user: User, email_id: int) -> UserEmail:
+    row = next((row for row in user.emails if row.id == email_id), None)
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Email not found")
+    return row
+
+
+def _responses(user: User) -> list[UserEmailResponse]:
+    return [
+        UserEmailResponse(
+            id=row.id,
+            email=row.email,
+            label=row.label,
+            is_primary=row.is_primary,
+            verified=row.verified_at is not None,
+            undeliverable=row.suppression is not None and row.suppression.reason == "bounce",
+        )
+        for row in user.emails
+    ]
+
+
+def _require_addable(db: Session, user: User, email: str) -> None:
+    """`email` is a new address, or one of the user's own that isn't verified yet."""
+    row = db.query(UserEmail).filter(UserEmail.email == email).first()
+    if row is None:
+        if len(user.emails) >= MAX_EMAILS:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"You can have up to {MAX_EMAILS} emails. Remove one to add another.",
+            )
+    elif row.user_id != user.id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That email is already used by another NEXUS account."
+        )
+    elif row.verified_at is not None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "That email is already verified on your account."
+        )
+
+
+@router.get("/", response_model=list[UserEmailResponse])
+def list_my_emails(user: User = Depends(get_current_user)):
+    """The current user's addresses, the primary first."""
+    return _responses(user)
+
+
+@router.post(
+    "/",
+    response_model=CodeChallengeResponse,
+    responses={
+        400: {"description": "Already verified, over the limit, or the address has bounced"},
+        403: STEP_UP_NEEDED,
+        409: {"description": "Email used by another account"},
+        429: {"description": "Code sent too recently"},
+    },
+)
+def start_adding_email(
+    body: UserEmailAdd,
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(require_recent_code),
+    db: Session = Depends(get_db),
+):
+    """
+    Emails a 6-digit code to a new address, or to one of the account's own that isn't verified.
+    Finish with POST /users/me/emails/verify/. A new address isn't on the account until then.
+    """
+    email = body.email.lower()
+    _require_addable(db, user, email)
+    if blocking_suppression(db, email):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Email to {email} has bounced, so a code can't reach it. Use a different address.",
+        )
+    raw_token, code, row = start_challenge(db, "add_email", user=user, session=session, email=email)
+    sent = queue_email(db, email, add_email_code_email(code), email_code=row)
+    db.commit()
+    return _challenge_response(raw_token, row, sent)
+
+
+@router.post(
+    "/verify/",
+    response_model=list[UserEmailResponse],
+    responses={
+        400: {"description": "Incorrect or expired code, or over the limit"},
+        409: {"description": "Email used by another account"},
+    },
+)
+def verify_email(
+    body: UserEmailVerify,
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+):
+    """
+    Checks the code from POST /users/me/emails/ and adds the address, or marks the account's own
+    verified. The primary address is emailed a link that undoes an addition.
+    """
+    challenge, _ = verify_challenge(
+        db, body.challenge_token, body.code, purposes=("add_email",), session_id=session.id
+    )
+    email = challenge.email
+    lock_emails(db, user)
+    _require_addable(db, user, email)
+
+    row = next((row for row in user.emails if row.email == email), None)
+    if row is None:
+        row = UserEmail(email=email, label=body.label or clear_label(email))
+        user.emails.append(row)
+    row.verified_at = utcnow()
+    if not row.is_primary:
+        token = create_undo_token(db, user, "added", email)
+        queue_email(db, user.email, email_added_notice(email, token), link_token=token)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another account took the address between the check and the insert.
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That email is already used by another NEXUS account."
+        ) from None
+    db.refresh(user)
+    return _responses(user)
+
+
+@router.patch(
+    "/{email_id}/",
+    response_model=list[UserEmailResponse],
+    responses={
+        400: {"description": "Only a verified email can be the primary"},
+        403: STEP_UP_NEEDED,
+        404: {"description": "Email not found"},
+    },
+)
+def update_my_email(
+    email_id: int,
+    body: UserEmailUpdate,
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    db: Session = Depends(get_db),
+):
+    """
+    Changes an address's label, or makes it the primary with is_primary: true. Changing the
+    primary needs a recent code, and emails the old primary a link that undoes it.
+    """
+    if body.is_primary:
+        require_recent_code(session)
+    lock_emails(db, user)
+    row = _own_email(user, email_id)
+    if body.label is not None:
+        row.label = body.label
+    if body.is_primary and not row.is_primary:
+        if row.verified_at is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Verify this email before making it your primary."
+            )
+        old = user.email
+        token = create_undo_token(db, user, "primary", row.email)
+        queue_email(db, old, primary_email_changed_notice(row.email, token), link_token=token)
+        make_primary(db, user, row)
+    db.commit()
+    db.refresh(user)
+    return _responses(user)
+
+
+@router.delete(
+    "/{email_id}/",
+    response_model=list[UserEmailResponse],
+    responses={
+        400: {"description": "The primary email can't be removed"},
+        403: STEP_UP_NEEDED,
+        404: {"description": "Email not found"},
+    },
+)
+def remove_my_email(
+    email_id: int,
+    user: User = Depends(get_current_user),
+    _: UserSession = Depends(require_recent_code),
+    db: Session = Depends(get_db),
+):
+    """Removes an address, and emails the primary a link that undoes it. Codes and password reset
+    links already sent to the address stop working."""
+    lock_emails(db, user)
+    row = _own_email(user, email_id)
+    if row.is_primary:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Make another email your primary before removing this one."
+        )
+    token = create_undo_token(
+        db, user, "removed", row.email, label=row.label, verified=row.verified_at is not None
+    )
+    queue_email(db, user.email, email_removed_notice(row.email, token), link_token=token)
+    close_codes_and_links(db, user, email=row.email)
+    user.emails.remove(row)
+    db.commit()
+    db.refresh(user)
+    return _responses(user)

@@ -93,7 +93,9 @@ class EmailCode(Base):
     __tablename__ = "email_codes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    purpose: Mapped[str] = mapped_column(String(16))  # sign_in, sign_up, step_up, admin_sign_in
+    purpose: Mapped[str] = mapped_column(
+        String(16)
+    )  # sign_in, sign_up, step_up, add_email, admin_sign_in
     user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
@@ -119,7 +121,7 @@ class EmailCode(Base):
 
 
 # ---------------------------------------------------------------------------
-# VerificationToken — backs email change and revert, and password reset.
+# VerificationToken — backs undoing an email change, and password reset.
 # Only the SHA-256 hash is stored (see
 # app/core/auth.py _hash_token); raw token is emailed.
 # ---------------------------------------------------------------------------
@@ -130,13 +132,12 @@ class VerificationToken(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
 
     token_hash: Mapped[str] = mapped_column(String(255), index=True, unique=True)
-    purpose: Mapped[str] = mapped_column(
-        String(32)
-    )  # "email_change", "password_reset", "email_change_revert"
-    new_email: Mapped[str | None] = mapped_column(
-        String(255)
-    )  # "email_change": new address. "email_change_revert": address to revert TO (old address).
-    # "password_reset": address the link was sent to, null on links from before it was stored.
+    purpose: Mapped[str] = mapped_column(String(32))  # password_reset, email_change_revert
+    # password_reset: the address the link was sent to, null on links from before it was stored.
+    # email_change_revert: the primary at the time of the change, where the link was sent.
+    new_email: Mapped[str | None] = mapped_column(String(255))
+    # email_change_revert: what the link undoes (`Undo` in app/core/auth.py).
+    undo: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

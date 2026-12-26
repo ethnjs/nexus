@@ -154,26 +154,8 @@ class AdminSignInCodeResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Account settings — email change, password change, password reset
+# Account settings — undoing an email change, password change, password reset
 # ---------------------------------------------------------------------------
-
-
-class EmailChangeRequest(BaseModel):
-    """POST /auth/email/request-change — authenticated."""
-
-    new_email: EmailStr
-
-
-class EmailPendingChangeResponse(BaseModel):
-    """
-    GET /auth/email/pending-change — authenticated.
-    Also the response shape for POST /auth/email/request-change.
-
-    Both fields null together means no email change is currently pending.
-    """
-
-    new_email: str | None = None
-    can_resend_at: datetime | None = None
 
 
 class PasswordChangeRequest(BaseModel):
@@ -207,13 +189,7 @@ class PasswordResetConfirm(BaseModel):
 
 
 class EmailChangeRevertConfirm(BaseModel):
-    """
-    POST /auth/email/revert — logged out, token + new password.
-
-    Consumes an 'email_change_revert' token — undoes an in-progress or
-    completed email change and forces a new password, since reaching this
-    route at all means assume account compromise.
-    """
+    """POST /auth/email/revert — logged out, the undo link's token + new password."""
 
     token: str
     new_password: str
@@ -222,6 +198,11 @@ class EmailChangeRevertConfirm(BaseModel):
     @classmethod
     def check_new_password(cls, password: str) -> str:
         return validate_password_strength(password)
+
+
+class EmailChangeRevertResponse(BaseModel):
+    # False when another account now has the address to put back.
+    restored: bool
 
 
 # ---------------------------------------------------------------------------

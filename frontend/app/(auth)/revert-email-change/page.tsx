@@ -24,17 +24,14 @@ function RevertEmailChangeContent() {
 
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
-  const [success, setSuccess] = useState(false);
+  const [restored, setRestored] = useState<boolean | null>(null);
 
   async function handleRevert(password: string) {
     setLoading(true);
     setFormError(undefined);
 
     try {
-      await authApi.revertEmailChange(token, password);
-      // Backend has already revoked every session — no cookie to refresh
-      // into, so this is a plain success state, not a redirect.
-      setSuccess(true);
+      setRestored((await authApi.revertEmailChange(token, password)).restored);
     } catch (error: unknown) {
       setFormError(error instanceof ApiError ? error.message : "Something went wrong :(");
     } finally {
@@ -62,13 +59,13 @@ function RevertEmailChangeContent() {
       <AuthHeading
         title="Secure your account"
         subtitle={
-          success
-            ? undefined
-            : "Choose a new password to undo the email change and secure your account."
+          restored === null
+            ? "Choose a new password to undo the email change. Every device will be signed out."
+            : undefined
         }
       />
 
-      {success ? (
+      {restored !== null ? (
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center" }}>
           <span
             style={{
@@ -93,8 +90,9 @@ function RevertEmailChangeContent() {
               marginBottom: "20px",
             }}
           >
-            The email change was reverted, every session was signed out, and any connected Google
-            account was disconnected. Please sign in again.
+            {restored
+              ? "The email change was undone, your password was changed, and every device was signed out. If you got an email about another change you didn't make, undo that one too."
+              : "Your password was changed and every device was signed out, but the email change couldn't be undone because another NEXUS account now uses that email. Contact support@nexus.socalscioly.org."}
           </p>
           <Button onClick={() => router.push("/sign-in")}>Sign in</Button>
         </div>

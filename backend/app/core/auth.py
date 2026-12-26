@@ -12,7 +12,7 @@ Tournament-level permission checking lives in app/core/tournament/permissions.py
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, TypedDict
 
 from fastapi import Cookie, Depends, HTTPException, Request, Response, status
 from pwdlib import PasswordHash
@@ -231,16 +231,15 @@ def clear_auth_cookie(response: Response) -> None:
 
 # ---------------------------------------------------------------------------
 # Verification tokens
-# Backs email change and revert, and password reset. Raw token is emailed to the user; only its SHA-256 hash
+# Backs undoing an email change, and password reset. Raw token is emailed to the user; only its SHA-256 hash
 # is ever persisted (VerificationToken.token_hash, via _hash_token).
 # ---------------------------------------------------------------------------
 
-Purpose = Literal["email_change", "password_reset", "email_change_revert"]
+Purpose = Literal["password_reset", "email_change_revert"]
 
 TOKEN_TTL: dict[Purpose, timedelta] = {
-    "email_change": timedelta(hours=24),
     "password_reset": timedelta(hours=1),
-    "email_change_revert": timedelta(hours=24),
+    "email_change_revert": timedelta(days=7),
 }
 
 RATE_LIMIT_WINDOW = timedelta(seconds=60)
@@ -296,25 +295,44 @@ def create_verification_token(
     return raw_token
 
 
-def get_pending_email_change(db: Session, user_id: int) -> VerificationToken | None:
-    """
-    Returns the user's active (unconsumed, unexpired) email_change token, if
-    any. create_verification_token invalidates older tokens for the same
-    (user_id, purpose) on each new request, so at most one row can ever
-    match — no ordering/tiebreak needed.
-    """
-    now = datetime.now(UTC)
+class Undo(TypedDict):
+    """What an undo link reverses: `email` was added, made primary, or removed. `label` and
+    `verified` are what a removed address goes back with."""
 
-    return (
-        db.query(VerificationToken)
-        .filter(
-            VerificationToken.user_id == user_id,
-            VerificationToken.purpose == "email_change",
-            VerificationToken.used_at.is_(None),
-            VerificationToken.expires_at > now,
+    change: Literal["added", "primary", "removed"]
+    email: str
+    label: str | None
+    verified: bool
+
+
+def create_undo_token(
+    db: Session,
+    user: User,
+    change: Literal["added", "primary", "removed"],
+    email: str,
+    *,
+    label: str | None = None,
+    verified: bool = False,
+) -> str:
+    """
+    Adds a token that undoes one change to the user's emails, in the caller's transaction, and
+    returns it raw. Call it before changing the primary, which it records. Older undo links stay
+    open, or whoever took over an account could cancel them by making another change.
+    """
+    raw_token = secrets.token_urlsafe(32)
+    undo = Undo(change=change, email=email, label=label, verified=verified)
+    db.add(
+        VerificationToken(
+            user_id=user.id,
+            token_hash=_hash_token(raw_token),
+            purpose="email_change_revert",
+            new_email=user.email,
+            undo=dict(undo),
+            expires_at=datetime.now(UTC) + TOKEN_TTL["email_change_revert"],
         )
-        .first()
     )
+    db.flush()
+    return raw_token
 
 
 def consume_verification_token(

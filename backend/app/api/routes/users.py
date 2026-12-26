@@ -528,8 +528,7 @@ def update_user_me(
     """
     Update the current user's own profile.
     Omitted fields are left unchanged. Explicit null clears a field.
-    Email changes must go through the verify-before-apply flow
-    (POST /auth/email/request-change/ + GET /auth/email/confirm-change/).
+    Emails are changed at /users/me/emails/.
 
     A date_of_birth under 13 signs the user out with a 403 (detail.code "under_minimum_age").
     A first date of birth deletes the account; changing an existing one locks the account
