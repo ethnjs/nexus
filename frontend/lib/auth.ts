@@ -13,6 +13,23 @@ export function googleAuthErrorMessage(code: string | null | undefined): string 
   return GOOGLE_AUTH_ERRORS[code] ?? GOOGLE_AUTH_ERRORS.google_failed;
 }
 
+const PROTECTED_PREFIXES = [
+  "/dashboard",
+  "/onboarding",
+  "/forms",
+  "/profile",
+  "/settings",
+  "/tournaments",
+];
+// A shared form link shows signed-out visitors a sign-in card instead.
+const SHARED_FORM_LINK = /^\/forms\/[^/]+\/view\/?$/;
+
+/** Whether a page needs sign-in. /connect/discord is left out because it sends visitors to sign in
+ *  and back itself. */
+export function isProtectedPath(pathname: string): boolean {
+  return PROTECTED_PREFIXES.some((p) => pathname.startsWith(p)) && !SHARED_FORM_LINK.test(pathname);
+}
+
 // A redirect target from a query param is untrusted input — only accept a
 // same-origin relative path (single leading '/', no protocol-relative "//"
 // trick, no embedded scheme) so it can't be used as an open redirect.

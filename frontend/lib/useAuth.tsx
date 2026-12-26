@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
 import { TermsGate } from "@/components/auth/TermsGate";
 import { ApiError, apiErrorCode, authApi, type UserMeSlim, usersApi } from "@/lib/api";
-import { leaveForAgeRestriction } from "@/lib/auth";
+import { isProtectedPath, leaveForAgeRestriction } from "@/lib/auth";
 
 // -------------------------------------------------------------------------
 // Context
@@ -23,11 +23,6 @@ const AuthContext = createContext<AuthState>({
   logout: async () => {},
   refreshUser: async () => {},
 });
-
-// Pages that require a logged-in user. Mirrors proxy.ts's PROTECTED_PREFIXES —
-// an invalid-token 401 only needs a forced logout+redirect here; elsewhere
-// (e.g. '/') a 401 just means "not logged in," which is expected.
-const PROTECTED_PREFIXES = ["/dashboard"];
 
 // Onboarding and the terms gate ask the user to agree to these, so neither may block them.
 const LEGAL_ROUTES = ["/terms", "/privacy"];
@@ -52,7 +47,7 @@ const ONBOARDING_EXEMPT_ROUTES = [
 ];
 
 // -------------------------------------------------------------------------
-// Provider — wrap the dashboard layout with this
+// Provider
 // -------------------------------------------------------------------------
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserMeSlim | null>(null);
@@ -60,30 +55,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  // Checked on every page change, since the session can end while the app is open, and only then,
+  // so a failed save or refetch never takes the user away from what they've entered.
   useEffect(() => {
-    // Calls GET /users/me/ — returns current user or 401
     usersApi
       .me()
-      .then(setUser)
+      // Pages reload their data when `user` changes, so a recheck keeps the same object.
+      .then((me) => setUser((current) => current ?? me))
       .catch((err: unknown) => {
-        setUser(null);
-        if (apiErrorCode(err) === "under_minimum_age") {
-          leaveForAgeRestriction(true);
-          return;
-        }
-        const onProtectedPage = PROTECTED_PREFIXES.some((p) =>
-          window.location.pathname.startsWith(p),
-        );
-        if (err instanceof ApiError && err.status === 401 && onProtectedPage) {
-          // Cookie is present (middleware already checked that) but invalid —
-          // clear it server-side and bounce back to sign-in.
-          authApi.logout().finally(() => {
-            window.location.href = "/";
-          });
+        if (apiErrorCode(err) === "under_minimum_age") leaveForAgeRestriction(true);
+        else if (err instanceof ApiError && err.status === 401) {
+          // Loading "/" also clears the dead cookie (proxy.ts).
+          if (isProtectedPath(pathname)) window.location.href = "/";
+          else setUser(null);
         }
       })
       .finally(() => setLoading(false));
-  }, []);
+  }, [pathname]);
 
   // Re-checked on every route change (not just once on load) so navigating
   // client-side into a page after onboarding was left incomplete still redirects.
