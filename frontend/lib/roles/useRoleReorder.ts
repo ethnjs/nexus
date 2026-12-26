@@ -107,7 +107,8 @@ export function useRoleReorder({
   });
   if (roles !== synced.roles) {
     setSynced({ roles, reset: false });
-    const source = roles ?? [];
+    // An unsaved role sits at the end of `roles` whatever its rank.
+    const source = [...(roles ?? [])].sort((a, b) => a.rank - b.rank);
     if (synced.reset) {
       setDraft(source);
     } else {
