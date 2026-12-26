@@ -11,6 +11,8 @@ from app.core.auth import Undo
 from app.models.models import (
     EmailCode,
     EmailLabel,
+    OAuthIdentity,
+    OAuthProvider,
     User,
     UserEmail,
     VerificationToken,
@@ -145,10 +147,49 @@ def _ensure_email(
     return row if row.user_id == user.id else None
 
 
+def google_identity(db: Session, user: User) -> OAuthIdentity | None:
+    """The user's Google connection. The address of theirs that matches its `email_at_provider`,
+    if any, is the one shown as Google's."""
+    return (
+        db.query(OAuthIdentity)
+        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
+        .first()
+    )
+
+
+def _reconnect_google(db: Session, user: User, sub: str, email: str) -> bool:
+    """Puts back a Google account that was disconnected, in place of any connected since. False
+    when another account now has it."""
+    current = google_identity(db, user)
+    taken = (
+        db.query(OAuthIdentity)
+        .filter(
+            OAuthIdentity.provider == OAuthProvider.google,
+            OAuthIdentity.provider_account_id == sub,
+        )
+        .first()
+    )
+    if taken is not None:
+        return taken.user_id == user.id
+    if current is not None:
+        db.delete(current)
+        db.flush()
+    db.add(
+        OAuthIdentity(
+            user_id=user.id,
+            provider=OAuthProvider.google,
+            provider_account_id=sub,
+            email_at_provider=email,
+        )
+    )
+    db.flush()
+    return True
+
+
 def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool:
     """
     Reverses the one change an undo link is for, without committing. Returns False when it can't
-    be reversed because another account now has the address to put back. The account must be
+    be reversed because another account now has the address or Google account to put back. The account must be
     locked (`lock_emails`).
     """
     assert token.undo is not None and token.new_email is not None
@@ -164,10 +205,24 @@ def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool
 
     if undo["change"] == "removed":
         label = cast(EmailLabel | None, undo["label"])
-        return (
+        restored = (
             _ensure_email(db, user, undo["email"], label=label, verified=undo["verified"])
             is not None
         )
+        if undo["google_sub"] is not None:
+            return _reconnect_google(db, user, undo["google_sub"], undo["email"]) and restored
+        return restored
+
+    if undo["change"] == "google_disconnected":
+        assert undo["google_sub"] is not None
+        return _reconnect_google(db, user, undo["google_sub"], undo["email"])
+
+    if undo["change"] == "google_connected":
+        connected = google_identity(db, user)
+        if connected is not None and connected.provider_account_id == undo["google_sub"]:
+            db.delete(connected)
+        if not undo["address_added"]:
+            return True
 
     changed = next((row for row in user.emails if row.email == undo["email"]), None)
     if undo["change"] == "primary" or (changed is not None and changed.is_primary):
@@ -179,6 +234,6 @@ def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool
             return False
         make_primary(db, user, old)
         mark_email_verified(user, old.email)
-    if undo["change"] == "added" and changed is not None:
+    if undo["change"] != "primary" and changed is not None:
         user.emails.remove(changed)
     return True

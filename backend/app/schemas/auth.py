@@ -196,7 +196,7 @@ class EmailChangeRevertConfirm(BaseModel):
 
 
 class EmailChangeRevertResponse(BaseModel):
-    # False when another account now has the address to put back.
+    # False when another account now has the address or Google account to put back.
     restored: bool
 
 

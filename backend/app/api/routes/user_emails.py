@@ -11,6 +11,7 @@ from app.core.user_emails import (
     MAX_EMAILS,
     clear_label,
     close_codes_and_links,
+    google_identity,
     lock_emails,
     make_primary,
 )
@@ -42,7 +43,8 @@ def _own_email(user: User, email_id: int) -> UserEmail:
     return row
 
 
-def _responses(user: User) -> list[UserEmailResponse]:
+def _responses(db: Session, user: User) -> list[UserEmailResponse]:
+    google = google_identity(db, user)
     return [
         UserEmailResponse(
             id=row.id,
@@ -51,6 +53,7 @@ def _responses(user: User) -> list[UserEmailResponse]:
             is_primary=row.is_primary,
             verified=row.verified_at is not None,
             undeliverable=row.suppression is not None and row.suppression.reason == "bounce",
+            google=google is not None and google.email_at_provider == row.email,
         )
         for row in user.emails
     ]
@@ -76,9 +79,9 @@ def _require_addable(db: Session, user: User, email: str) -> None:
 
 
 @router.get("/", response_model=list[UserEmailResponse])
-def list_my_emails(user: User = Depends(get_current_user)):
+def list_my_emails(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The current user's addresses, the primary first."""
-    return _responses(user)
+    return _responses(db, user)
 
 
 @router.post(
@@ -156,7 +159,7 @@ def verify_email(
             status.HTTP_409_CONFLICT, "That email is already used by another NEXUS account."
         ) from None
     db.refresh(user)
-    return _responses(user)
+    return _responses(db, user)
 
 
 @router.patch(
@@ -198,14 +201,14 @@ def update_my_email(
         close_codes_and_links(db, user, email=old)
     db.commit()
     db.refresh(user)
-    return _responses(user)
+    return _responses(db, user)
 
 
 @router.delete(
     "/{email_id}/",
     response_model=list[UserEmailResponse],
     responses={
-        400: {"description": "The primary email can't be removed"},
+        400: {"description": "It's the primary, or Google's on an account with no password"},
         403: STEP_UP_NEEDED,
         404: {"description": "Email not found"},
     },
@@ -217,19 +220,37 @@ def remove_my_email(
     db: Session = Depends(get_db),
 ):
     """Removes an address, and emails the primary a link that undoes it. Codes and password reset
-    links already sent to the address stop working."""
+    links already sent to the address stop working. Removing the connected Google account's address
+    also disconnects Google."""
     lock_emails(db, user)
     row = _own_email(user, email_id)
     if row.is_primary:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Make another email your primary before removing this one."
         )
+    google = google_identity(db, user)
+    if google is not None and google.email_at_provider != row.email:
+        google = None
+    if google is not None and not user.has_password:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Set a password before removing this email, since that also disconnects Google.",
+        )
     token = create_undo_token(
-        db, user, "removed", row.email, label=row.label, verified=row.verified_at is not None
+        db,
+        user,
+        "removed",
+        row.email,
+        label=row.label,
+        verified=row.verified_at is not None,
+        google_sub=google.provider_account_id if google else None,
     )
-    queue_email(db, user.email, email_removed_notice(row.email, token), link_token=token)
+    notice = email_removed_notice(row.email, token, google_disconnected=google is not None)
+    queue_email(db, user.email, notice, link_token=token)
+    if google is not None:
+        db.delete(google)
     close_codes_and_links(db, user, email=row.email)
     user.emails.remove(row)
     db.commit()
     db.refresh(user)
-    return _responses(user)
+    return _responses(db, user)

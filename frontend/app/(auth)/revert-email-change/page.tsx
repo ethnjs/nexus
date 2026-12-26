@@ -60,7 +60,7 @@ function RevertEmailChangeContent() {
         title="Secure your account"
         subtitle={
           restored === null
-            ? "Choose a new password to undo the email change. Every device will be signed out."
+            ? "Choose a new password to undo the change. Every device will be signed out."
             : undefined
         }
       />
@@ -91,8 +91,8 @@ function RevertEmailChangeContent() {
             }}
           >
             {restored
-              ? "The email change was undone, your password was changed, and every device was signed out. If you got an email about another change you didn't make, undo that one too."
-              : "Your password was changed and every device was signed out, but the email change couldn't be undone because another NEXUS account now uses that email. Contact support@nexus.socalscioly.org."}
+              ? "The change was undone, your password was changed, and every device was signed out. If you got an email about another change you didn't make, undo that one too."
+              : "Your password was changed and every device was signed out, but the change couldn't be undone because another NEXUS account now uses that email or Google account. Contact support@nexus.socalscioly.org."}
           </p>
           <Button onClick={() => router.push("/sign-in")}>Sign in</Button>
         </div>

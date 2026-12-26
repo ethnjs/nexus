@@ -11,10 +11,10 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { PillMenu } from "@/components/ui/PillMenu";
 import { Popover } from "@/components/ui/Popover";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { type UserEmail, usersApi } from "@/lib/api";
+import { ApiError, authApi, type UserEmail, usersApi } from "@/lib/api";
 import { EMAIL_LABELS } from "@/lib/emailLabels";
 import { useAuth } from "@/lib/useAuth";
-import { useStepUp } from "@/lib/useStepUp";
+import { isStepUpRequired, useStepUp } from "@/lib/useStepUp";
 import styles from "./Settings.module.css";
 
 // Mirrors MAX_EMAILS in backend/app/core/user_emails.py.
@@ -26,11 +26,13 @@ type Open =
   | null;
 
 export function EmailsSection() {
-  const { refreshUser } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { withStepUp, stepUpModal } = useStepUp();
   const [emails, setEmails] = useState<UserEmail[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [open, setOpen] = useState<Open>(null);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   useEffect(() => {
     usersApi
@@ -38,6 +40,22 @@ export function EmailsSection() {
       .then(setEmails)
       .catch(() => setLoadError(true));
   }, []);
+
+  async function openAdd() {
+    setAdding(true);
+    setAddError(null);
+    try {
+      await withStepUp(() => authApi.checkStepUp());
+      setOpen({ kind: "add" });
+    } catch (err: unknown) {
+      // Closing the code popup rejects with the original 403, which isn't an error to show.
+      if (!isStepUpRequired(err)) {
+        setAddError(err instanceof ApiError ? err.message : "Something went wrong. Try again.");
+      }
+    } finally {
+      setAdding(false);
+    }
+  }
 
   const primary = emails?.find((e) => e.is_primary);
   const close = () => setOpen(null);
@@ -49,12 +67,7 @@ export function EmailsSection() {
       action={
         emails &&
         emails.length < MAX_EMAILS && (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => setOpen({ kind: "add" })}
-          >
+          <Button type="button" variant="secondary" size="sm" loading={adding} onClick={openAdd}>
             <IconPlus />
             Add email
           </Button>
@@ -62,12 +75,18 @@ export function EmailsSection() {
       }
     >
       {stepUpModal}
+      {addError && (
+        <p role="alert" className={styles.rowHelper} style={{ color: "var(--color-danger)" }}>
+          {addError}
+        </p>
+      )}
       {loadError && <p className={styles.rowHelper}>Failed to load your emails.</p>}
       {!emails && !loadError && <LoadingState context="section" />}
       {emails?.map((email, i) => (
         <EmailRow
           key={email.id}
           email={email}
+          hasPassword={!!user?.has_password}
           last={i === emails.length - 1}
           onLabel={async (label) => setEmails(await usersApi.updateEmail(email.id, { label }))}
           onAction={(kind) => setOpen({ kind, email })}
@@ -113,6 +132,7 @@ export function EmailsSection() {
             <>
               You won&apos;t be able to sign in with <strong>{open.email.email}</strong>, and
               tournaments won&apos;t match it to your account.
+              {open.email.google && " This also disconnects Google."}
             </>
           }
           onConfirm={async () =>
@@ -129,11 +149,13 @@ const ACTION_LABELS = { "make-primary": "Make primary", remove: "Remove" } as co
 
 function EmailRow({
   email,
+  hasPassword,
   last,
   onLabel,
   onAction,
 }: {
   email: UserEmail;
+  hasPassword: boolean;
   last: boolean;
   onLabel: (label: NonNullable<UserEmail["label"]>) => Promise<void>;
   onAction: (kind: "verify" | "make-primary" | "remove") => void;
@@ -175,6 +197,7 @@ function EmailRow({
             </span>
           </Tooltip>
           {email.is_primary && <Badge>Primary</Badge>}
+          {email.google && <Badge>Google</Badge>}
           <PillMenu
             label={label?.label ?? "Add label"}
             tone={label ? "default" : "muted"}
@@ -214,6 +237,10 @@ function EmailRow({
           items={actions}
           getKey={(a) => a}
           renderLabel={(a) => ACTION_LABELS[a]}
+          isDisabled={(a) => a === "remove" && email.google && !hasPassword}
+          disabledReason={() =>
+            "Set a password in Security settings first, since this also disconnects Google."
+          }
           onSelect={onAction}
         />
       )}

@@ -24,17 +24,20 @@ from app.core.oauth import (
     AccountAgeLocked,
     AccountInactive,
     IdentityLinkError,
+    connect_google,
     discord_link_redirect_uri,
     email_and_sub,
     find_google_user,
     frontend_redirect,
     get_google_oauth,
     google_name,
+    google_proves_inbox,
     google_redirect_uri,
     google_sign_up_target,
     is_discord_link_configured,
     is_google_configured,
     link_identity,
+    refresh_google_email,
     safe_redirect_path,
     with_query,
     with_redirect,
@@ -48,7 +51,6 @@ from app.services.email_service import (
     Email,
     discord_linked_notice,
     google_sign_up_code_email,
-    identity_linked_notice,
     sign_in_code_email,
 )
 
@@ -161,22 +163,16 @@ async def google_callback(
 def _link_google(
     db: Session, access_token: str | None, link_user_id: int | None, claims: dict
 ) -> str:
-    """Links Google to the signed-in account, emails its owner if it's a new link, and returns
-    the redirect path."""
+    """Connects Google to the signed-in account and returns the redirect path."""
     session_row = get_active_session(db, access_token) if access_token else None
     if session_row is None or session_row.user_id != link_user_id:
         return _error_path("link", "google_failed")
     try:
         email, sub = email_and_sub(claims)
-        identity, created = link_identity(
-            db, session_row.user, OAuthProvider.google, sub, email=email
-        )
+        connect_google(db, session_row.user, sub, email, proven=google_proves_inbox(email, claims))
     except (IdentityLinkError, ValueError) as exc:
         code = exc.code if isinstance(exc, IdentityLinkError) else "google_failed"
         return _error_path("link", code)
-    if created:
-        queue_email(db, session_row.user.email, identity_linked_notice(identity.email_at_provider))
-        db.commit()
     return "/settings/security?linked=google"
 
 
@@ -195,8 +191,10 @@ def _sign_in_with_google(
     """
     try:
         email, sub = email_and_sub(claims)
-        user = find_google_user(db, email, sub)
+        user = find_google_user(db, sub)
         target = google_sign_up_target(db, email) if user is None else None
+        if user is not None:
+            refresh_google_email(db, user, email, proven=google_proves_inbox(email, claims))
     except AccountAgeLocked:
         return "/account-unavailable?reason=locked", None
     except AccountInactive:

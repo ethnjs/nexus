@@ -454,6 +454,12 @@ class TestStepUp:
     def test_requires_sign_in(self, client):
         assert client.post("/auth/step-up/").status_code == 401
 
+    def test_check_says_whether_a_code_is_needed(self, client, td_user):
+        login(client, "td@test.com", "tdpass", stepped_up=False)
+        assert client.get("/auth/step-up/").json()["detail"]["code"] == "step_up_required"
+        _step_up(client)
+        assert client.get("/auth/step-up/").status_code == 200
+
     def test_wrong_code_rejected(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")
         _age_sessions(db)

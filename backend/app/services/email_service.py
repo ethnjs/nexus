@@ -392,12 +392,29 @@ def primary_email_changed_notice(new_primary: str, revert_token: str) -> Email:
     )
 
 
-def email_removed_notice(removed: str, revert_token: str) -> Email:
+def email_removed_notice(
+    removed: str, revert_token: str, *, google_disconnected: bool = False
+) -> Email:
+    google = " Google was disconnected too." if google_disconnected else ""
     return _email_change_notice(
         "An email was removed from your NEXUS account",
         "An email was removed from your account",
-        f"{removed} was removed from your NEXUS account. It can no longer be used to sign in.",
+        f"{removed} was removed from your NEXUS account. It can no longer be used to sign in.{google}",
         revert_token,
+    )
+
+
+def google_address_changed_notice(old: str, new: str) -> Email:
+    return Email(
+        subject="Your Google email changed on NEXUS",
+        heading="Your Google email changed",
+        paragraphs=[
+            f"The Google account connected to your NEXUS account changed its email from {old} to {new}, so NEXUS now uses {new} too.",
+            _Bold("If you expected this, no action is needed."),
+        ],
+        cta_label="Review your emails",
+        cta_url=_cta_url("/settings/account"),
+        footnote=f"If you didn't expect this, {_CONTACT_SUPPORT}.",
     )
 
 
@@ -415,17 +432,12 @@ def password_reset_email(token: str) -> Email:
     )
 
 
-def identity_linked_notice(provider_email: str | None) -> Email:
-    return Email(
-        subject="Google was connected to your NEXUS account",
-        heading="Google was connected to your account",
-        paragraphs=[
-            f"{provider_email or 'A Google account'} can now be used to sign in to your NEXUS account.",
-            "If you didn't do this, secure your account.",
-        ],
-        cta_label="Review security settings",
-        cta_url=_cta_url("/settings/security"),
-        footnote=_CONTACT_SUPPORT,
+def identity_linked_notice(google_email: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Google was connected to your NEXUS account",
+        "Google was connected to your account",
+        f"The Google account {google_email} can now be used to sign in to your NEXUS account.",
+        revert_token,
     )
 
 
@@ -459,17 +471,12 @@ def discord_unlinked_notice(username: str | None) -> Email:
     )
 
 
-def identity_unlinked_notice(provider_email: str | None) -> Email:
-    return Email(
-        subject="Google was disconnected from your NEXUS account",
-        heading="Google was disconnected from your account",
-        paragraphs=[
-            f"{provider_email or 'Your Google account'} can no longer be used to sign in to NEXUS.",
-            "If you didn't do this, secure your account.",
-        ],
-        cta_label="Review security settings",
-        cta_url=_cta_url("/settings/security"),
-        footnote=_CONTACT_SUPPORT,
+def identity_unlinked_notice(google_email: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Google was disconnected from your NEXUS account",
+        "Google was disconnected from your account",
+        f"The Google account {google_email} can no longer sign in to your NEXUS account. The email itself stays on your account.",
+        revert_token,
     )
 
 

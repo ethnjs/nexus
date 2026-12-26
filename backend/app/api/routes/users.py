@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import (
     clear_auth_cookie,
+    create_undo_token,
     create_verification_token,
     get_current_session,
     get_current_user,
@@ -40,7 +41,7 @@ from app.core.saved_filters import (
     list_saved_filters,
     update_saved_filter,
 )
-from app.core.user_emails import set_primary_email, users_by_email
+from app.core.user_emails import google_identity, set_primary_email, users_by_email
 from app.core.users import (
     check_if_email_exists,
     find_user_by_id,
@@ -690,18 +691,19 @@ def unlink_google(
     user: User = Depends(get_current_user),
     _: UserSession = Depends(require_recent_code),
 ):
-    row = (
-        db.query(OAuthIdentity)
-        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
-        .first()
-    )
+    """Google's address stays on the account. Emails the owner a link that undoes it."""
+    row = google_identity(db, user)
     if row is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Google is not connected")
     if not user.has_password:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
-    queue_email(db, user.email, identity_unlinked_notice(row.email_at_provider))
+    email = row.email_at_provider or ""
+    token = create_undo_token(
+        db, user, "google_disconnected", email, google_sub=row.provider_account_id
+    )
+    queue_email(db, user.email, identity_unlinked_notice(email, token), link_token=token)
     db.delete(row)
     db.commit()
     return {"detail": "Google disconnected"}

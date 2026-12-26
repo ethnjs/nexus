@@ -273,6 +273,8 @@ class UserEmailResponse(BaseModel):
     verified: bool
     # Mail to it has bounced, so no code can reach it.
     undeliverable: bool
+    # It's the connected Google account's address, so removing it disconnects Google.
+    google: bool
 
 
 class UserEmailAdd(BaseModel):

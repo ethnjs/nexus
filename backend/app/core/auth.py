@@ -293,32 +293,48 @@ def create_verification_token(
     return raw_token
 
 
-class Undo(TypedDict):
-    """What an undo link reverses: `email` was added, made primary, or removed. `label` and
-    `verified` are what a removed address goes back with."""
+UndoChange = Literal["added", "primary", "removed", "google_connected", "google_disconnected"]
 
-    change: Literal["added", "primary", "removed"]
+
+class Undo(TypedDict):
+    """What an undo link reverses: `email` was added, made primary, or removed, or its Google
+    account was connected or disconnected. `label` and `verified` are what a removed address goes
+    back with. `google_sub` is the Google account, also set when removing its address disconnected
+    it. `address_added` is whether connecting Google added `email`."""
+
+    change: UndoChange
     email: str
     label: str | None
     verified: bool
+    google_sub: str | None
+    address_added: bool
 
 
 def create_undo_token(
     db: Session,
     user: User,
-    change: Literal["added", "primary", "removed"],
+    change: UndoChange,
     email: str,
     *,
     label: str | None = None,
     verified: bool = False,
+    google_sub: str | None = None,
+    address_added: bool = False,
 ) -> str:
     """
-    Adds a token that undoes one change to the user's emails, in the caller's transaction, and
-    returns it raw. Call it before changing the primary, which it records. Older undo links stay
+    Adds a token that undoes one change to the user's emails or Google connection, in the
+    caller's transaction, and returns it raw. Call it before changing the primary, which it records. Older undo links stay
     open, or whoever took over an account could cancel them by making another change.
     """
     raw_token = secrets.token_urlsafe(32)
-    undo = Undo(change=change, email=email, label=label, verified=verified)
+    undo = Undo(
+        change=change,
+        email=email,
+        label=label,
+        verified=verified,
+        google_sub=google_sub,
+        address_added=address_added,
+    )
     db.add(
         VerificationToken(
             user_id=user.id,

@@ -18,6 +18,7 @@ from app.core.auth import (
     clear_auth_cookie,
     consume_verification_token,
     create_session,
+    create_undo_token,
     create_verification_token,
     get_active_session,
     get_client_ip,
@@ -102,6 +103,7 @@ CODE_EMAILS = {
 INACTIVE_ACCOUNT = "This account isn't active. Contact support if you think that's a mistake."
 GOOGLE_SIGN_UP_ERRORS = {
     "google_link_exists": "Your NEXUS account is already connected to a different Google account.",
+    "google_email_taken": "That Google account's email is already on another NEXUS account.",
     "google_changed": "Your account changed while you were signing in. Continue with Google again.",
 }
 
@@ -232,7 +234,10 @@ def verify_code(
         except IdentityLinkError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, GOOGLE_SIGN_UP_ERRORS[exc.code]) from None
         if took_over:
-            queue_email(db, user.email, identity_linked_notice(row.email))
+            token = create_undo_token(
+                db, user, "google_connected", row.email, google_sub=row.google_sub
+            )
+            queue_email(db, user.email, identity_linked_notice(row.email, token), link_token=token)
             revoke_all_sessions(db, user.id)
     elif row.purpose == "sign_up":
         claimable = find_claimable_user(db, row.email)
@@ -348,6 +353,19 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 
+@router.get(
+    "/auth/step-up/",
+    response_model=MessageResponse,
+    responses={
+        403: {"description": "A fresh code is needed first (detail.code step_up_required)"},
+    },
+)
+def check_step_up(_: UserSession = Depends(require_recent_code)):
+    """Whether this session can make sensitive requests now, to ask for a code before a form that
+    ends in one rather than after."""
+    return {"detail": "Confirmed"}
+
+
 @router.post(
     "/auth/step-up/",
     response_model=CodeChallengeResponse,
@@ -396,7 +414,7 @@ def verify_step_up(
 
 
 # ---------------------------------------------------------------------------
-# Undoing an email change (logged out)
+# Undoing an email or Google change (logged out)
 # ---------------------------------------------------------------------------
 
 
@@ -408,10 +426,11 @@ def verify_step_up(
 )
 def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(get_db)):
     """
-    Undoes the one email change its link was sent for: removes an added address, puts back a
-    removed one, or switches the primary back. Also sets a new password and signs out every
-    session, since someone else may have made the change. restored is false when another account
-    now has the address to put back; the password and sessions are still reset.
+    Undoes the one change its link was sent for: removes an added address, puts back a removed
+    one, switches the primary back, or connects or disconnects Google. Also sets a new password
+    and signs out every session, since someone else may have made the change. restored is false
+    when another account now has the address or Google account to put back; the password and
+    sessions are still reset.
     """
     token_row = consume_verification_token(db, body.token, "email_change_revert")
     if token_row is None or token_row.undo is None:

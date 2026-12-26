@@ -371,6 +371,7 @@ export interface UserEmail {
   is_primary: boolean;
   verified: boolean;
   undeliverable: boolean;
+  google: boolean;
 }
 
 // Matches CodeChallengeResponse: a code was emailed; send it back with challenge_token.
@@ -422,6 +423,8 @@ export const authApi = {
     api
       .post<CodeChallenge & SecondsLeft>("/auth/code/resend/", { challenge_token: challengeToken })
       .then(onLocalClock),
+  // A 403 step_up_required unless a code was entered recently, for withStepUp to ask for one.
+  checkStepUp: () => api.get<void>("/auth/step-up/"),
   startStepUp: () => api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", {}).then(onLocalClock),
   verifyStepUp: (challengeToken: string, code: string) =>
     api.post<void>("/auth/step-up/verify/", { challenge_token: challengeToken, code }),

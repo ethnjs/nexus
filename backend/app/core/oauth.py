@@ -15,9 +15,26 @@ from authlib.integrations.starlette_client import OAuth
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.auth import create_undo_token
 from app.core.config import get_settings
-from app.core.user_emails import can_sign_in_with, new_user, users_by_email
-from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User
+from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocking_suppression
+from app.core.user_emails import (
+    MAX_EMAILS,
+    can_sign_in_with,
+    clear_label,
+    close_codes_and_links,
+    google_identity,
+    lock_emails,
+    new_user,
+    users_by_email,
+)
+from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User, UserEmail, utcnow
+from app.services.email_service import (
+    email_added_notice,
+    google_address_changed_notice,
+    identity_linked_notice,
+)
 
 _oauth = None
 
@@ -113,6 +130,15 @@ def email_and_sub(claims: dict) -> tuple[str, str]:
     return email.lower(), sub
 
 
+def google_proves_inbox(email: str, claims: dict) -> bool:
+    """Whether Google's word is enough to call `email` verified. It is for the addresses whose mail
+    Google runs, Gmail and Workspace (`hd`). Any other was only checked when the Google account
+    was made, and may have changed hands."""
+    if claims.get("email_verified") is not True:
+        return False
+    return email.endswith(("@gmail.com", "@googlemail.com")) or bool(claims.get("hd"))
+
+
 def _find_identity(db: Session, provider: OAuthProvider, account_id: str) -> OAuthIdentity | None:
     return (
         db.query(OAuthIdentity)
@@ -124,7 +150,7 @@ def _find_identity(db: Session, provider: OAuthProvider, account_id: str) -> OAu
     )
 
 
-def find_google_user(db: Session, email: str, sub: str) -> User | None:
+def find_google_user(db: Session, sub: str) -> User | None:
     """The user this Google account signs in to, or None. Raises AccountAgeLocked or
     AccountInactive."""
     identity = _find_identity(db, OAuthProvider.google, sub)
@@ -135,26 +161,96 @@ def find_google_user(db: Session, email: str, sub: str) -> User | None:
         raise AccountAgeLocked()
     if identity.user.status != "active":
         raise AccountInactive()
-    if identity.email_at_provider != email:
-        identity.email_at_provider = email
-        db.commit()
     return identity.user
+
+
+def _google_email_row(db: Session, user: User, email: str) -> UserEmail | None:
+    """The user's row for `email`, or None if no account has it. Raises IdentityLinkError when
+    another one does, even unverified."""
+    row = db.query(UserEmail).filter(UserEmail.email == email).first()
+    if row is not None and row.user_id != user.id:
+        raise IdentityLinkError("google_email_taken")
+    return row
+
+
+def connect_google(db: Session, user: User, sub: str, email: str, *, proven: bool) -> None:
+    """
+    Connects Google to a signed-in user, puts its address on the account, emails the owner a link
+    that undoes both, and commits. `proven` is `google_proves_inbox`. Connecting the same Google
+    account again only refreshes its address. Raises IdentityLinkError, having changed nothing.
+    """
+    lock_emails(db, user)
+    current = google_identity(db, user)
+    if current is not None and current.provider_account_id == sub:
+        refresh_google_email(db, user, email, proven=proven)
+        return
+    proven = proven and blocking_suppression(db, email) is None
+    try:
+        row = _google_email_row(db, user, email)
+        added = row is None
+        if row is None:
+            if len(user.emails) >= MAX_EMAILS:
+                raise IdentityLinkError("google_email_limit")
+            row = UserEmail(email=email, label=clear_label(email))
+            user.emails.append(row)
+        if proven and row.verified_at is None:
+            row.verified_at = utcnow()
+        token = create_undo_token(
+            db, user, "google_connected", email, google_sub=sub, address_added=added
+        )
+        queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
+        link_identity(db, user, OAuthProvider.google, sub, email=email)
+    except IntegrityError:
+        # Another account took the address since the check.
+        db.rollback()
+        raise IdentityLinkError("google_email_taken") from None
+    except IdentityLinkError:
+        db.rollback()
+        raise
+
+
+def refresh_google_email(db: Session, user: User, email: str, *, proven: bool) -> None:
+    """
+    Records the address a connected Google account now reports, and commits. A changed one replaces
+    the old one on the account, even the primary, with a notice to the old address. One Google
+    can't vouch for never replaces the primary: it's added unverified instead.
+    """
+    lock_emails(db, user)
+    identity = google_identity(db, user)
+    assert identity is not None
+    old, identity.email_at_provider = identity.email_at_provider, email
+    proven = proven and blocking_suppression(db, email) is None
+    held = db.query(UserEmail).filter(UserEmail.email == email).first()
+    row = next((row for row in user.emails if row.email == old), None)
+    if held is not None:
+        if proven and held.user_id == user.id and held.verified_at is None:
+            held.verified_at = utcnow()
+    elif row is not None and row.is_primary and not proven:
+        if len(user.emails) < MAX_EMAILS:
+            token = create_undo_token(db, user, "added", email)
+            queue_email(db, user.email, email_added_notice(email, token), link_token=token)
+            user.emails.append(UserEmail(email=email, label=clear_label(email)))
+    elif row is not None:
+        close_codes_and_links(db, user, email=row.email)
+        queue_email(db, row.email, google_address_changed_notice(row.email, email))
+        row.email = email
+        row.label = clear_label(email) or row.label
+        row.verified_at = utcnow() if proven else None
+    db.commit()
 
 
 def google_sign_up_target(db: Session, email: str) -> User | None:
     """The account a Google sign-up for `email` would claim or link, or None to create one.
-    Raises AccountInactive, or IdentityLinkError when it has a different Google account."""
+    Raises AccountInactive, or IdentityLinkError when it has a different Google account, or when
+    the address is another account's unverified extra."""
     user = users_by_email(db, email).first()
     if user is None:
+        if db.query(UserEmail).filter(UserEmail.email == email).first() is not None:
+            raise IdentityLinkError("google_email_taken")
         return None
     if user.status not in ("active", "invited"):
         raise AccountInactive()
-    has_google = (
-        db.query(OAuthIdentity)
-        .filter(OAuthIdentity.user_id == user.id, OAuthIdentity.provider == OAuthProvider.google)
-        .first()
-    )
-    if has_google is not None:
+    if google_identity(db, user) is not None:
         raise IdentityLinkError("google_link_exists")
     return user
 
@@ -170,7 +266,7 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     assert row.google_sub is not None
     # Linked since the callback, say from Settings in another tab: the code still proves the
     # inbox, so sign in to that account, but never with an email that isn't its own.
-    linked = find_google_user(db, row.email, row.google_sub)
+    linked = find_google_user(db, row.google_sub)
     if linked is not None:
         if not can_sign_in_with(linked, row.email):
             raise IdentityLinkError("google_changed")
@@ -211,7 +307,7 @@ def link_identity(
 ) -> tuple[OAuthIdentity, bool]:
     """Attach a provider account to an already-signed-in user, and commit. No email match.
     Returns the identity and whether it's new: relinking the same account only refreshes its
-    email and username.
+    username.
 
     Raises IdentityLinkError with `<provider>_link_exists` when the user already has a different
     account for this provider, or `<provider>_already_linked` when another user has this one.
@@ -220,8 +316,6 @@ def link_identity(
     if existing is not None:
         if existing.user_id != user.id:
             raise IdentityLinkError(f"{provider}_already_linked")
-        if email is not None:
-            existing.email_at_provider = email
         if username is not None:
             existing.username_at_provider = username
         db.commit()

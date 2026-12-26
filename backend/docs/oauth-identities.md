@@ -38,9 +38,20 @@ While `LOGIN_CODES_REQUIRED` is false, a linked Google account signs in directly
 
 Linking starts at `POST /auth/oauth/google/start/`, which returns the Google URL as JSON instead of redirecting, so the frontend can run it through `useStepUp` first. `GET` on the same path is signed-out sign-in only. The POST clears the handshake cookie, records the signed-in user, and the callback checks the session is still that user. The Google email does not have to match the account's own. With Google unconfigured, the POST answers 503 with a message the Connect button shows.
 
-Linking and unlinking need a step-up code (`require_recent_code`), as Discord's do: a stolen session could otherwise attach an attacker's Google account and keep signing in after the victim signs out everywhere. Linking and unlinking each email the owner. Relinking the Google account that's already linked succeeds quietly and only refreshes its email (`link_identity`).
+Linking and unlinking need a step-up code (`require_recent_code`), as Discord's do: a stolen session could otherwise attach an attacker's Google account and keep signing in after the victim signs out everywhere. Linking and unlinking each email the owner a 7-day undo link (`undo_email_change`): undoing a link disconnects Google and removes the address linking added, and undoing an unlink reconnects the same Google account, in place of any connected since. Relinking the Google account that's already linked succeeds quietly and only refreshes its address.
 
 Unlinking is also refused when the account has no password, since it would lock the account out. Google-only accounts set a password at `POST /auth/password/set/`, which requires a step-up code too, because there's no current password to confirm. Forgot password also works for them, as it does for any account with no password, so they aren't locked out while Google sign-in is down.
+
+## Google's address
+
+Google's address is one of the account's `user_emails`. It's the row that matches the identity's `email_at_provider`, so nothing else stores which one it is, and there may be none.
+
+- **Trust.** Google's claim is enough to call an address verified only when Google runs its mail: Gmail, or Workspace (the `hd` claim), with `email_verified` (`google_proves_inbox`). A bounced address isn't verified this way. This never decides who may sign in, only the address's state on an account its owner has already signed in to.
+- **Linking** adds the address, unverified if it isn't trusted (`connect_google`). It's refused when another account has the address, even unverified, or when the account is full (`MAX_EMAILS`).
+- **Unlinking** leaves the address alone. Removing the address does disconnect Google, or an address its owner thinks is gone could still sign in. That's refused when the account has no password.
+- **A changed address** is picked up at the next Google sign-in, before its code is entered (`refresh_google_email`). A trusted one replaces the old row, even the primary, and the old address gets a notice with no undo link. An untrusted one never replaces the primary: it's added unverified. If another account has the new address, the rows don't change and sign-in still works.
+
+A sign-up is refused with `google_email_taken` when the address is another account's unverified extra.
 
 ## Redirect URI
 
