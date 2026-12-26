@@ -241,7 +241,8 @@ export default function RoleEditorPage() {
       // means the snapshot contains the new role and the entry shows what it
       // displaced.
       await Promise.all(creates);
-      await Promise.all([
+      // Settled, not all: the refetch below must not overtake a save still running.
+      const results = await Promise.allSettled([
         // Skipped entirely when nothing else moved — otherwise a new role
         // slotted into an existing gap would log a pointless reorder.
         changes.length > 0
@@ -261,6 +262,8 @@ export default function RoleEditorPage() {
             .then(({ rank: _rank, ...saved }) => land(r.id, saved)),
         ),
       ]);
+      const failed = results.find((r) => r.status === "rejected");
+      if (failed) throw failed.reason;
       setDrafts({});
       saved = true;
     } catch (err: unknown) {
