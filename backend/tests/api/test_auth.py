@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -24,7 +25,7 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import deliver_emails, emailed_code, login, sent_emails
+from tests.conftest import add_email, deliver_emails, emailed_code, login, sent_emails
 
 
 @pytest.fixture
@@ -127,6 +128,19 @@ class TestLogin:
 
     def test_login_case_insensitive_email(self, client, td_user):
         assert login(client, "TD@TEST.COM", "tdpass").status_code == 200
+
+    def test_extra_address_signs_in_only_once_verified(self, client, db, td_user, mock_send_email):
+        add_email(db, td_user, "td@gmail.com")
+        add_email(db, td_user, "unproven@gmail.com", verified=False)
+        body = {"email": "TD@gmail.com", "password": "tdpass"}
+        res = client.post("/auth/login/", json=body)
+        assert sent_emails(mock_send_email) == [("td@gmail.com", "Your NEXUS sign-in code")]
+
+        verified = _verify(client, res.json()["challenge"]["challenge_token"], emailed_code())
+        assert verified.json()["email"] == "td@test.com"
+        # The code proved the extra address, not the primary.
+        assert verified.json()["email_verified"] is False
+        assert login(client, "unproven@gmail.com", "tdpass").status_code == 401
 
     def test_admin_login_returns_admin_role(self, client, admin_user):
         res = login(client, "admin@test.com", "adminpass")
@@ -432,6 +446,29 @@ class TestStepUp:
         login(client, "td@test.com", "tdpass")
         assert client.post("/auth/step-up/").status_code == 200
         assert sent_emails(mock_send_email) == [("td@test.com", "Confirm it's you on NEXUS")]
+
+    def test_code_can_go_to_another_verified_address(self, client, db, td_user, mock_send_email):
+        add_email(db, td_user, "td@gmail.com")
+        login(client, "td@test.com", "tdpass")
+        _age_sessions(db)
+        assert client.post("/auth/step-up/").status_code == 200
+        res = client.post("/auth/step-up/", json={"email": "TD@gmail.com"})
+        assert res.status_code == 200
+        assert [to for to, _ in sent_emails(mock_send_email)] == ["td@test.com", "td@gmail.com"]
+        # Going back to the first address doesn't skip its one-minute wait.
+        assert client.post("/auth/step-up/").status_code == 429
+
+        body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
+        assert client.post("/auth/step-up/verify/", json=body).status_code == 200
+
+    @pytest.mark.parametrize("email", ["unproven@gmail.com", "other@test.com"])
+    def test_code_refused_to_an_address_not_proven_here(
+        self, client, db, td_user, other_user, mock_send_email, email
+    ):
+        add_email(db, td_user, "unproven@gmail.com", verified=False)
+        login(client, "td@test.com", "tdpass")
+        assert client.post("/auth/step-up/", json={"email": email}).status_code == 400
+        mock_send_email.assert_not_called()
 
     def test_requires_sign_in(self, client):
         assert client.post("/auth/step-up/").status_code == 401
@@ -1249,6 +1286,25 @@ class TestConfirmPasswordReset:
         db.refresh(invited_user)
         assert (invited_user.status, invited_user.email_verified) == ("active", True)
         assert login(client, "invited@test.com", VALID_PASSWORD).status_code == 200
+
+    def test_reset_link_goes_to_the_verified_address_typed(
+        self, client, db, invited_user, mock_send_email
+    ):
+        add_email(db, invited_user, "invited@gmail.com")
+        add_email(db, invited_user, "unproven@gmail.com", verified=False)
+        for email in ("unproven@gmail.com", "Invited@gmail.com"):
+            res = client.post("/auth/password/reset/request/", json={"email": email})
+            assert res.status_code == 200
+        assert [to for to, _ in sent_emails(mock_send_email)] == ["invited@gmail.com"]
+
+        match = re.search(r"token=([\w-]+)", mock_send_email.call_args.args[2])
+        assert match is not None
+        body = {"token": match.group(1), "new_password": VALID_PASSWORD}
+        assert client.post("/auth/password/reset/confirm/", json=body).status_code == 200
+        db.refresh(invited_user)
+        # The link proved only the address it went to, and the notice goes to the primary.
+        assert (invited_user.status, invited_user.email_verified) == ("active", False)
+        assert sent_emails(mock_send_email)[-1][0] == "invited@test.com"
 
     def test_reset_leaves_deactivated_passwordless_account_deactivated(self, client, db):
         user = new_user(email="gone@test.com", role="user", status="deactivated")

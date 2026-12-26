@@ -10,8 +10,8 @@ The rule: creating, claiming, or linking an account takes inbox proof, an emaile
 
 `GET /auth/oauth/google/callback/` resolves in this order (`_sign_in_with_google`):
 
-1. An `oauth_identities` row for this Google `sub` signs in to that user, with a `sign_in` code sent to the account's own address, which can differ from the Google one. An account locked for an under-13 date of birth goes to `/account-unavailable?reason=locked`, as a correct password does; any other inactive account gets `google_account_inactive`.
-2. Otherwise nothing is created or linked yet. An account on this email that can't sign in redirects with `google_account_inactive`, and one already linked to a different Google account with `google_link_exists`, both before any code is sent. Any other case starts a `sign_up` challenge that carries the Google `sub` and name (`email_codes.google_sub`, `first_name`, `last_name`) and emails the "Continue with Google" code.
+1. An `oauth_identities` row for this Google `sub` signs in to that user, with a `sign_in` code sent to the Google address, as a password sign-in's goes to the address typed. It can differ from the account's primary. An account locked for an under-13 date of birth goes to `/account-unavailable?reason=locked`, as a correct password does; any other inactive account gets `google_account_inactive`.
+2. Otherwise nothing is created or linked yet. An account on this email (any verified address, or the primary) that can't sign in redirects with `google_account_inactive`, and one already linked to a different Google account with `google_link_exists`, both before any code is sent. Any other case starts a `sign_up` challenge that carries the Google `sub` and name (`email_codes.google_sub`, `first_name`, `last_name`) and emails the "Continue with Google" code.
 
 `POST /auth/code/verify/` then looks at the account again, so a change since the callback counts (`finish_google_sign_up`):
 

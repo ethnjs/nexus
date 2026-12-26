@@ -121,8 +121,7 @@ class EmailCode(Base):
 # ---------------------------------------------------------------------------
 # VerificationToken — backs email change and revert, and password reset.
 # Only the SHA-256 hash is stored (see
-# app/core/auth.py _hash_token); raw token is emailed. new_email is set for
-# email_change* purposes only (for revert, it's the address to revert TO).
+# app/core/auth.py _hash_token); raw token is emailed.
 # ---------------------------------------------------------------------------
 class VerificationToken(Base):
     __tablename__ = "verification_tokens"
@@ -137,6 +136,7 @@ class VerificationToken(Base):
     new_email: Mapped[str | None] = mapped_column(
         String(255)
     )  # "email_change": new address. "email_change_revert": address to revert TO (old address).
+    # "password_reset": address the link was sent to, null on links from before it was stored.
 
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

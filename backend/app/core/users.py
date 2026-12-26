@@ -40,10 +40,11 @@ def find_claimable_user(db: Session, email: str) -> User | None:
     )
 
 
-def claim_user(user: User, hashed_password: str) -> None:
-    """Sets the first password on an account with none, which proves the email address."""
+def claim_user(user: User, hashed_password: str, email: str) -> None:
+    """Sets the first password on an account with none. The code or link that allowed it was sent
+    to `email`, which proves that address."""
     user.hashed_password = hashed_password
-    mark_email_verified(user)
+    mark_email_verified(user, email)
     if user.status == "invited":
         user.status = "active"
 

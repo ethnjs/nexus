@@ -56,7 +56,8 @@ def start_challenge(
     """
     Commits a new challenge and returns (raw_token, code, row). Invalidates older open
     challenges for the same purpose and user (email for sign_up, session for step_up).
-    Raises 429 if one was created within RATE_LIMIT_WINDOW.
+    Raises 429 if one was created within RATE_LIMIT_WINDOW, though a step_up can go to a
+    different address of the account right away.
     """
     now = datetime.now(UTC)
 
@@ -71,11 +72,15 @@ def start_challenge(
         query = query.filter(EmailCode.user_id == user.id)
     existing = query.filter(EmailCode.consumed_at.is_(None), EmailCode.expires_at > now).all()
     # A challenge closed by wrong codes still counts, or starting over would buy 5 free guesses.
-    failed = query.filter(
-        EmailCode.created_at > now - RATE_LIMIT_WINDOW, EmailCode.attempts >= MAX_ATTEMPTS
-    ).first()
+    recent = query.filter(EmailCode.created_at > now - RATE_LIMIT_WINDOW)
+    failed = recent.filter(EmailCode.attempts >= MAX_ATTEMPTS).first() is not None
+    if purpose == "step_up":
+        # Counts closed ones too, or switching addresses back and forth would skip the wait.
+        too_soon = recent.filter(EmailCode.email == email).first() is not None
+    else:
+        too_soon = any(now - row.created_at < RATE_LIMIT_WINDOW for row in existing)
 
-    if failed or any(now - row.created_at < RATE_LIMIT_WINDOW for row in existing):
+    if failed or too_soon:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "We sent you a code less than a minute ago. Wait a minute before requesting another.",

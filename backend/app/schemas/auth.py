@@ -105,6 +105,11 @@ class AuthorizeUrlResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class StepUpRequest(BaseModel):
+    # One of the account's verified addresses; the primary when omitted.
+    email: EmailStr | None = None
+
+
 class CodeChallengeResponse(BaseModel):
     """
     A code was emailed. Send it back with challenge_token to finish. expires_in and resend_in

@@ -1,7 +1,7 @@
 """Google OIDC start/callback. No network: metadata and token exchange are stubbed."""
 
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -18,7 +18,7 @@ from app.models.models import (
     User,
     UserSession,
 )
-from tests.conftest import emailed_code, login, sent_emails
+from tests.conftest import add_email, emailed_code, login, sent_emails
 
 
 @pytest.fixture
@@ -45,18 +45,6 @@ def inactive_unlinked(db):
     db.add(user)
     db.commit()
     return user
-
-
-def _complete_profile(db, user: User) -> None:
-    user.phone = "5551234567"
-    user.date_of_birth = date(1990, 1, 1)
-    user.shirt_size = "M"
-    user.dietary_restriction = "None"
-    user.student_status = "Non-Student"
-    user.employer = "Acme"
-    user.has_competition_experience = False
-    user.has_volunteer_experience = False
-    db.commit()
 
 
 @pytest.fixture
@@ -254,36 +242,40 @@ class TestGoogleCallback:
             "Your NEXUS code to continue with Google",
         )
 
-    def test_returning_user_gets_a_code_and_no_session(
-        self, client, db, td_user, google_settings, monkeypatch
+    def test_returning_user_gets_a_code_at_the_google_address_and_no_session(
+        self, client, db, td_user, google_settings, monkeypatch, mock_send_email
     ):
-        _complete_profile(db, td_user)
         db.add(
             OAuthIdentity(
                 user_id=td_user.id,
                 provider=OAuthProvider.google,
                 provider_account_id="td-sub",
-                email_at_provider="td@test.com",
+                email_at_provider="td@gmail.com",
             )
         )
         db.commit()
         _start(client)
-        res = _callback(
-            client,
-            monkeypatch,
-            {
-                "sub": "td-sub",
-                "email": "td@test.com",
-                "email_verified": True,
-            },
-        )
+        res = _callback(client, monkeypatch, {"sub": "td-sub", "email": "td@gmail.com"})
         assert _location(res).startswith("http://localhost:3000/sign-in#")
-        assert _fragment(res)["email"] == "td@test.com"
-        assert "access_token" not in res.cookies
+        assert _fragment(res)["email"] == "td@gmail.com"
+        assert "google" not in _fragment(res)
+        assert sent_emails(mock_send_email) == [("td@gmail.com", "Your NEXUS sign-in code")]
         assert client.get("/users/me/").status_code == 401
 
-        assert _enter_code(client, res).status_code == 200
-        assert client.get("/users/me/").json()["email"] == "td@test.com"
+        verified = _enter_code(client, res).json()
+        # The code proved the Google address, not the primary.
+        assert (verified["email"], verified["email_verified"]) == ("td@test.com", False)
+        assert client.get("/users/me/").status_code == 200
+
+    def test_extra_address_links_to_its_account(
+        self, client, db, td_user, google_settings, monkeypatch
+    ):
+        add_email(db, td_user, "td@gmail.com")
+        _start(client)
+        res = _callback(client, monkeypatch, {"sub": "td-sub", "email": "td@gmail.com"})
+        assert _fragment(res)["google"] == "link"
+        assert _enter_code(client, res).json()["email"] == "td@test.com"
+        assert db.query(OAuthIdentity).one().user_id == td_user.id
 
     def test_bounced_address_gets_no_code_and_says_so(
         self, client, db, td_user, google_settings, monkeypatch, mock_send_email

@@ -3,6 +3,7 @@
 import re
 from typing import Any
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
 from app.models.models import EmailLabel, User, UserEmail, utcnow
@@ -48,11 +49,23 @@ def new_user(*, email: str, email_verified: bool = False, **columns: Any) -> Use
 
 
 def users_by_email(db: Session, email: str) -> Query[User]:
-    """The account whose primary address is `email`, as a query that matches at most one."""
+    """The account that can sign in with `email`, as a query that matches at most one: any of its
+    verified addresses works, and its primary even while unverified."""
     return (
         db.query(User)
         .join(UserEmail, UserEmail.user_id == User.id)
-        .filter(UserEmail.email == email.lower(), UserEmail.is_primary)
+        .filter(
+            UserEmail.email == email.lower(),
+            or_(UserEmail.is_primary, UserEmail.verified_at.is_not(None)),
+        )
+    )
+
+
+def can_sign_in_with(user: User, email: str) -> bool:
+    """The same rule as `users_by_email`, for an account already loaded."""
+    return any(
+        row.email == email.lower() and (row.is_primary or row.verified_at is not None)
+        for row in user.emails
     )
 
 
@@ -64,6 +77,8 @@ def set_primary_email(user: User, email: str, *, verified: bool) -> None:
     primary.verified_at = utcnow() if verified else None
 
 
-def mark_email_verified(user: User) -> None:
-    if user.primary_email.verified_at is None:
-        user.primary_email.verified_at = utcnow()
+def mark_email_verified(user: User, email: str) -> None:
+    """Records that `email`'s inbox was proven. Does nothing if the account no longer has it."""
+    for row in user.emails:
+        if row.email == email.lower() and row.verified_at is None:
+            row.verified_at = utcnow()

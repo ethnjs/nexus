@@ -43,7 +43,12 @@ from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
-from app.core.user_emails import mark_email_verified, set_primary_email, users_by_email
+from app.core.user_emails import (
+    can_sign_in_with,
+    mark_email_verified,
+    set_primary_email,
+    users_by_email,
+)
 from app.core.users import (
     check_if_email_exists,
     claim_user,
@@ -75,6 +80,7 @@ from app.schemas.auth import (
     PasswordResetRequest,
     PasswordSetRequest,
     RegisterRequest,
+    StepUpRequest,
 )
 from app.schemas.user import AdminUserSlimResponse
 from app.services.email_service import (
@@ -144,8 +150,8 @@ def login(
     db: Session = Depends(get_db),
 ):
     """
-    Checks the email and password, then emails a 6-digit code to the account address and
-    returns a challenge. Finish signing in with POST /auth/code/verify/. No cookie is set here.
+    Checks the email and password, then emails a 6-digit code to that address and returns a
+    challenge. Any verified address on the account works. Finish signing in with POST /auth/code/verify/. No cookie is set here.
 
     While codes are switched off for an email outage, code_required is false and this sets the
     session cookie and returns the user directly.
@@ -192,8 +198,9 @@ def login(
         set_auth_cookie(response, raw_token)
         return LoginResponse(code_required=False, user=AdminUserSlimResponse.model_validate(user))
 
-    raw_token, code, row = start_challenge(db, "sign_in", user=user, email=user.email)
-    sent = queue_email(db, user.email, sign_in_code_email(code), email_code=row)
+    email = body.email.lower()
+    raw_token, code, row = start_challenge(db, "sign_in", user=user, email=email)
+    sent = queue_email(db, email, sign_in_code_email(code), email_code=row)
     db.commit()
     return LoginResponse(code_required=True, challenge=_challenge_response(raw_token, row, sent))
 
@@ -241,7 +248,7 @@ def verify_code(
             # its owner told and its other devices signed out. An invite has neither.
             if claimable.status == "active":
                 queue_email(db, claimable.email, password_set_notice())
-            claim_user(claimable, row.hashed_password)
+            claim_user(claimable, row.hashed_password, row.email)
             revoke_all_sessions(db, claimable.id)
             user = claimable
         else:
@@ -259,7 +266,7 @@ def verify_code(
             raise HTTPException(400, "This code has expired. Start again to get a new one.")
         user = found
     if not via_admin_code:
-        mark_email_verified(user)
+        mark_email_verified(user, row.email)
 
     raw_token = create_session(
         db,
@@ -351,21 +358,29 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
 @router.post(
     "/auth/step-up/",
     response_model=CodeChallengeResponse,
-    responses={429: {"description": "Code sent too recently"}},
+    responses={
+        400: {"description": "Not a verified address on this account"},
+        429: {"description": "Code sent too recently"},
+    },
 )
 def start_step_up(
+    body: StepUpRequest | None = None,
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
 ):
     """
-    Emails a code to the signed-in user. Call this when a request fails with a 403 whose
+    Emails a code to the signed-in user, at their primary address or the verified one given as
+    `email`. Call this when a request fails with a 403 whose
     detail.code is "step_up_required", then send the code to POST /auth/step-up/verify/.
     """
-    raw_token, code, row = start_challenge(
-        db, "step_up", user=user, session=session, email=user.email
-    )
-    sent = queue_email(db, user.email, step_up_code_email(code), email_code=row)
+    email = body.email.lower() if body is not None and body.email is not None else user.email
+    if not can_sign_in_with(user, email):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "That isn't a verified email on your account."
+        )
+    raw_token, code, row = start_challenge(db, "step_up", user=user, session=session, email=email)
+    sent = queue_email(db, email, step_up_code_email(code), email_code=row)
     db.commit()
     return _challenge_response(raw_token, row, sent)
 
@@ -646,14 +661,15 @@ def request_password_reset(
     user = users_by_email(db, body.email).filter(User.status.in_(("active", "invited"))).first()
 
     if user:
+        email = body.email.lower()
         try:
-            token = create_verification_token(db, user.id, "password_reset")
+            token = create_verification_token(db, user.id, "password_reset", new_email=email)
         except HTTPException as e:
             # A 429 instead of the generic 200 would reveal that the account exists.
             if e.status_code != status.HTTP_429_TOO_MANY_REQUESTS:
                 raise
         else:
-            queue_email(db, user.email, password_reset_email(token), link_token=token)
+            queue_email(db, email, password_reset_email(token), link_token=token)
             db.commit()
 
     return {"detail": "If an account exists for this email, a reset link has been sent."}
@@ -680,7 +696,8 @@ def confirm_password_reset(
     notice = password_changed_notice() if user.has_password else password_set_notice()
     hashed = hash_password(body.new_password)
     if user.hashed_password is None:
-        claim_user(user, hashed)
+        # Links sent before the address was stored all went to the primary.
+        claim_user(user, hashed, token_row.new_email or user.email)
     else:
         user.hashed_password = hashed
     queue_email(db, user.email, notice)

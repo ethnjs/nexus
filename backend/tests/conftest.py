@@ -33,6 +33,7 @@ from app.models.models import (
     TournamentTrack,
     TournamentTrackAssignment,
     User,
+    UserEmail,
 )
 from app.schemas import tournament as tournament_schemas
 from app.services.discord.rest import DiscordRest
@@ -503,6 +504,13 @@ def discord_on(client, db, monkeypatch):
 # ---------------------------------------------------------------------------
 # Auth helper
 # ---------------------------------------------------------------------------
+
+
+def add_email(db: Session, user: User, email: str, *, verified: bool = True) -> None:
+    """Gives `user` another address besides their primary."""
+    verified_at = datetime.now(UTC) if verified else None
+    db.add(UserEmail(user_id=user.id, email=email, verified_at=verified_at))
+    db.commit()
 
 
 def sent_emails(mock_send_email: AsyncMock) -> list[tuple[str, str]]:

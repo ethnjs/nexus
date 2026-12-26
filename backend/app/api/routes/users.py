@@ -377,7 +377,7 @@ def admin_send_password_reset(
             f"Email to {user.email} has bounced, so no reset email was sent. Choose Allow email "
             "again once they confirm the address works.",
         )
-    token = create_verification_token(db, user.id, "password_reset")
+    token = create_verification_token(db, user.id, "password_reset", new_email=user.email)
     queue_email(db, user.email, password_reset_email(token), link_token=token)
     db.commit()
 

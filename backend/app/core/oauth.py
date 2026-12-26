@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.user_emails import new_user, users_by_email
+from app.core.user_emails import can_sign_in_with, new_user, users_by_email
 from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User
 
 _oauth = None
@@ -169,10 +169,10 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     """
     assert row.google_sub is not None
     # Linked since the callback, say from Settings in another tab: the code still proves the
-    # inbox, so sign in to that account, but never to another email's.
+    # inbox, so sign in to that account, but never with an email that isn't its own.
     linked = find_google_user(db, row.email, row.google_sub)
     if linked is not None:
-        if linked.email != row.email:
+        if not can_sign_in_with(linked, row.email):
             raise IdentityLinkError("google_changed")
         return linked, False
     user = google_sign_up_target(db, row.email)

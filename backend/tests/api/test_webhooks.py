@@ -71,7 +71,7 @@ def _suppressions(db) -> dict[str, str]:
 
 
 def test_permanent_bounce_suppresses_and_unverifies(client, db, td_user):
-    mark_email_verified(td_user)
+    mark_email_verified(td_user, td_user.email)
     db.commit()
 
     res = _post(client, _bounce("TD@test.com"))
@@ -98,7 +98,7 @@ def test_transient_bounce_is_ignored(client, db):
 
 
 def test_complaint_suppresses_without_unverifying(client, db, td_user):
-    mark_email_verified(td_user)
+    mark_email_verified(td_user, td_user.email)
     db.commit()
 
     assert _post(client, _complaint("td@test.com")).status_code == 204

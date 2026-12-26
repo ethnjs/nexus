@@ -225,7 +225,7 @@ def _sign_in_with_google(
         if is_onboarding_complete(user, db=db):
             return saved_redirect or "/dashboard", raw_token
         return with_redirect("/onboarding", saved_redirect), raw_token
-    path = _code_step(db, saved_redirect, user.email, "sign_in", sign_in_code_email, user=user)
+    path = _code_step(db, saved_redirect, email, "sign_in", sign_in_code_email, user=user)
     return path, None
 
 
