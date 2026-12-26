@@ -86,13 +86,19 @@ export default function RoleEditorPage() {
   const pendingNewRoleRef = useRef(searchParams.get("role") === "new");
 
   // The server list is authoritative for real roles, but unsaved temp drafts
-  // have to survive a refetch — except the ones whose create just landed, which
-  // the caller identifies by temp id.
+  // have to survive a refetch — except the ones whose create just landed. The caller
+  // passes what each save returned, by list id, so a failed refetch can lay it over
+  // the current list instead of losing it or the edits still pending.
   const refreshRoles = useCallback(
-    async (createdTempIds?: Set<number>) => {
-      const next = await rolesApi.list(tournamentId).catch(() => []);
+    async (landed?: Map<number, Partial<RoleWithMemberCount>>) => {
+      const next = await rolesApi.list(tournamentId).catch(() => null);
       setRoles((cur) => {
-        const temps = (cur ?? []).filter((r) => isTempRole(r) && !createdTempIds?.has(r.id));
+        if (!next) {
+          return (cur ?? [])
+            .map((r) => ({ ...r, ...landed?.get(r.id) }))
+            .sort((a, b) => a.rank - b.rank);
+        }
+        const temps = (cur ?? []).filter((r) => isTempRole(r) && !landed?.has(r.id));
         return temps.length > 0 ? [...next, ...temps] : next;
       });
     },
@@ -204,9 +210,11 @@ export default function RoleEditorPage() {
     const draftRanks = new Map(reorder.draft.map((r) => [r.id, r.rank]));
     const changes = rankChanges(roles ?? [], reorder.draft).filter((c) => !isTempRoleId(c.role_id));
 
-    // Temp id -> real id, filled as each create resolves rather than from the
-    // batch's result, so a partial failure still knows exactly which landed.
-    const landed = new Map<number, number>();
+    // What each save returned, by the role's id in the list, filled as each one
+    // resolves so a partial failure still knows exactly which landed.
+    const landed = new Map<number, Partial<RoleWithMemberCount>>();
+    const land = (id: number, saved: Partial<RoleWithMemberCount>) =>
+      landed.set(id, { ...landed.get(id), ...saved });
     const creates = temps.map((t) =>
       rolesApi
         .create(tournamentId, {
@@ -216,10 +224,7 @@ export default function RoleEditorPage() {
           torus_role: t.torus_role,
           duosmium_role: t.duosmium_role,
         })
-        .then((role) => {
-          landed.set(t.id, role.id);
-          return role;
-        }),
+        .then((role) => land(t.id, role)),
     );
 
     try {
@@ -235,14 +240,21 @@ export default function RoleEditorPage() {
       await Promise.all([
         // Skipped entirely when nothing else moved — otherwise a new role
         // slotted into an existing gap would log a pointless reorder.
-        changes.length > 0 ? rolesApi.reorderBulk(tournamentId, changes) : Promise.resolve(),
+        changes.length > 0
+          ? rolesApi.reorderBulk(tournamentId, changes).then((saved) => {
+              for (const r of saved) land(r.id, { rank: r.rank });
+            })
+          : Promise.resolve(),
         ...edits.map((r) =>
-          rolesApi.update(tournamentId, r.id, {
-            label: drafts[r.id].label.trim(),
-            permissions: drafts[r.id].permissions,
-            torus_role: drafts[r.id].torus_role,
-            duosmium_role: drafts[r.id].duosmium_role,
-          }),
+          rolesApi
+            .update(tournamentId, r.id, {
+              label: drafts[r.id].label.trim(),
+              permissions: drafts[r.id].permissions,
+              torus_role: drafts[r.id].torus_role,
+              duosmium_role: drafts[r.id].duosmium_role,
+            })
+            // The reorder sent alongside owns the rank.
+            .then(({ rank: _rank, ...saved }) => land(r.id, saved)),
         ),
       ]);
       setDrafts({});
@@ -258,10 +270,10 @@ export default function RoleEditorPage() {
       // what didn't. Only a clean save may discard the reorder draft — after a
       // failure it's still the user's unsaved work and has to survive.
       if (saved) reorder.resetOnNextRoles();
-      await refreshRoles(new Set(landed.keys()));
+      await refreshRoles(landed);
       // Swap the open role's temp id for the id the backend just assigned, so
       // no negative id survives into the next render or request.
-      setActiveRoleId((cur) => (cur !== null ? (landed.get(cur) ?? cur) : cur));
+      setActiveRoleId((cur) => (cur !== null ? (landed.get(cur)?.id ?? cur) : cur));
       setFieldSaving(false);
     }
   }
