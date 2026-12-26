@@ -25,11 +25,13 @@ export const ALL_AUDIT_ACTIONS = [
   "form_imported",
   "account_created",
   "member_added",
+  "member_removed",
+  "member_left",
   "membership_accepted",
   "membership_declined",
   "member_details_updated",
   "member_switched",
-  "import_email_sent",
+  "member_invite_sent",
   "data_exported",
 ] as const;
 
@@ -54,11 +56,13 @@ export const ACTION_LABELS: Record<string, string> = {
   form_imported: "Form imported",
   account_created: "Account created",
   member_added: "Member added",
+  member_removed: "Member removed",
+  member_left: "Member left",
   membership_accepted: "Membership accepted",
   membership_declined: "Membership declined",
   member_details_updated: "Member details edited",
   member_switched: "Member switched",
-  import_email_sent: "Import email sent",
+  member_invite_sent: "Member invite sent",
   data_exported: "Data exported",
 };
 
@@ -602,7 +606,7 @@ const DESCRIBERS: Record<
     const invited = (e.invited_user_ids as number[]).length;
     const emailed = (e.emailed as string[]).length;
     const details = [
-      invited > 0 ? `${invited} invited` : null,
+      invited > 0 ? `${invited} new ${invited === 1 ? "account" : "accounts"}` : null,
       emailed > 0 ? `${emailed} emailed` : null,
     ].filter(Boolean);
     return {
@@ -619,6 +623,14 @@ const DESCRIBERS: Record<
       e.source === "manual"
         ? `Added ${personOf(e)} as a guest`
         : `Added ${personOf(e)} to the tournament${e.guest ? " as a guest" : ""} by importing ${e.form_name as string}`,
+  }),
+
+  member_removed: (e) => ({
+    summary: `Removed ${personOf(e)} from the tournament`,
+  }),
+
+  member_left: () => ({
+    summary: "Left the tournament",
   }),
 
   membership_accepted: () => ({
@@ -645,12 +657,26 @@ const DESCRIBERS: Record<
   }),
 
   membership_declined: () => ({
-    summary: "Declined the invitation to join and left the tournament",
+    summary: "Declined the invitation to join",
   }),
 
-  import_email_sent: (e) => ({
-    summary: `Emailed ${personOf(e)} to ${e.kind === "sign_up" ? "sign up" : "sign in"} after importing ${e.form_name as string}${e.status === "failed" ? " (failed)" : ""}`,
-  }),
+  member_invite_sent: (e) => {
+    const ask =
+      e.kind === "sign_up"
+        ? " to sign up"
+        : e.kind === "sign_in"
+          ? " to sign in"
+          : " an invitation";
+    const after =
+      e.source === "import"
+        ? ` after importing ${e.form_name as string}`
+        : e.source === "switch"
+          ? " after switching them from a guest"
+          : "";
+    return {
+      summary: `Emailed ${personOf(e)}${ask}${after}${e.status === "failed" ? " (failed)" : ""}`,
+    };
+  },
 
   data_exported: (e) => {
     const fields = (e.fields as MembershipField[]).map((f) => EXPORT_FIELD_LABELS[f] ?? f);

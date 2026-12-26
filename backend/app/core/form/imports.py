@@ -9,11 +9,13 @@ from typing import Any
 from sqlalchemy import null
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.email_suppression import suppressed_emails
 from app.core.form import snapshot_answer_value
 from app.core.form.import_mapping import RowPerson, normalize, parse_answer, parse_person
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
-from app.core.tournament.guests import set_person
+from app.core.tournament.guests import departed_people, make_pending, set_person
+from app.core.tournament.invitations import already_invited
 from app.models.models import (
     Form,
     FormAnswer,
@@ -25,6 +27,7 @@ from app.models.models import (
     utcnow,
 )
 from app.schemas.form_import import (
+    ImportHeldBack,
     ImportIdentity,
     ImportMapping,
     ImportPerson,
@@ -32,9 +35,11 @@ from app.schemas.form_import import (
     ImportReport,
     ImportSource,
 )
+from app.services.email_service import InvitationKind
 
 # An email whose account is in these states can become a pending member; anything else is skipped.
 ATTACHABLE_STATUSES = ("active", "invited")
+UNDELIVERABLE = "this email bounced or reported an invite as spam, so it can't be invited"
 
 
 @dataclass
@@ -50,12 +55,12 @@ class ImportResult:
 
     report: ImportReport
     invited_user_ids: list[int] = field(default_factory=list)
-    # Who the import added as pending members: one whose account is unclaimed is asked to sign
-    # up, one with an active account to sign in. Guests and people already in the tournament
-    # hear nothing.
-    sign_up_emails: list[str] = field(default_factory=list)
-    sign_in_emails: list[str] = field(default_factory=list)
+    # By row, for each person `invited`: one whose account is unclaimed is asked to sign up, one
+    # with an active account to sign in.
+    invite_kind_by_row: dict[int, InvitationKind] = field(default_factory=dict)
     membership_ids: list[int] = field(default_factory=list)
+    # Guests who had declined, now pending again.
+    reinvited_rows: set[int] = field(default_factory=set)
     response_ids: list[str] = field(default_factory=list)
     overwritten_response_ids: list[str] = field(default_factory=list)
     membership_id_by_row: dict[int, int] = field(default_factory=dict)
@@ -144,6 +149,14 @@ def _name_key(first_name: str | None, last_name: str | None) -> tuple[str, str]:
     return normalize(first_name or ""), normalize(last_name or "")
 
 
+def _full_name(person: RowPerson) -> str:
+    return f"{person.first_name or ''} {person.last_name or ''}".strip()
+
+
+def _held_back_key(person: RowPerson) -> str:
+    return person.email if person.email is not None else normalize(_full_name(person))
+
+
 def _same_person_key(person: RowPerson) -> tuple[str, ...]:
     """Rows with the same email are one person; without one (a guest), the same name."""
     if person.email is not None:
@@ -183,10 +196,17 @@ def _latest_per_person(rows: list[_Row]) -> tuple[list[_Row], list[ImportProblem
 
 
 def run_import(
-    db: Session, form: Form, table: SourceTable, timezone: str, dry_run: bool
+    db: Session,
+    form: Form,
+    table: SourceTable,
+    timezone: str,
+    dry_run: bool,
+    add_back: set[str],
 ) -> ImportResult:
     """Writes every row's person, membership, response and write-through. Doesn't commit or
-    roll back; the caller does one or the other by `dry_run`."""
+    roll back; the caller does one or the other by `dry_run`. Doesn't queue the invitations
+    either, only says who gets one. `add_back` holds the keys (`_held_back_key`) of people to add
+    or invite though they declined, left or were removed."""
     assert form.import_source is not None and form.tournament_id is not None
     as_guests = ImportSource.model_validate(form.import_source).as_guests
     fields = (
@@ -228,6 +248,13 @@ def run_import(
             key = _name_key(m.person.first_name, m.person.last_name)
             unemailed_guests.setdefault(key, []).append(m)
 
+    suppressed = suppressed_emails(db, emails)
+    already = already_invited(db, form.tournament_id, emails)
+    departed = {
+        email.lower() if email is not None else normalize(name): reason
+        for email, name, reason in departed_people(db, form.tournament_id)
+    }
+
     result = ImportResult(
         report=ImportReport(
             dry_run=dry_run,
@@ -264,6 +291,8 @@ def run_import(
 
         new_member = membership is None
         new_account = False
+        reinvite_kind: InvitationKind | None = None
+        key = _held_back_key(person)
         if membership is None and not as_guests:
             assert person.email is not None
             if user is not None and user.status not in ATTACHABLE_STATUSES:
@@ -276,6 +305,38 @@ def run_import(
                     )
                 )
                 continue
+            if person.email in suppressed:
+                problems.append(
+                    ImportProblem(
+                        row=row.number, email=person.email, message=UNDELIVERABLE, skipped=True
+                    )
+                )
+                continue
+        if membership is None and key in departed:
+            added = key in add_back
+            report.held_back.append(
+                ImportHeldBack(
+                    key=key,
+                    row=row.number,
+                    email=person.email,
+                    name=_full_name(person),
+                    reason=departed[key],
+                    added=added,
+                )
+            )
+            if not added:
+                problems.append(
+                    ImportProblem(
+                        row=row.number,
+                        email=person.email,
+                        message="left this tournament"
+                        if departed[key] == "left"
+                        else "was removed from this tournament",
+                        skipped=True,
+                    )
+                )
+                continue
+        if membership is None and not as_guests:
             if user is None:
                 user = User(
                     email=person.email,
@@ -299,13 +360,41 @@ def run_import(
                 source="import",
                 accepted_at=null(),
             )
-            (result.sign_up_emails if user.status == "invited" else result.sign_in_emails).append(
-                person.email
-            )
         elif membership is None:
             membership = TournamentMembership(
                 tournament_id=form.tournament_id, source="import", is_guest=True, accepted_at=null()
             )
+        elif membership.is_declined and not as_guests:
+            assert person.email is not None
+            reinvite = key in add_back
+            blocked = None
+            if user is not None and user.status not in ATTACHABLE_STATUSES:
+                blocked = "this email can't be invited"
+            elif person.email in suppressed:
+                blocked = UNDELIVERABLE
+            if reinvite and blocked is not None:
+                problems.append(ImportProblem(row=row.number, email=person.email, message=blocked))
+                reinvite = False
+            report.held_back.append(
+                ImportHeldBack(
+                    key=key,
+                    row=row.number,
+                    email=person.email,
+                    name=_full_name(person),
+                    reason="declined",
+                    added=reinvite,
+                )
+            )
+            if reinvite:
+                reinvite_kind = make_pending(db, membership)
+                result.reinvited_rows.add(row.number)
+                if user is None:
+                    # Their account was deleted since they declined, so this made a new one.
+                    assert membership.user_id is not None
+                    new_account = True
+                    report.invited_users += 1
+                    result.invited_user_ids.append(membership.user_id)
+                    result.user_id_by_row[row.number] = membership.user_id
         if user is not None and not new_account and not membership.is_guest:
             report.existing_users += 1
         if new_member:
@@ -369,21 +458,37 @@ def run_import(
         write_through_reserved_fields(db, membership, present, row.answers, response)
         result.response_ids.append(response.id)
         result.membership_id_by_row[row.number] = membership.id
-        report.people.append(
-            ImportPerson(
-                row=row.number,
-                email=person.email,
-                name=f"{person.first_name or ''} {person.last_name or ''}".strip(),
-                new_account=new_account,
-                new_member=new_member,
-                guest=membership.is_guest,
-                replaces_response=existing is not None,
-            )
+        imported = ImportPerson(
+            row=row.number,
+            email=person.email,
+            name=_full_name(person),
+            new_account=new_account,
+            new_member=new_member,
+            guest=membership.is_guest,
+            replaces_response=existing is not None,
         )
+        report.people.append(imported)
+        # Someone already pending counts too if they were never sent an invitation, such as by an
+        # import before imports emailed everyone.
+        if (
+            membership.is_pending
+            and not as_guests
+            and (new_member or reinvite_kind is not None or person.email not in already)
+        ):
+            if person.email in suppressed:
+                problems.append(
+                    ImportProblem(row=row.number, email=person.email, message=UNDELIVERABLE)
+                )
+            else:
+                imported.invited = True
+                result.invite_kind_by_row[row.number] = reinvite_kind or (
+                    "sign_up" if membership.is_invited else "sign_in"
+                )
         report.imported += 1
 
     db.flush()
-    report.sign_up_emails = len(result.sign_up_emails)
-    report.sign_in_emails = len(result.sign_in_emails)
+    kinds = list(result.invite_kind_by_row.values())
+    report.sign_up_emails = kinds.count("sign_up")
+    report.sign_in_emails = kinds.count("sign_in")
     report.problems = sorted(problems, key=lambda p: (p.row or 0, p.skipped is False))
     return result

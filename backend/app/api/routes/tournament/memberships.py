@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -11,17 +12,18 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.core.auth import get_current_user
 from app.core.discord.guild_members import discord_server_states
 from app.core.discord.marks import mark_users
-from app.core.email_outbox import queue_email
+from app.core.email_suppression import blocking_suppression
 from app.core.field_selection import validate_requested
 from app.core.tournament import (
     get_scoped_or_404,
     get_tournament,
     require_not_archived,
-    tournament_display_name,
 )
 from app.core.tournament.audit import (
     MEMBER_ADDED,
     MEMBER_DETAILS_UPDATED,
+    MEMBER_LEFT,
+    MEMBER_REMOVED,
     MEMBER_SWITCHED,
     MEMBERSHIP_ACCEPTED,
     MEMBERSHIP_DECLINED,
@@ -51,10 +53,12 @@ from app.core.tournament.field_groups import (
 from app.core.tournament.guests import (
     audit_person,
     guests_also_members,
+    make_declined,
     make_guest,
     make_pending,
     set_person,
 )
+from app.core.tournament.invitations import queue_invitation, recently_invited
 from app.core.tournament.member_filters import (
     apply_member_filter,
     apply_role_bounds,
@@ -90,14 +94,17 @@ from app.schemas.tournament.membership import (
     AcceptInvitationRequest,
     AgeDisclosureRequest,
     GuestCreate,
+    InviteResult,
+    MemberInviteRead,
+    MemberInvitesCreate,
     MembershipAvailabilityRead,
     MembershipCoordinatorUpdate,
     MembershipFullResponse,
     MembershipMeResponse,
+    MembershipUpdateResponse,
     MembersQuery,
 )
 from app.schemas.user import UserFullResponse
-from app.services.email_service import invitation_email
 
 
 def _no_membership_response(
@@ -348,8 +355,7 @@ def set_my_age_disclosure(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="The tournament owner can't decline age disclosure.",
             )
-        mark_users(db, tournament_id, [current_user.id], [None])
-        db.delete(membership)
+        _leave(db, membership, current_user)
         db.commit()
         return _no_membership_response(db, tournament, current_user)
 
@@ -362,7 +368,7 @@ def set_my_age_disclosure(
 
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/members/me/accept/ — self-service
-# Declining is leaving: DELETE .../members/me/.
+# Declining is DELETE .../members/me/.
 # ---------------------------------------------------------------------------
 @router.post("/me/accept/", response_model=MembershipMeResponse)
 def accept_my_membership(
@@ -488,7 +494,7 @@ def membership_detail(
 # Notes, and a guest's details or guest/pending switch. Form answers have no
 # write path here: they come through the form write-through flow.
 # ---------------------------------------------------------------------------
-@router.patch("/{membership_id}/", response_model=MembershipFullResponse)
+@router.patch("/{membership_id}/", response_model=MembershipUpdateResponse)
 def update_membership(
     tournament_id: int,
     membership_id: int,
@@ -499,8 +505,9 @@ def update_membership(
     """Edit a member's notes, and for a guest the details entered for them (`person`).
 
     `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
-    the account with that email is linked, or an invited account is made from the details. With
-    `send_email`, they're emailed to sign up or sign in and accept."""
+    the account with that email is linked, or an invited account is made from the details. They're
+    then emailed to sign up or sign in and accept, and `invite_result` says whether that was
+    queued."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -528,7 +535,7 @@ def update_membership(
                 target_id=m.id,
                 extra_data={**audit_person(m), "changes": changes},
             )
-    invite = None
+    invite_result = None
     if payload.is_guest is not None and payload.is_guest != m.is_guest:
         if not (m.is_guest or m.is_pending):
             raise HTTPException(
@@ -537,31 +544,20 @@ def update_membership(
             )
         if payload.is_guest:
             make_guest(m)
+            log_action(
+                db,
+                tournament_id,
+                current_user.id,
+                MEMBER_SWITCHED,
+                target_type="membership",
+                target_id=m.id,
+                extra_data={**audit_person(m), "to": "guest"},
+            )
         else:
-            invite = make_pending(db, m)
-        emailed = False
-        if invite is not None and payload.send_email:
-            # make_pending refuses a person without an email.
-            assert m.person is not None and m.person.email is not None
-            email = m.person.email
-            redirect = f"/dashboard/tournaments/{tournament_id}/overview"
-            name = tournament_display_name(tournament)
-            emailed = queue_email(db, email, invitation_email(email, name, redirect, invite))
-        log_action(
-            db,
-            tournament_id,
-            current_user.id,
-            MEMBER_SWITCHED,
-            target_type="membership",
-            target_id=m.id,
-            extra_data={
-                **audit_person(m),
-                "to": "guest" if payload.is_guest else "pending",
-                "emailed": emailed,
-            },
-        )
+            invite_result = _invite_guest(db, tournament, m, current_user)
     db.commit()
-    return JSONResponse(membership_detail(db, tournament_id, m.id, current_user.id, None, None))
+    detail = membership_detail(db, tournament_id, m.id, current_user.id, None, None)
+    return JSONResponse({**detail, "invite_result": invite_result})
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +602,126 @@ def add_guest(
     )
 
 
+# ---------------------------------------------------------------------------
+# POST /tournaments/{tournament_id}/members/invites/ — manage_members (rank-bound)
+# ---------------------------------------------------------------------------
+@router.post("/invites/", response_model=list[MemberInviteRead])
+def invite_members_again(
+    tournament_id: int,
+    payload: MemberInvitesCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(MANAGE_MEMBERS)),
+):
+    """Email pending members their invitation again. Each member gets their own result, so one who
+    can't be emailed doesn't stop the rest. Only `queued` means an email will go out. An address
+    invited to this tournament in the last 24 hours, by any means, isn't emailed again.
+
+    `include` also invites the guests or the people who declined among them, making them pending.
+    That has no wait, and anyone who can't be emailed stays as they are."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+
+    # In id order, so two overlapping requests lock the rows in the same order.
+    members = (
+        db.query(TournamentMembership)
+        .options(
+            selectinload(TournamentMembership.user),
+            selectinload(TournamentMembership.person),
+            selectinload(TournamentMembership.track_assignments),
+        )
+        .filter(
+            TournamentMembership.tournament_id == tournament_id,
+            TournamentMembership.id.in_(payload.membership_ids),
+        )
+        .order_by(TournamentMembership.id)
+        .all()
+    )
+    include = set(payload.include)
+    results = {m.id: _invite(db, tournament, m, current_user, include) for m in members}
+    db.commit()
+    return [
+        results.get(id_, MemberInviteRead(membership_id=id_, result="not_found"))
+        for id_ in dict.fromkeys(payload.membership_ids)
+    ]
+
+
+def _invite(
+    db: Session,
+    tournament: Tournament,
+    m: TournamentMembership,
+    actor: User,
+    include: set[Literal["guest", "declined"]],
+) -> MemberInviteRead:
+    # Locked until the commit, so of two requests at once, the second sees what the first did.
+    db.refresh(
+        m,
+        ["user_id", "is_guest", "declined_at", "accepted_at"],
+        with_for_update={"key_share": True},
+    )
+    included = m.is_guest and ("declined" if m.is_declined else "guest") in include
+    if not (m.is_pending or included):
+        return MemberInviteRead(membership_id=m.id, result="not_pending")
+    try:
+        validate_member_target(actor, tournament, m, db)
+    except HTTPException:
+        return MemberInviteRead(membership_id=m.id, result="outranked")
+    person = audit_person(m)
+    email = person["email"]
+    if included:
+        if email is not None and blocking_suppression(db, email, unsolicited=True):
+            return MemberInviteRead(membership_id=m.id, result="undeliverable")
+        try:
+            result = _invite_guest(db, tournament, m, actor)
+        except HTTPException as exc:
+            return MemberInviteRead(membership_id=m.id, result="cannot_invite", detail=exc.detail)
+        return MemberInviteRead(membership_id=m.id, result=result)
+    # Whatever makes someone pending requires an email.
+    assert email is not None
+    if recently_invited(db, tournament.id, email):
+        return MemberInviteRead(membership_id=m.id, result="recently_invited")
+    result = queue_invitation(
+        db,
+        tournament,
+        actor.id,
+        m.id,
+        email=email,
+        name=person["name"] or "",
+        kind="sign_up" if m.is_invited else "sign_in",
+        source="members",
+    )
+    return MemberInviteRead(membership_id=m.id, result=result)
+
+
+def _invite_guest(
+    db: Session, tournament: Tournament, m: TournamentMembership, actor: User
+) -> InviteResult:
+    """Makes a guest pending and queues their invitation. Raises, changing nothing, when they
+    can't be pending."""
+    kind = make_pending(db, m)
+    person = audit_person(m)
+    log_action(
+        db,
+        tournament.id,
+        actor.id,
+        MEMBER_SWITCHED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={**person, "to": "pending"},
+    )
+    # make_pending refuses a person without an email.
+    assert person["email"] is not None
+    return queue_invitation(
+        db,
+        tournament,
+        actor.id,
+        m.id,
+        email=person["email"],
+        name=person["name"] or "",
+        kind=kind,
+        source="switch",
+    )
+
+
 def _flush_person(db: Session) -> None:
     try:
         db.flush()
@@ -629,6 +745,9 @@ def leave_tournament(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Leave the tournament, deleting your membership and your responses to its forms. For an
+    invitation you haven't accepted, this declines it: your account is unlinked, and what the
+    tournament's staff entered or imported stays with them, marked as declined."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
 
@@ -642,17 +761,28 @@ def leave_tournament(
     if not m:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Membership not found")
 
-    mark_users(db, tournament_id, [current_user.id], [None])
+    _leave(db, m, current_user)
+    db.commit()
+
+
+def _leave(db: Session, m: TournamentMembership, user: User) -> None:
+    """Takes `user` out of the tournament at their own request: a pending member declines and
+    becomes a guest, and a member's membership is deleted."""
+    mark_users(db, m.tournament_id, [user.id], [None])
     if m.is_pending:
         # Staff never saw this account, so the entry names the person as entered.
         entry = log_action(
-            db, tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
+            db, m.tournament_id, None, MEMBERSHIP_DECLINED, target_type="membership", target_id=m.id
         )
         person = audit_person(m)
         entry.actor_name = person["name"] or person["email"]
         entry.actor_email = person["email"]
-    db.delete(m)
-    db.commit()
+        make_declined(db, m)
+    else:
+        log_action(
+            db, m.tournament_id, user.id, MEMBER_LEFT, target_type="membership", target_id=m.id
+        )
+        db.delete(m)
 
 
 # ---------------------------------------------------------------------------
@@ -679,5 +809,18 @@ def delete_membership(
     # account to send back.
     if m.user_id is not None:
         mark_users(db, tournament_id, [m.user_id], [None])
+    person = m.member_user
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        MEMBER_REMOVED,
+        target_type="membership",
+        target_id=m.id,
+        extra_data={
+            "name": f"{person.first_name or ''} {person.last_name or ''}".strip() if person else "",
+            "email": person.email if person else None,
+        },
+    )
     db.delete(m)
     db.commit()

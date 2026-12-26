@@ -3,6 +3,7 @@
 import { startTransition, useEffect, useState } from "react";
 import { DockedPanel } from "@/components/layout/DockedPanel";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
+import { InviteMembersModal } from "@/components/tournament/members/InviteMembersModal";
 import {
   MemberDetailsForm,
   type PersonDraft,
@@ -15,12 +16,19 @@ import {
 import { MemberPanelConfigModal } from "@/components/tournament/members/MemberPanelConfigModal";
 import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
+import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { Checkbox } from "@/components/ui/Checkbox";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
-import { IconEdit, IconExpand, IconEye, IconTrash } from "@/components/ui/Icons";
+import {
+  IconEdit,
+  IconExpand,
+  IconEye,
+  IconGuest,
+  IconMail,
+  IconTrash,
+} from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { Switch } from "@/components/ui/Switch";
 import {
@@ -28,6 +36,7 @@ import {
   type DisplayConfigSection,
   displayConfigApi,
   type MembershipFull,
+  type MembershipUpdated,
   membersApi,
   type Role,
   type TournamentShift,
@@ -142,7 +151,6 @@ export function MemberPanel({
   // Editing what's entered for a guest or pending member, and switching between the two.
   const [draft, setDraft] = useState<PersonDraft | null>(null);
   const [switching, setSwitching] = useState(false);
-  const [sendEmail, setSendEmail] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
   const [fieldErrors, setFieldErrors] = useState<PersonErrors>({});
@@ -208,12 +216,15 @@ export function MemberPanel({
   // Only a guest's details are staff's to edit; an invited member's came with their invitation.
   const editable = manageable && !!full?.is_guest;
   const [confirmingGuest, setConfirmingGuest] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  // From a save that invited a guest.
+  const [inviteResult, setInviteResult] = useState<MembershipUpdated["invite_result"]>(null);
 
   function startEditing() {
     if (!full) return;
     setDraft(personDraft(full.user));
     setSwitching(false);
-    setSendEmail(true);
+    setInviteResult(null);
     setSaveError(undefined);
     setFieldErrors({});
   }
@@ -230,9 +241,10 @@ export function MemberPanel({
     try {
       const updated = await membersApi.update(tournamentId, membershipId, {
         person: personWrite(draft),
-        ...(switching && { is_guest: false, send_email: sendEmail }),
+        ...(switching && { is_guest: false }),
       });
       onUpdated?.(updated);
+      setInviteResult(updated.invite_result);
       setDraft(null);
       setMemberVersion((v) => v + 1);
     } catch (err) {
@@ -242,6 +254,18 @@ export function MemberPanel({
     } finally {
       setSaving(false);
     }
+  }
+
+  // Inviting someone who declined makes them pending, which the caller's list shows too.
+  function reloadAfterInvite() {
+    setInviteResult(null);
+    membersApi
+      .get(tournamentId, membershipId, MEMBERS_PANEL)
+      .then((updated) => {
+        setFull(updated);
+        onUpdated?.(updated);
+      })
+      .catch(() => {});
   }
 
   function handleRolesUpdated(updated: MembershipFull) {
@@ -270,14 +294,28 @@ export function MemberPanel({
       }
       headerActions={
         <>
-          {manageable && full?.is_pending && (
+          {manageable && !draft && (full.is_pending || full.is_declined) && (
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              iconOnly
+              title="Email invite again"
+              onClick={() => setInviting(true)}
+            >
+              <IconMail size={14} />
+            </Button>
+          )}
+          {manageable && full.is_pending && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              iconOnly
+              title="Make guest"
               onClick={() => setConfirmingGuest(true)}
             >
-              Make guest
+              <IconGuest size={14} />
             </Button>
           )}
           {editable && !draft && (
@@ -382,28 +420,28 @@ export function MemberPanel({
             <Card radius="lg" style={{ padding: "16px 20px" }}>
               <SwitchRow
                 label="Ask them to make an account"
-                helper="They become invited: they sign in with their email and accept, and their own profile replaces these details."
+                helper="They're emailed an invitation as soon as you save. Once they sign in and accept, their own profile replaces these details."
                 checked={switching}
                 onChange={setSwitching}
               />
-              {switching && (
-                <div
-                  style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "12px" }}
-                >
-                  <Checkbox
-                    checked={sendEmail}
-                    onChange={setSendEmail}
-                    ariaLabel="Email them now"
-                  />
-                  <span style={{ fontFamily: "var(--font-sans)", fontSize: "13px" }}>
-                    Email them now to sign up or sign in and accept
-                  </span>
-                </div>
-              )}
             </Card>
           </>
         ) : (
           <>
+            {inviteResult && (
+              // Pinned, since saving leaves the panel scrolled down.
+              <div style={{ position: "sticky", top: "20px", zIndex: 1 }}>
+                <Banner
+                  variant={inviteResult === "queued" ? "success" : "warning"}
+                  message={
+                    inviteResult === "queued"
+                      ? "We're emailing them an invitation."
+                      : "They're pending now, but we can't email them: their address bounced or reported an invite as spam. To use another address, make them a guest again and edit their details."
+                  }
+                  onDismiss={() => setInviteResult(null)}
+                />
+              </div>
+            )}
             <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
 
             <MemberSections
@@ -441,9 +479,18 @@ export function MemberPanel({
               is_guest: true,
             });
             onUpdated?.(updated);
+            setInviteResult(null);
             setMemberVersion((v) => v + 1);
           }}
           onClose={() => setConfirmingGuest(false)}
+        />
+      )}
+      {inviting && full && (
+        <InviteMembersModal
+          tournamentId={tournamentId}
+          members={[full]}
+          onInvited={reloadAfterInvite}
+          onClose={() => setInviting(false)}
         />
       )}
       {showSectionsModal && (
