@@ -859,6 +859,9 @@ export interface AdminTournament extends Tournament {
   owner: UserSlim | null;
   event_count: number;
   volunteer_count: number;
+  /** Emails it can send every 24 hours, and how many count toward that now. */
+  daily_email_limit: number;
+  emails_used: number;
 }
 
 // No dates/venue/divisions here — those belong to tracks, and at least one
@@ -896,6 +899,13 @@ export interface TournamentRequest {
   decline_reason: string | null;
   created_at: string;
   reviewed_at: string | null;
+}
+
+export interface AdminTournamentRequest extends TournamentRequest {
+  tournament: AdminTournament;
+  /** Null once their account is deleted. */
+  requested_by: UserSlim | null;
+  reviewed_by: UserSlim | null;
 }
 
 export interface TournamentRequestCreate {
@@ -945,6 +955,20 @@ export const adminTournamentsApi = {
   setVerified: (id: number, is_verified: boolean) =>
     api.patch<{ id: number; is_verified: boolean }>(`/admin/tournaments/${id}/verify/`, {
       is_verified,
+    }),
+  /** Null returns the tournament to the default limit. */
+  setEmailLimit: (id: number, daily_email_limit: number | null) =>
+    api.patch<{ id: number; daily_email_limit: number }>(`/admin/tournaments/${id}/email-limit/`, {
+      daily_email_limit,
+    }),
+  // Newest first.
+  requests: () => api.get<AdminTournamentRequest[]>("/admin/tournaments/requests/"),
+  /** `daily_email_limit` only for an email_limit request, to approve another amount than asked. */
+  approveRequest: (requestId: number, body: { daily_email_limit?: number } = {}) =>
+    api.post<AdminTournamentRequest>(`/admin/tournaments/requests/${requestId}/approve/`, body),
+  declineRequest: (requestId: number, reason: string) =>
+    api.post<AdminTournamentRequest>(`/admin/tournaments/requests/${requestId}/decline/`, {
+      reason,
     }),
 };
 
@@ -2231,10 +2255,12 @@ export interface AdminEmail {
   created_at: string;
   // Null while it's queued.
   finished_at: string | null;
-  // Null for an account email, as are the sender, invite, and form.
+  // The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
   tournament_id: number | null;
   tournament_name: string | null;
-  // Null too once the sender's account is deleted.
+  // Whether the tournament's staff sent it, rather than NEXUS.
+  from_tournament: boolean;
+  // Null when NEXUS sent it, as are the invite and form, and once the sender's account is deleted.
   sender_id: number | null;
   sender_name: string | null;
   join_code: string | null;

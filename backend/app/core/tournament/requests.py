@@ -12,8 +12,9 @@ from app.core.tournament.audit import (
     log_action,
 )
 from app.core.tournament.email_quota import daily_email_limit
+from app.core.tournament.permissions import MANAGE_TOURNAMENT, users_with_permission
 from app.models.models import Tournament, TournamentRequest, User, utcnow
-from app.services.email_service import tournament_request_decision
+from app.services.email_service import tournament_request_decision, tournament_verified
 
 
 def get_pending_request_or_404(db: Session, request_id: int) -> TournamentRequest:
@@ -48,9 +49,12 @@ def _pending_request(db: Session, tournament_id: int, kind: str) -> TournamentRe
 
 
 def _close_request(db: Session, request: TournamentRequest, admin: User) -> None:
-    """Records who decided the request and emails whoever made it. Does not commit."""
+    """Records who decided the request. Does not commit."""
     request.reviewed_by_id = admin.id
     request.reviewed_at = utcnow()
+
+
+def _email_decision(db: Session, request: TournamentRequest) -> None:
     if request.requested_by is not None:
         email = tournament_request_decision(
             tournament_display_name(request.tournament),
@@ -59,11 +63,13 @@ def _close_request(db: Session, request: TournamentRequest, admin: User) -> None
             approved_limit=request.approved_limit,
             decline_reason=request.decline_reason,
         )
-        queue_email(db, request.requested_by.email, email)
+        queue_email(db, request.requested_by.email, email, tournament_id=request.tournament_id)
 
 
 def set_verified(db: Session, tournament: Tournament, is_verified: bool, admin: User) -> None:
-    """Verifying also approves a pending verification request. Does not commit."""
+    """Verifying also approves a pending verification request, and emails everyone who can manage
+    the tournament if it wasn't verified before. Does not commit."""
+    newly_verified = is_verified and not tournament.is_verified
     tournament.is_verified = is_verified
     log_action(
         db,
@@ -78,6 +84,10 @@ def set_verified(db: Session, tournament: Tournament, is_verified: bool, admin: 
     if request is not None:
         request.status = "approved"
         _close_request(db, request, admin)
+    if newly_verified:
+        email = tournament_verified(tournament_display_name(tournament), tournament.id)
+        for user in users_with_permission(db, tournament, MANAGE_TOURNAMENT):
+            queue_email(db, user.email, email, tournament_id=tournament.id)
 
 
 def set_email_limit(
@@ -110,6 +120,7 @@ def set_email_limit(
         request.status = "approved"
         request.approved_limit = after
         _close_request(db, request, admin)
+        _email_decision(db, request)
 
 
 def decline_request(db: Session, request: TournamentRequest, reason: str, admin: User) -> None:
@@ -126,3 +137,4 @@ def decline_request(db: Session, request: TournamentRequest, reason: str, admin:
         extra_data={"kind": request.kind, "reason": reason},
     )
     _close_request(db, request, admin)
+    _email_decision(db, request)

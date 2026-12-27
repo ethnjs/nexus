@@ -1,6 +1,7 @@
 """How much email a tournament can send. Only verified tournaments can send any, up to their limit
 every 24 hours, counted from their rows in the email outbox. Account email isn't a tournament's."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -46,17 +47,29 @@ class EmailQuota:
         )
 
 
-def _counted(db: Session, tournament_id: int) -> Query[OutboxEmail]:
-    # A skipped email never reached SES.
+def _counted(db: Session, tournament_ids: Sequence[int]) -> Query[OutboxEmail]:
+    # A skipped email never reached SES, and one that isn't unsolicited is NEXUS's own, about the
+    # tournament.
     return db.query(OutboxEmail).filter(
-        OutboxEmail.tournament_id == tournament_id,
+        OutboxEmail.tournament_id.in_(tournament_ids),
+        OutboxEmail.unsolicited,
         OutboxEmail.status != "skipped",
         OutboxEmail.created_at > utcnow() - WINDOW,
     )
 
 
+def emails_used(db: Session, tournament_ids: Sequence[int]) -> dict[int, int]:
+    """How many of each tournament's emails count now. One with none is left out."""
+    rows = (
+        _counted(db, tournament_ids)
+        .with_entities(OutboxEmail.tournament_id, func.count())
+        .group_by(OutboxEmail.tournament_id)
+    )
+    return {id_: count for id_, count in rows if id_ is not None}
+
+
 def email_quota(db: Session, tournament: Tournament) -> EmailQuota:
-    return EmailQuota(daily_email_limit(tournament), _counted(db, tournament.id).count())
+    return EmailQuota(daily_email_limit(tournament), _counted(db, [tournament.id]).count())
 
 
 def lock_email_quota(db: Session, tournament: Tournament) -> EmailQuota:
@@ -85,7 +98,7 @@ def require_quota(db: Session, quota: EmailQuota, queued: int) -> None:
 def next_freed(db: Session, tournament_id: int) -> tuple[datetime, int] | None:
     """When the oldest counted emails stop counting, and how many do. Emails queued within a
     minute of each other, as one request's are, count as freed together."""
-    counted = _counted(db, tournament_id)
+    counted = _counted(db, [tournament_id])
     oldest = counted.with_entities(func.min(OutboxEmail.created_at)).scalar()
     if oldest is None:
         return None

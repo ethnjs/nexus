@@ -11,6 +11,7 @@ import {
   type TournamentRequestKind,
   tournamentsApi,
 } from "@/lib/api";
+import { emailLimitError } from "@/lib/emailLimit";
 
 const textStyle = {
   fontFamily: "var(--font-sans)",
@@ -18,8 +19,6 @@ const textStyle = {
   color: "var(--color-text-secondary)",
 } as const;
 
-// The backend's cap: NEXUS's own daily quota.
-const MAX_LIMIT = 50_000;
 const MAX_NOTE = 2000;
 
 /** Asks NEXUS admins to verify the tournament, or to let it send more email. */
@@ -47,8 +46,8 @@ export function TournamentRequestModal({
     const limit = Number(amount);
     const problems: typeof errors = {};
     if (!note.trim()) problems.note = "Cannot be empty.";
-    if (!verifying && !(limit > currentLimit && limit <= MAX_LIMIT))
-      problems.amount = `Enter a number from ${(currentLimit + 1).toLocaleString()} to ${MAX_LIMIT.toLocaleString()}.`;
+    const amountProblem = verifying ? undefined : emailLimitError(limit, currentLimit + 1);
+    if (amountProblem) problems.amount = amountProblem;
     setErrors(problems);
     setError(undefined);
     if (Object.keys(problems).length > 0) return;

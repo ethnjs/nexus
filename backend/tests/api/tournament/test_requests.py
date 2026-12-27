@@ -2,8 +2,15 @@
 
 import pytest
 
-from app.models.models import AuditLogEntry, TournamentRequest
-from tests.conftest import login, sent_emails
+from app.models.models import (
+    AuditLogEntry,
+    TournamentMembership,
+    TournamentRequest,
+    TournamentRole,
+    TournamentTrackAssignment,
+    utcnow,
+)
+from tests.conftest import login, new_user, sent_emails
 
 VERIFY = {"kind": "verification", "note": "Our site is example.org"}
 
@@ -121,6 +128,62 @@ def test_verifying_directly_approves_the_pending_request(
     assert request.status == "approved"
 
 
+def test_verifying_emails_everyone_who_manages_the_tournament(
+    client, admin_user, td_user, other_user, td_tournament, db, mock_send_email
+):
+    def join(user, permissions, accepted_at):
+        role = TournamentRole(
+            tournament_id=td_tournament.id, label=user.email, rank=10, permissions=permissions
+        )
+        membership = TournamentMembership(
+            user_id=user.id,
+            tournament_id=td_tournament.id,
+            source="manual",
+            accepted_at=accepted_at,
+        )
+        membership.track_assignments = [
+            TournamentTrackAssignment(role=role, is_tournament_wide=True)
+        ]
+        db.add(membership)
+
+    users = [other_user]
+    for name in ("helper", "invited"):
+        users.append(new_user(email=f"{name}@test.com", role="user", status="active"))
+    db.add_all(users)
+    db.flush()
+    join(users[0], ["manage_tournament"], utcnow())
+    join(users[1], ["manage_events"], utcnow())
+    join(users[2], ["manage_tournament"], None)
+    db.commit()
+    login(client, "admin@test.com", "adminpass")
+    mock_send_email.reset_mock()
+
+    url = f"/admin/tournaments/{td_tournament.id}/verify/"
+    client.patch(url, json={"is_verified": True})
+    client.patch(url, json={"is_verified": True})
+
+    assert sorted(to for to, _ in sent_emails(mock_send_email)) == ["other@test.com", "td@test.com"]
+    logged = client.get("/admin/emails/").json()["items"][:2]
+    assert {row["kind"] for row in logged} == {"tournament_verified"}
+    assert {row["tournament_id"] for row in logged} == {td_tournament.id}
+    assert not any(row["from_tournament"] for row in logged)
+
+
+def test_nexus_emails_reach_unverified_tournaments_and_dont_count(
+    client, admin_user, td_user, td_tournament, db, mock_send_email
+):
+    request = _pending(db, td_tournament, td_user)
+    login(client, "admin@test.com", "adminpass")
+    mock_send_email.reset_mock()
+    client.post(f"/admin/tournaments/requests/{request.id}/decline/", json={"reason": "No website"})
+
+    assert [to for to, _ in sent_emails(mock_send_email)] == ["td@test.com"]
+    logged = client.get("/admin/emails/").json()["items"][0]
+    assert (logged["tournament_id"], logged["status"]) == (td_tournament.id, "sent")
+    rows = {t["id"]: t for t in client.get("/admin/tournaments/").json()}
+    assert rows[td_tournament.id]["emails_used"] == 0
+
+
 def test_decline_then_ask_again(client, admin_user, td_user, td_tournament, db, mock_send_email):
     request = _pending(db, td_tournament, td_user)
     login(client, "admin@test.com", "adminpass")
@@ -148,7 +211,7 @@ def test_approve_email_limit(client, admin_user, td_user, td_tournament, db, bod
     response = client.post(url, json=body)
     assert response.status_code == 200
     assert response.json()["approved_limit"] == approved
-    assert response.json()["current_limit"] == approved
+    assert response.json()["tournament"]["daily_email_limit"] == approved
 
 
 def test_approve_email_limit_needs_a_verified_tournament(

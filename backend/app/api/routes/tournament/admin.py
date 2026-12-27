@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 from app.api.routes.tournament import _serialize
 from app.core.auth import require_admin
 from app.core.tournament import get_tournament, require_not_archived, tournament_counts
-from app.core.tournament.email_quota import daily_email_limit
+from app.core.tournament.email_quota import daily_email_limit, emails_used
 from app.core.tournament.requests import (
     decline_request,
     get_pending_request_or_404,
@@ -35,6 +35,24 @@ class VerifyRequest(BaseModel):
     is_verified: bool
 
 
+def _serialize_for_admin(
+    db: Session, tournaments: list[Tournament]
+) -> dict[int, AdminTournamentRead]:
+    ids = [t.id for t in tournaments]
+    counts = tournament_counts(db, ids)
+    used = emails_used(db, ids)
+    return {
+        t.id: AdminTournamentRead(
+            **counts[t.id],
+            **_serialize(t),
+            owner=t.owner,
+            daily_email_limit=daily_email_limit(t),
+            emails_used=used.get(t.id, 0),
+        )
+        for t in tournaments
+    }
+
+
 # ---------------------------------------------------------------------------
 # GET /admin/tournaments/ — platform admin only (global list)
 # ---------------------------------------------------------------------------
@@ -45,9 +63,9 @@ def list_all_tournaments(
 ):
     """List every tournament, regardless of membership. Admin only.
 
-    Carries the owner and the event/volunteer counts so the admin table can
+    Carries the owner and the event, volunteer, and email counts so the admin table can
     judge a tournament without opening it. Owner and tracks are eager-loaded
-    and the counts come from two grouped queries, so the response costs a
+    and the counts come from three grouped queries, so the response costs a
     fixed number of queries no matter how many tournaments exist.
     """
     tournaments = (
@@ -56,10 +74,7 @@ def list_all_tournaments(
         .order_by(Tournament.created_at.desc())
         .all()
     )
-    counts = tournament_counts(db, [t.id for t in tournaments])
-    return [
-        AdminTournamentRead(**counts[t.id], **_serialize(t), owner=t.owner) for t in tournaments
-    ]
+    return list(_serialize_for_admin(db, tournaments).values())
 
 
 @router.patch("/{tournament_id}/verify/")
@@ -69,8 +84,8 @@ def set_tournament_verified(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    """Verify a tournament, which approves its pending verification request, or undo that. Admin
-    only."""
+    """Verify a tournament, or undo that. Verifying approves its pending verification request and
+    emails everyone who can manage the tournament. Admin only."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
     set_verified(db, tournament, payload.is_verified, current_user)
@@ -97,14 +112,11 @@ def update_email_limit(
 def _serialize_requests(
     db: Session, requests: list[TournamentRequest]
 ) -> list[AdminTournamentRequestRead]:
-    counts = tournament_counts(db, [r.tournament_id for r in requests])
+    tournaments = _serialize_for_admin(db, [r.tournament for r in requests])
     return [
         AdminTournamentRequestRead(
             **TournamentRequestRead.model_validate(r).model_dump(),
-            tournament=AdminTournamentRead(
-                **counts[r.tournament_id], **_serialize(r.tournament), owner=r.tournament.owner
-            ),
-            current_limit=daily_email_limit(r.tournament),
+            tournament=tournaments[r.tournament_id],
             requested_by=r.requested_by,
             reviewed_by=r.reviewed_by,
         )
@@ -144,7 +156,8 @@ def approve_tournament_request(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ) -> AdminTournamentRequestRead:
-    """Approve a request, and email whoever made it. Admin only."""
+    """Approve a request. Emails whoever asked for a higher limit, or for verification, everyone
+    who can manage the tournament. Admin only."""
     request = get_pending_request_or_404(db, request_id)
     tournament = request.tournament
     require_not_archived(tournament)

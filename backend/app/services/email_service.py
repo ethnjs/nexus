@@ -56,6 +56,7 @@ type EmailKind = Literal[
     "password_set",
     "tournament_request",
     "tournament_request_decision",
+    "tournament_verified",
     "tournament_invite",
     "member_invitation",
 ]
@@ -599,7 +600,7 @@ def tournament_request_notice(
         heading=heading,
         paragraphs=[ask, (_Bold("Their note:"), note)],
         cta_label="Review requests",
-        cta_url=_cta_url("/dashboard/admin/tournaments"),
+        cta_url=_cta_url("/dashboard/admin/tournaments?tab=requests"),
         footnote="You're receiving this because you're a NEXUS admin.",
     )
 
@@ -612,7 +613,8 @@ def tournament_request_decision(
     approved_limit: int | None = None,
     decline_reason: str | None = None,
 ) -> Email:
-    """To whoever made the request. Declined when there's a `decline_reason`."""
+    """To whoever made the request, unless it's an approved verification, which sends
+    `tournament_verified` instead. Declined when there's a `decline_reason`."""
     subject_line = "verification" if kind == "verification" else "email limit"
     paragraphs: list[_Paragraph]
     if decline_reason is not None:
@@ -621,9 +623,6 @@ def tournament_request_decision(
             (_Bold("Reason:"), decline_reason),
             "You can send another request from the tournament's settings.",
         ]
-    elif kind == "verification":
-        heading = f"{tournament_name} is verified"
-        paragraphs = [f"{tournament_name} can now email invites and invite people from imports."]
     else:
         heading = f"{tournament_name} can send more email"
         paragraphs = [
@@ -634,6 +633,20 @@ def tournament_request_decision(
         subject=heading,
         heading=heading,
         paragraphs=paragraphs,
+        cta_label="Open settings",
+        cta_url=_cta_url(f"/dashboard/tournaments/{tournament_id}/settings/general"),
+        footnote=f"If you have questions, {_CONTACT_SUPPORT}.",
+    )
+
+
+def tournament_verified(tournament_name: str, tournament_id: int) -> Email:
+    """To everyone who can manage the tournament."""
+    heading = f"{tournament_name} is verified"
+    return Email(
+        kind="tournament_verified",
+        subject=heading,
+        heading=heading,
+        paragraphs=[f"{tournament_name} can now email invites and invite people from imports."],
         cta_label="Open settings",
         cta_url=_cta_url(f"/dashboard/tournaments/{tournament_id}/settings/general"),
         footnote=f"If you have questions, {_CONTACT_SUPPORT}.",

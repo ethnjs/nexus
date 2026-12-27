@@ -20,6 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from fastapi import Depends, HTTPException, Query, status
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import get_current_user
@@ -27,7 +28,7 @@ from app.core.tournament.memberships import has_any_membership
 from app.db.session import get_db
 
 if TYPE_CHECKING:
-    from app.models.models import User
+    from app.models.models import Tournament, User
 
 
 # ---------------------------------------------------------------------------
@@ -235,6 +236,38 @@ def has_permission(
 ) -> bool:
     """Return True if the user holds `permission` in `tournament_id`."""
     return permission in get_user_permissions(user, tournament_id, db)
+
+
+def users_with_permission(db: Session, tournament: Tournament, permission: str) -> list[User]:
+    """The tournament's owner and accepted members whose roles hold `permission`, active accounts
+    only. Leaves out site admins, who hold every permission everywhere."""
+    from app.models.models import (
+        TournamentMembership,
+        TournamentRole,
+        TournamentTrackAssignment,
+        User,
+    )
+
+    roles = db.query(TournamentRole).filter(TournamentRole.tournament_id == tournament.id)
+    role_ids = [role.id for role in roles if permission in (role.permissions or [])]
+    holders = (
+        select(TournamentMembership.user_id)
+        .join(
+            TournamentTrackAssignment,
+            TournamentTrackAssignment.membership_id == TournamentMembership.id,
+        )
+        .where(
+            TournamentMembership.tournament_id == tournament.id,
+            TournamentMembership.accepted_at.isnot(None),
+            TournamentTrackAssignment.role_id.in_(role_ids),
+        )
+    )
+    return (
+        db.query(User)
+        .filter(or_(User.id == tournament.owner_id, User.id.in_(holders)), User.status == "active")
+        .order_by(User.id)
+        .all()
+    )
 
 
 def get_highest_rank(

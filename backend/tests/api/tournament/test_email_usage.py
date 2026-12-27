@@ -132,3 +132,31 @@ def test_usage_needs_a_permission_that_sends_or_manages(
     grant_role(db, td_tournament, other_user, "Volunteer")
     login(client, "other@test.com", "otherpass")
     assert client.get(f"/tournaments/{td_tournament.id}/email-usage/").status_code == 403
+
+
+def test_admin_list_counts_each_tournaments_email(
+    client, admin_user, td_tournament, other_tournament, db
+):
+    td_tournament.daily_email_limit = 800
+    for status, age in [("sent", 1), ("failed", 1), ("skipped", 1), ("sent", 25)]:
+        db.add(
+            OutboxEmail(
+                tournament_id=td_tournament.id,
+                to_email="a@example.com",
+                subject="Invite",
+                priority=1,
+                unsolicited=True,
+                status=status,
+                next_attempt_at=utcnow(),
+                expires_at=utcnow(),
+                created_at=utcnow() - timedelta(hours=age),
+            )
+        )
+    db.commit()
+    login(client, "admin@test.com", "adminpass")
+    rows = {t["id"]: t for t in client.get("/admin/tournaments/").json()}
+    listed = [
+        (rows[t.id]["emails_used"], rows[t.id]["daily_email_limit"])
+        for t in (td_tournament, other_tournament)
+    ]
+    assert listed == [(2, 800), (0, 500)]

@@ -217,14 +217,15 @@ class OutboxEmail(Base):
     verification_token_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("verification_tokens.id", ondelete="CASCADE"), index=True
     )
-    # The audit entry the drain writes once the email is sent or fails, for invites and imports:
-    # {"action", "target_type", "target_id", "extra_data"}.
+    # The tournament that sent it (`unsolicited`), or that NEXUS's own email is about.
     tournament_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), index=True
     )
     actor_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL")
     )
+    # The audit entry the drain writes once the email is sent or fails, for invites and imports:
+    # {"action", "target_type", "target_id", "extra_data"}.
     audit: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     __table_args__ = (

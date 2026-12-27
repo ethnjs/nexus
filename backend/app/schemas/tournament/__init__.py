@@ -294,3 +294,6 @@ class AdminTournamentRead(TournamentRead):
     owner: UserSlimResponse | None = None
     event_count: int
     volunteer_count: int
+    # Emails it can send every 24 hours, and how many count toward that now.
+    daily_email_limit: int
+    emails_used: int

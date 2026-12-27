@@ -126,9 +126,11 @@ def queue_email(
     email_code: EmailCode | None = None,
     link_token: str | None = None,
     audit: OutboxAudit | None = None,
+    tournament_id: int | None = None,
 ) -> bool:
     """Adds `email` to the outbox in the caller's transaction, which must commit for it to go out.
-    Pass the code's challenge or the link's raw token so the email is dropped once that's dead.
+    Pass the code's challenge or the link's raw token so the email is dropped once that's dead,
+    and `tournament_id` for NEXUS's own email about a tournament, which `audit` has already.
     Returns False when the address bounced (or complained, for an invite): the email is then
     recorded as skipped, and `audit`'s entry is written as failed straight away."""
     suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
@@ -186,7 +188,7 @@ def queue_email(
             expires_at=expires_at,
             email_code_id=email_code.id if email_code is not None else None,
             verification_token_id=token_id,
-            tournament_id=audit.tournament_id if audit is not None else None,
+            tournament_id=audit.tournament_id if audit is not None else tournament_id,
             actor_id=audit.actor_id if audit is not None else None,
             audit=_audit_json(audit) if audit is not None else None,
         )
@@ -254,7 +256,7 @@ def _dead(
     suppression = blocking_suppression(db, row.to_email, unsolicited=row.unsolicited)
     if suppression is not None:
         return "skipped", f"The address {_SUPPRESSED[suppression.reason]} while the email waited"
-    if row.tournament_id is not None:
+    if row.unsolicited and row.tournament_id is not None:
         tournament = db.get(Tournament, row.tournament_id)
         if tournament is None or not tournament.is_verified:
             return "skipped", "The tournament stopped being verified before the email was sent"

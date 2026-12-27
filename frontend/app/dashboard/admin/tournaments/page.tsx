@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { AdminOwnerCell, ownerName } from "@/components/admin/AdminOwnerCell";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
+import { ManageTournamentModal } from "@/components/admin/ManageTournamentModal";
+import { TournamentRequests } from "@/components/admin/TournamentRequests";
+import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
 import { seasonsOf, tournamentFilterFields } from "@/components/tournament/tournamentFilterFields";
 import { Badge } from "@/components/ui/Badge";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
@@ -13,15 +17,24 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
 import { HoverCard } from "@/components/ui/HoverCard";
-import { IconArchive, IconRestore, IconSearch, IconTrash, IconTrophy } from "@/components/ui/Icons";
+import {
+  IconArchive,
+  IconRestore,
+  IconSearch,
+  IconShield,
+  IconTrash,
+  IconTrophy,
+} from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SortButton } from "@/components/ui/SortButton";
 import { SortModal } from "@/components/ui/SortModal";
 import table from "@/components/ui/Table.module.css";
+import { TabStrip } from "@/components/ui/TabStrip";
 import {
   type AdminTournament,
+  type AdminTournamentRequest,
   ApiError,
   adminTournamentsApi,
   type FilterGroup,
@@ -53,6 +66,7 @@ import {
 } from "@/lib/tournamentSort";
 import { useActionToast } from "@/lib/useActionToast";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
+import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
 import { useStepUp } from "@/lib/useStepUp";
 
 // Fixed px wherever the content has a known maximum — a formatted date range,
@@ -70,15 +84,16 @@ const COLUMNS = [
   "88px", // division
   "76px", // members
   "68px", // events
+  "96px", // emails
   "128px", // status
   "88px", // created
-  "76px", // actions
+  "108px", // actions
 ].join(" ");
 
 // Sum of the track floors. The card scrolls horizontally rather than letting
-// thirteen columns crush each other — every cell here has a legible minimum
+// fourteen columns crush each other — every cell here has a legible minimum
 // and none of them truncate usefully.
-const MIN_TABLE_WIDTH = 1470;
+const MIN_TABLE_WIDTH = 1610;
 
 // Mono is for data you compare down a column — the counts. Everything that
 // reads as prose (owner, venue, dates) is sans, per the app's font split.
@@ -205,12 +220,14 @@ function divisionVariant(division: string) {
 function TournamentRow({
   tournament,
   onOpenOwner,
+  onManage,
   onArchive,
   onUnarchive,
   onDelete,
 }: {
   tournament: AdminTournament;
   onOpenOwner: (userId: number) => void;
+  onManage: () => void;
   onArchive: () => void;
   onUnarchive: () => void;
   onDelete: () => void;
@@ -244,19 +261,22 @@ function TournamentRow({
       title="Open in a new tab"
       style={{ cursor: "pointer" }}
     >
-      <span
-        style={{
-          fontFamily: "var(--font-sans)",
-          fontSize: "13px",
-          fontWeight: 500,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          minWidth: 0,
-        }}
-        title={tournament.name}
-      >
-        {tournamentDisplayName(tournament)}
+      <span style={{ display: "flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
+        <span
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: "13px",
+            fontWeight: 500,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+            minWidth: 0,
+          }}
+          title={tournament.name}
+        >
+          {tournamentDisplayName(tournament)}
+        </span>
+        {tournament.is_verified && <TournamentVerifiedIcon />}
       </span>
 
       <AdminOwnerCell owner={tournament.owner} onOpen={onOpenOwner} />
@@ -301,14 +321,18 @@ function TournamentRow({
 
       <span style={NUM_CELL}>{tournament.volunteer_count}</span>
       <span style={NUM_CELL}>{tournament.event_count}</span>
+      <span style={NUM_CELL} title="Used in the last 24 hours, of its limit">
+        {tournament.is_verified
+          ? `${tournament.emails_used.toLocaleString()}/${tournament.daily_email_limit.toLocaleString()}`
+          : "—"}
+      </span>
 
       {/* Active was previously implied by the absence of an Archived badge,
           which left the cell blank for most rows. It's a state, so it says so. */}
-      <span style={{ display: "flex", gap: "3px", justifyContent: "center", flexWrap: "wrap" }}>
+      <span style={{ display: "flex", justifyContent: "center" }}>
         <Badge variant={tournament.is_archived ? "removed" : "confirmed"}>
           {tournament.is_archived ? "Archived" : "Active"}
         </Badge>
-        {tournament.is_verified && <Badge variant="assigned">Verified</Badge>}
       </span>
 
       {/* Relative is what an admin actually reads this for ("made last week");
@@ -343,6 +367,21 @@ function TournamentRow({
       </HoverCard>
 
       <div style={{ display: "flex", justifyContent: "center", gap: "4px" }}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          iconOnly
+          disabled={tournament.is_archived}
+          title={
+            tournament.is_archived
+              ? "Unarchive it to change its verification or email limit"
+              : "Verification and email limit"
+          }
+          onClick={onManage}
+        >
+          <IconShield size={13} />
+        </Button>
         {tournament.is_archived ? (
           <Button
             type="button"
@@ -381,7 +420,7 @@ function TournamentRow({
   );
 }
 
-export default function AdminTournamentsPage() {
+function AllTournaments({ onReviewed }: { onReviewed: () => void }) {
   const [tournaments, setTournaments] = useState<AdminTournament[] | null>(null);
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState("");
@@ -397,6 +436,7 @@ export default function AdminTournamentsPage() {
   const [ownerUserId, setOwnerUserId] = useState<number | null>(null);
   const { setPanel, clearPanel } = useSetLayoutPanel();
 
+  const [manageTarget, setManageTarget] = useState<AdminTournament | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<AdminTournament | null>(null);
   const [unarchiveTarget, setUnarchiveTarget] = useState<AdminTournament | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminTournament | null>(null);
@@ -467,7 +507,6 @@ export default function AdminTournamentsPage() {
 
   return (
     <>
-      <PageHeader heading="Tournaments" />
       {stepUpModal}
 
       {loadError && (
@@ -563,6 +602,7 @@ export default function AdminTournamentsPage() {
               <span style={{ textAlign: "center" }}>Division</span>
               <span style={{ textAlign: "center" }}>Members</span>
               <span style={{ textAlign: "center" }}>Events</span>
+              <span style={{ textAlign: "center" }}>Emails</span>
               <span style={{ textAlign: "center" }}>Status</span>
               <span style={{ textAlign: "center" }}>Created</span>
               <span style={{ textAlign: "center" }}>Actions</span>
@@ -573,6 +613,7 @@ export default function AdminTournamentsPage() {
                 key={t.id}
                 tournament={t}
                 onOpenOwner={setOwnerUserId}
+                onManage={() => setManageTarget(t)}
                 onArchive={() => setArchiveTarget(t)}
                 onUnarchive={() => setUnarchiveTarget(t)}
                 onDelete={() => setDeleteTarget(t)}
@@ -580,6 +621,17 @@ export default function AdminTournamentsPage() {
             ))}
           </div>
         </Card>
+      )}
+
+      {manageTarget && (
+        <ManageTournamentModal
+          tournament={manageTarget}
+          onSaved={(changes) => {
+            replaceRow({ id: manageTarget.id, ...changes });
+            onReviewed();
+          }}
+          onClose={() => setManageTarget(null)}
+        />
       )}
 
       {archiveTarget && (
@@ -645,5 +697,58 @@ export default function AdminTournamentsPage() {
         />
       )}
     </>
+  );
+}
+
+type Tab = "all" | "requests";
+
+function AdminTournaments() {
+  const [tab, setTab] = useState<Tab>(
+    useSearchParams().get("tab") === "requests" ? "requests" : "all",
+  );
+  const [requests, setRequests] = useState<AdminTournamentRequest[] | null>(null);
+  const [error, setError] = useState<string>();
+
+  const loadRequests = useCallback(() => {
+    adminTournamentsApi
+      .requests()
+      .then((loaded) => {
+        setRequests(loaded);
+        setError(undefined);
+      })
+      .catch((err: unknown) =>
+        setError(err instanceof ApiError ? err.message : "Couldn't load requests."),
+      );
+  }, []);
+  useEffect(loadRequests, [loadRequests]);
+  useRefetchOnFocus(loadRequests);
+
+  const pending = requests?.filter((r) => r.status === "pending").length ?? 0;
+
+  return (
+    <>
+      <PageHeader heading="Tournaments" />
+      <TabStrip<Tab>
+        tabs={[
+          { key: "all", label: "All" },
+          { key: "requests", label: pending > 0 ? `Requests (${pending})` : "Requests" },
+        ]}
+        activeKey={tab}
+        onChange={setTab}
+      />
+      {tab === "all" ? (
+        <AllTournaments onReviewed={loadRequests} />
+      ) : (
+        <TournamentRequests requests={requests} error={error} onReviewed={loadRequests} />
+      )}
+    </>
+  );
+}
+
+export default function AdminTournamentsPage() {
+  return (
+    <Suspense>
+      <AdminTournaments />
+    </Suspense>
   );
 }

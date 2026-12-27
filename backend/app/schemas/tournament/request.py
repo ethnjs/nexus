@@ -46,8 +46,6 @@ class TournamentRequestRead(BaseModel):
 
 class AdminTournamentRequestRead(TournamentRequestRead):
     tournament: AdminTournamentRead
-    # The tournament's limit now, not when it was requested.
-    current_limit: int
     # Null once their account is deleted.
     requested_by: UserSlimResponse | None
     reviewed_by: UserSlimResponse | None

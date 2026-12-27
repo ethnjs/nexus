@@ -97,6 +97,6 @@ def create_request(
         request.requested_limit,
     )
     for admin in db.query(User).filter(User.role == "admin", User.status == "active"):
-        queue_email(db, admin.email, email)
+        queue_email(db, admin.email, email, tournament_id=tournament_id)
     db.commit()
     return request

@@ -46,6 +46,7 @@ def test_lists_account_and_tournament_emails(client, db, admin_user, td_user, td
     assert (invite["kind"], invite["status"]) == ("tournament_invite", "sent")
     assert (invite["sender_id"], invite["sender_name"]) == (td_user.id, "TD User")
     assert invite["tournament_id"] == td_tournament.id
+    assert (invite["from_tournament"], sign_in["from_tournament"]) == (True, False)
     assert (invite["join_code"], invite["join_code_label"]) == (code["code"], "Staff")
     assert (bad["status"], bad["error"]) == ("skipped", "The address had already bounced")
 
