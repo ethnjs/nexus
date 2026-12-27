@@ -11,7 +11,6 @@ from app.core.saved_filters import (
 )
 from app.core.tournament import get_tournament
 from app.core.tournament.display_config import known_filter_keys, roster_check, surface_base
-from app.core.tournament.memberships import get_membership_by_user
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
@@ -40,14 +39,6 @@ def _filter_keys(surface: str) -> frozenset[str]:
     return keys
 
 
-def _require_membership(db: Session, tournament_id: int, user: User) -> None:
-    if not get_membership_by_user(db, tournament_id, user.id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Join this tournament to save filters",
-        )
-
-
 @router.get("/", response_model=list[SavedFilterRead])
 def list_my_saved_filters(
     tournament_id: int,
@@ -71,7 +62,6 @@ def create_my_saved_filter(
     ),
 ):
     get_tournament(tournament_id, db)
-    _require_membership(db, tournament_id, current_user)
     keys = _filter_keys(payload.surface)
     return create_saved_filter(
         db, current_user.id, tournament_id, payload, keys, roster_check(payload.surface)

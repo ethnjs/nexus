@@ -433,7 +433,7 @@ class User(Base):
     dietary_restriction: Mapped[str | None] = mapped_column(String(500))
 
     # This user's UI config for surfaces outside any tournament, keyed by
-    # surface like TournamentMembership.display_config.
+    # surface like TournamentDisplayConfig.config.
     display_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1008,19 +1008,6 @@ class TournamentMembership(Base):
 
     notes: Mapped[str | None] = mapped_column(Text)
 
-    # This member's own UI config for the tournament's member-facing surfaces,
-    # keyed by surface — {"members_table": {"columns": [...], "filter": {...},
-    # "sort": {...}}, "members_panel": {"hidden": ["track:3"], ...}}. Per
-    # viewer, not per tournament: two coordinators looking at the same roster
-    # each keep their own columns, filters and sort order instead of
-    # overwriting each other. Hidden-item strings are namespaced (track:,
-    # lunch_category:, event_pref:, field_key:) so one list covers all four
-    # kinds. No search/filtering on this, so a JSON column beats a table.
-    # Unknown surface keys and unknown namespaces are ignored on read, never
-    # an error — a deleted track leaves a dangling "track:3" behind and that
-    # must not 500 the members page.
-    display_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -1389,6 +1376,25 @@ class TournamentExportPreset(Base):
     __table_args__ = (
         UniqueConstraint("tournament_id", "name", name="uq_tournament_export_preset_name"),
     )
+
+
+# ---------------------------------------------------------------------------
+# TournamentDisplayConfig — one viewer's UI config for a tournament's surfaces,
+# keyed by surface: {"members_table": {"columns": [...], "filter": {...}}}.
+# Kept off TournamentMembership because site admins use a tournament without
+# joining it. Unknown surfaces and namespaces are ignored on read: a deleted
+# track leaves a dangling "track:3" behind.
+# ---------------------------------------------------------------------------
+class TournamentDisplayConfig(Base):
+    __tablename__ = "tournament_display_configs"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    tournament_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
 
 # ---------------------------------------------------------------------------

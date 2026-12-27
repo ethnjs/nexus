@@ -113,9 +113,8 @@ def test_put_display_config_saves_valid_config(client, td_user, td_tournament):
     assert follow_up.json() == saved
 
 
-def test_display_config_is_per_member(client, td_user, other_user, td_tournament, db):
-    """The whole point of the move: two coordinators on the same roster each
-    keep their own columns instead of overwriting each other."""
+def test_display_config_is_per_viewer(client, td_user, other_user, td_tournament, db):
+    """Two coordinators on the same roster each keep their own columns."""
     grant_role(db, td_tournament, other_user, "Tournament Director")
     login(client, "td@test.com", "tdpass")
     client.put(
@@ -133,6 +132,20 @@ def test_display_config_is_per_member(client, td_user, other_user, td_tournament
     login(client, "td@test.com", "tdpass")
     saved = client.get(f"/tournaments/{td_tournament.id}/display-config/").json()
     assert saved["members_table"]["columns"] == ["email"]
+
+
+def test_admin_who_never_joined_keeps_their_own_config(client, admin_user, td_user, td_tournament):
+    login(client, "admin@test.com", "adminpass")
+    base = f"/tournaments/{td_tournament.id}"
+    for hidden in (["contact"], ["email"]):
+        payload = {"assignment_card": {"hidden": hidden}}
+        response = client.put(f"{base}/display-config/", json=payload)
+        assert response.status_code == 200, response.json()
+        saved = client.get(f"{base}/display-config/").json()
+        assert saved["assignment_card"]["hidden"] == hidden
+
+    login(client, "td@test.com", "tdpass")
+    assert client.get(f"{base}/display-config/").json() == {}
 
 
 ROLE_AND_TRACK = _filter(_cond("role", "3"), _cond("track", "confirmed", group="7"))

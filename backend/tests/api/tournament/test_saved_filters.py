@@ -167,6 +167,12 @@ def test_delete_removes_it(client, td_user, td_tournament, db):
     assert db.get(SavedFilter, saved["id"]) is None
 
 
+def test_admin_who_never_joined_can_save_filters(client, admin_user, td_tournament):
+    login(client, "admin@test.com", "adminpass")
+    saved = _create(client, td_tournament.id)
+    assert [s["id"] for s in client.get(_url(td_tournament.id)).json()] == [saved["id"]]
+
+
 def test_another_viewers_filter_is_404(client, td_user, other_user, td_tournament, db):
     login(client, "td@test.com", "tdpass")
     saved = _create(client, td_tournament.id)

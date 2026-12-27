@@ -1,14 +1,17 @@
-"""Shared constants for the per-member display_config JSON column (see
-TASK.md Phase 3). Surface keys name a UI location; namespaced strings in a
-surface's `hidden` list each identify one hideable item, e.g. "track:3".
+"""Shared constants for the per-viewer display config (TournamentDisplayConfig).
+Surface keys name a UI location; namespaced strings in a surface's `hidden` list each
+identify one hideable item, e.g. "track:3".
 
-Kept here (not inline in the route) so 3.3's apply-the-config step reuses the
-same known sets rather than redefining them."""
+Kept here (not inline in the route) so apply_display_config reuses the same
+known sets rather than redefining them."""
 
 import re
 
+from sqlalchemy.orm import Session
+
 from app.core.filter_conditions import ConditionCheck
 from app.core.tournament.audit_filters import ACTIVITY_FILTER_KEYS, EMAIL_FILTER_KEYS
+from app.models.models import TournamentDisplayConfig
 
 MEMBERS_PANEL = "members_panel"
 MEMBERS_TABLE = "members_table"
@@ -974,16 +977,11 @@ def build_catalog(db, tournament_id: int) -> dict[str, list[dict]]:
     }
 
 
-def viewer_display_config(db, tournament_id: int, user_id: int) -> dict:
-    """The config to render a tournament's surfaces with for one viewer.
-
-    Empty for a viewer with no membership row in this tournament (a platform
-    admin looking in from outside) — they read the defaults and have nowhere
-    to save, which is the same answer as "saved nothing yet"."""
-    from app.core.tournament.memberships import get_membership_by_user
-
-    membership = get_membership_by_user(db, tournament_id, user_id)
-    return (membership.display_config or {}) if membership else {}
+def viewer_display_config(db: Session, tournament_id: int, user_id: int) -> dict:
+    """The config to render a tournament's surfaces with for one viewer, or {} if they've
+    never saved one. They may not be a member: site admins have their own too."""
+    saved = db.get(TournamentDisplayConfig, (user_id, tournament_id))
+    return saved.config if saved else {}
 
 
 def apply_display_config(config: dict | None, surface: str | None, data: dict) -> dict:
