@@ -7,12 +7,15 @@ from datetime import UTC, date, datetime
 
 import pytest
 
-from app.models.models import OAuthIdentity, OAuthProvider, User, UserAuditEntry
+from app.core.email_outbox import queue_email
+from app.models.models import OAuthIdentity, OAuthProvider, OutboxEmail, User, UserAuditEntry
+from app.services.email_service import password_changed_notice
 from tests.conftest import add_email, emailed_code, login
 
 NEW_PASSWORD = "Password@123"
 MINE = "/users/me/security-log/"
 ADMIN = "/admin/security-log/"
+OTHER = "someone@example.com"
 
 
 def _logged(db, email: str) -> list[tuple[str, dict | None, bool]]:
@@ -23,6 +26,19 @@ def _logged(db, email: str) -> list[tuple[str, dict | None, bool]]:
         for row in rows
         if row.user_email == email and row.action != "session_created"
     ]
+
+
+def _email_both(db, user: User) -> None:
+    """Queues an email to each of the user's two addresses, and one to someone else."""
+    add_email(db, user, "td@school.edu")
+    for to in ("td@test.com", "td@school.edu", OTHER):
+        queue_email(db, to, password_changed_notice())
+    db.commit()
+
+
+def _emailed(db) -> set[str]:
+    rows = db.query(OutboxEmail.to_email).filter(OutboxEmail.kind == "password_changed")
+    return {to for (to,) in rows}
 
 
 def _link_token(mock_send_email) -> str:
@@ -194,6 +210,7 @@ class TestDeletedAccounts:
         login(client, "td@test.com", "tdpass")
         td_user.age_locked_at = datetime.now(UTC) if age_locked else None
         db.commit()
+        _email_both(db, td_user)
         login(client, "admin@test.com", "adminpass")
         assert client.delete(f"/admin/users/{td_user.id}/").status_code == 204
 
@@ -201,15 +218,18 @@ class TestDeletedAccounts:
         assert [row.action for row in rows.order_by(UserAuditEntry.id)] == (
             [] if age_locked else ["session_created", "account_deleted"]
         )
+        assert _emailed(db) == ({OTHER} if age_locked else {"td@test.com", "td@school.edu", OTHER})
 
     def test_first_birthday_under_13_erases_the_entries(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")
         assert db.query(UserAuditEntry).count() == 1
+        _email_both(db, td_user)
         birthday = date(date.today().year - 10, 1, 1).isoformat()
         assert client.patch("/users/me/", json={"date_of_birth": birthday}).status_code == 403
 
         assert db.query(User).filter(User.id == td_user.id).count() == 0
         assert db.query(UserAuditEntry).count() == 0
+        assert _emailed(db) == {OTHER}
 
 
 class TestReading:

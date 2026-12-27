@@ -28,7 +28,7 @@ from app.core.config import get_settings
 from app.core.email_suppression import blocking_suppression
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import INVITE_EMAIL_SENT, log_action
-from app.models.models import EmailCode, JoinCode, OutboxEmail, VerificationToken
+from app.models.models import EmailCode, JoinCode, OutboxEmail, User, VerificationToken
 from app.services import email_service
 from app.services.email_service import Email
 
@@ -367,6 +367,14 @@ def oldest_overdue(db: Session) -> tuple[int, datetime | None]:
     ).one()
     db.commit()
     return count, oldest
+
+
+def erase_emails_to(db: Session, user: User) -> None:
+    """Deletes every email to one of the user's addresses, sent or not. For under-13 accounts,
+    whose details can't be kept. Doesn't commit."""
+    db.query(OutboxEmail).filter(OutboxEmail.to_email.in_([e.email for e in user.emails])).delete(
+        synchronize_session=False
+    )
 
 
 def purge_finished(db: Session) -> int:

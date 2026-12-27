@@ -21,7 +21,7 @@ from app.core.auth import (
 )
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
-from app.core.email_outbox import queue_email
+from app.core.email_outbox import erase_emails_to, queue_email
 from app.core.email_suppression import allow_email_again, blocking_suppression, find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
@@ -366,6 +366,7 @@ def admin_delete_user(
 
     if user.age_locked_at is not None:
         erase_security_log(db, user)
+        erase_emails_to(db, user)
     else:
         log_admin_action(db, user, ACCOUNT_DELETED, client=client, session=session)
     # Before the cascade removes the Discord link that names their account.
@@ -709,6 +710,7 @@ def update_user_me(
 def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
     require_not_last_admin(db, user)
     erase_security_log(db, user)
+    erase_emails_to(db, user)
     mark_user_everywhere(db, user.id)
     db.delete(user)
     db.commit()
