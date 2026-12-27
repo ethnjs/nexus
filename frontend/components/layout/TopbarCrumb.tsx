@@ -1,7 +1,7 @@
 "use client";
 
 import { Dropdown } from "@/components/ui/Dropdown";
-import { IconChevronDown } from "@/components/ui/Icons";
+import { HeaderFoldButton } from "@/components/ui/HeaderFoldButton";
 import { usePageCrumb } from "@/lib/usePageCrumb";
 import styles from "./Topbar.module.css";
 
@@ -19,13 +19,8 @@ export function TopbarCrumb() {
   const tabs = crumb.tabs ?? [];
 
   return (
-    // Stretched to the bar's full height, so the caret below can hang off its
-    // bottom edge - `top: 100%` on a vertically centred box would leave it
-    // floating inside the bar.
     <div
       style={{
-        position: "relative",
-        alignSelf: "stretch",
         display: "flex",
         alignItems: "center",
         gap: "8px",
@@ -44,8 +39,6 @@ export function TopbarCrumb() {
     >
       <style>{"@keyframes crumb-in { from { opacity: 0 } }"}</style>
 
-      {/* Plain text: the control that folds the header is the caret below,
-          in one place, rather than a second one on the title. */}
       <span
         style={{
           fontWeight: 600,
@@ -80,19 +73,9 @@ export function TopbarCrumb() {
         </>
       )}
 
-      {/* Hangs off the bar's bottom edge, centred on the crumb: the header
-          folded up into this, so the way back is a pull down from the same
-          place. Hovering the bar reveals it - Topbar.module.css owns that
-          rule, since the bar is the thing being hovered. */}
-      <button
-        type="button"
-        className={styles.crumbCaret}
-        onClick={crumb.onExpand}
-        title="Show page header"
-        aria-label="Show page header"
-      >
-        <IconChevronDown size={13} />
-      </button>
+      <div className={styles.crumbFold}>
+        <HeaderFoldButton folded onClick={crumb.onExpand} />
+      </div>
     </div>
   );
 }

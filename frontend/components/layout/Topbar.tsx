@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { TopbarCrumb } from "@/components/layout/TopbarCrumb";
 import { TournamentDropdown } from "@/components/layout/TournamentDropdown";
 import { Button } from "@/components/ui/Button";
@@ -65,26 +65,8 @@ export function Topbar({
     }
   }, [resolvedTheme]);
 
-  // Touch has no hover to reveal the folded header's caret, so a tap on the bar does,
-  // until a tap lands anywhere else. Topbar.module.css applies it to touch only.
-  const [caretShown, setCaretShown] = useState(false);
-  useEffect(() => {
-    if (!caretShown) return;
-    const hide = (e: PointerEvent) => {
-      if (!headerRef.current?.contains(e.target as Node)) setCaretShown(false);
-    };
-    document.addEventListener("pointerdown", hide);
-    return () => document.removeEventListener("pointerdown", hide);
-  }, [caretShown]);
-
   return (
-    <header
-      ref={headerRef}
-      className={caretShown ? `${styles.topbar} ${styles.caretShown}` : styles.topbar}
-      onClick={(e) => {
-        if (!(e.target as Element).closest("button, a")) setCaretShown(true);
-      }}
-    >
+    <header ref={headerRef} className={styles.topbar}>
       <div className={styles.start}>
         {/* In the bar's normal flow, not a fixed overlay — see NavDrawerProvider
             for why. Hidden on desktop, where the rail expands on hover. */}

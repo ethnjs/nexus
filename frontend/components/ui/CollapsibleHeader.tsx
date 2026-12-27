@@ -1,8 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import styles from "@/components/ui/CollapsibleHeader.module.css";
-import { IconChevronDown } from "@/components/ui/Icons";
+import { HeaderFoldButton } from "@/components/ui/HeaderFoldButton";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { useHeaderCollapse } from "@/lib/useHeaderCollapse";
@@ -12,9 +11,7 @@ interface CollapsibleHeaderProps {
   heading: string;
   subheading?: string;
   metadata?: ReactNode;
-  /** The page's own header action, if it has one. The fold control is not
-   *  one of these — it lives in the gutter above the card, since it acts on
-   *  the chrome rather than on the page. */
+  /** The page's own header action, if it has one. */
   action?: ReactNode;
   /** Omit (or pass an empty list) for a page with no tabs: the header
    *  collapses to the title alone and the bar shows just that. */
@@ -73,50 +70,28 @@ export function CollapsibleHeader({
   }, [collapsed, setCollapsed, heading, tabs, activeKey, onChange, crumb, setCrumb, clearCrumb]);
 
   return (
-    <div className={styles.wrap}>
-      {/* Only while the header is open. Folded away, the way back is the
-          caret under the Topbar, centred on the crumb the header became —
-          there is nothing left down here to hang a control off. */}
-      {!collapsed && (
-        <div className={styles.gutter}>
-          <button
-            type="button"
-            className={styles.caret}
-            onClick={() => setCollapsed(true)}
-            title="Hide page header"
-            aria-label="Hide page header"
-            aria-expanded
-          >
-            <IconChevronDown size={13} />
-          </button>
-        </div>
-      )}
-
-      {/* grid-template-rows 1fr -> 0fr, which is the one way to transition to
-          and from an auto height without measuring it. The child carries the
-          overflow clip, since the row that is shrinking is this element's. */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateRows: collapsed ? "0fr" : "1fr",
-          opacity: collapsed ? 0 : 1,
-          transition: "grid-template-rows 220ms ease, opacity 160ms ease",
-        }}
-        // Nothing inside is reachable while it is folded away — not by tab,
-        // not by a screen reader — and the Topbar carries what it said.
-        aria-hidden={collapsed}
-      >
-        <div style={{ overflow: "hidden", minHeight: 0 }}>
-          <PageHeader
-            heading={heading}
-            subheading={subheading}
-            metadata={metadata}
-            action={action}
-          />
-          {tabs && tabs.length > 0 && activeKey !== undefined && onChange && (
-            <TabStrip tabs={tabs} activeKey={activeKey} onChange={onChange} />
-          )}
-        </div>
+    // grid-template-rows 1fr -> 0fr transitions an auto height without measuring it. The child
+    // carries the overflow clip, since the row that shrinks is this element's.
+    <div
+      style={{
+        display: "grid",
+        gridTemplateRows: collapsed ? "0fr" : "1fr",
+        opacity: collapsed ? 0 : 1,
+        transition: "grid-template-rows 220ms ease, opacity 160ms ease",
+      }}
+      inert={collapsed}
+    >
+      <div style={{ overflow: "hidden", minHeight: 0 }}>
+        <PageHeader
+          heading={heading}
+          subheading={subheading}
+          metadata={metadata}
+          action={action}
+          fold={<HeaderFoldButton folded={false} onClick={() => setCollapsed(true)} />}
+        />
+        {tabs && tabs.length > 0 && activeKey !== undefined && onChange && (
+          <TabStrip tabs={tabs} activeKey={activeKey} onChange={onChange} />
+        )}
       </div>
     </div>
   );
