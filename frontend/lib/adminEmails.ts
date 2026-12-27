@@ -2,7 +2,7 @@ import {
   EMAIL_STATUSES,
   emailStatusLabel,
 } from "@/components/tournament/settings/EmailStatusBadge";
-import type { AdminEmail, AdminTournament, AdminUserListItem } from "@/lib/api";
+import type { AdminEmail, AdminTournament, AdminUserListItem, BlockedEmail } from "@/lib/api";
 import { dateField } from "@/lib/auditLogFilters";
 import type { FilterField } from "@/lib/filters/model";
 import { groupNearby } from "@/lib/logGroups";
@@ -99,4 +99,22 @@ export function adminEmailFilterFields(
     },
     dateField("Date"),
   ];
+}
+
+// SES's bounce subtypes and complaint feedback types.
+const BLOCKED_DETAILS: Record<string, string> = {
+  General: "The mail server refused it",
+  NoEmail: "The mailbox doesn't exist",
+  Suppressed: "It bounced for other Amazon SES senders",
+  OnAccountSuppressionList: "It was already on the Amazon SES block list",
+  abuse: "Reported as spam",
+  "auth-failure": "Failed an authentication check",
+  fraud: "Reported as fraud",
+  virus: "Reported as containing a virus",
+};
+
+/** Why an address is blocked, in words where SES's own value has them. */
+export function blockedEmailDetail({ reason, detail }: BlockedEmail): string {
+  if (detail && detail in BLOCKED_DETAILS) return BLOCKED_DETAILS[detail];
+  return detail ?? (reason === "bounce" ? "No reason given" : "Reported as spam");
 }

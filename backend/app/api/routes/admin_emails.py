@@ -2,14 +2,15 @@ from __future__ import annotations
 
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.api.routes.tournament.audit import TimeZone, _filter_param
-from app.core.auth import require_admin
+from app.core.auth import get_current_session, get_request_client, require_admin
+from app.core.email_suppression import allow_email_again
 from app.core.filter_conditions import validate_filter
-from app.core.security_log import full_name
+from app.core.security_log import RequestClient, full_name
 from app.core.tournament import tournament_display_name
 from app.core.tournament.audit_filters import (
     ADMIN_EMAIL_FILTER_KEYS,
@@ -17,8 +18,21 @@ from app.core.tournament.audit_filters import (
     audit_filter_clause,
 )
 from app.db.session import get_db
-from app.models.models import OutboxEmail, Tournament, User
-from app.schemas.admin_email import AdminEmailPage, AdminEmailRead
+from app.models.models import (
+    EmailSuppression,
+    OutboxEmail,
+    Tournament,
+    User,
+    UserEmail,
+    UserSession,
+)
+from app.schemas.admin_email import (
+    AdminEmailPage,
+    AdminEmailRead,
+    BlockedEmailAccount,
+    BlockedEmailPage,
+    BlockedEmailRead,
+)
 from app.schemas.tournament.display_config import FilterGroup
 
 router = APIRouter(prefix="/admin/emails", tags=["admin"])
@@ -82,7 +96,7 @@ def list_all_emails(
 
     rows = query.order_by(OutboxEmail.id.desc()).limit(limit + 1).all()
     items = []
-    for row, status, sender, tournament in rows[:limit]:
+    for row, email_status, sender, tournament in rows[:limit]:
         extra_data = row.audit["extra_data"] if row.audit is not None else {}
         items.append(
             AdminEmailRead(
@@ -91,7 +105,7 @@ def list_all_emails(
                 name=extra_data.get("name"),
                 subject=row.subject,
                 kind=row.kind,
-                status=status,
+                status=email_status,
                 error=row.last_error,
                 created_at=row.created_at,
                 finished_at=row.finished_at,
@@ -107,3 +121,63 @@ def list_all_emails(
         )
     next_before_id = items[-1].id if len(rows) > limit else None
     return AdminEmailPage(items=items, next_before_id=next_before_id)
+
+
+@router.get("/blocked/", response_model=BlockedEmailPage)
+def list_blocked_emails(
+    limit: int = Query(default=50, ge=1, le=200),
+    before_id: int | None = Query(default=None),
+    q: str | None = Query(default=None, max_length=255),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """
+    Every address that bounced or reported NEXUS as spam, newest first, whether or not an account
+    has it. Admin only. `q` matches the address and the account's name.
+    """
+    query = (
+        db.query(EmailSuppression, User)
+        .outerjoin(UserEmail, UserEmail.email == EmailSuppression.email)
+        .outerjoin(User, UserEmail.user_id == User.id)
+    )
+    if before_id is not None:
+        query = query.filter(EmailSuppression.id < before_id)
+    if q:
+        text = func.concat_ws(" ", EmailSuppression.email, User.first_name, User.last_name)
+        query = query.filter(*(text.icontains(word, autoescape=True) for word in q.split()))
+    rows = query.order_by(EmailSuppression.id.desc()).limit(limit + 1).all()
+    items = [
+        BlockedEmailRead(
+            id=row.id,
+            email=row.email,
+            reason=row.reason,
+            detail=row.detail,
+            created_at=row.created_at,
+            account=BlockedEmailAccount(id=user.id, name=full_name(user)) if user else None,
+        )
+        for row, user in rows[:limit]
+    ]
+    return BlockedEmailPage(items=items, next_before_id=items[-1].id if len(rows) > limit else None)
+
+
+@router.delete(
+    "/blocked/{blocked_id}/",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={502: {"description": "SES couldn't remove the address from its suppression list"}},
+)
+def allow_blocked_email(
+    blocked_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
+):
+    """
+    Lets email reach an address again after a bounce or complaint, once it's confirmed to work.
+    Admin only. Also removes it from the SES account suppression list, which would otherwise keep
+    dropping it. If an account has the address, it stays unverified after a bounce until a code
+    sent to it is entered. Does nothing if the address is already allowed.
+    """
+    suppression = db.get(EmailSuppression, blocked_id)
+    if suppression is not None:
+        allow_email_again(db, suppression, client=client, session=session)

@@ -1,11 +1,15 @@
 import logging
 from typing import Any, Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import HTTPException, status
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.security_log import EMAIL_UNBLOCKED, RequestClient, log_admin_action
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT
-from app.models.models import AuditLogEntry, EmailSuppression, OutboxEmail, UserEmail
+from app.models.models import AuditLogEntry, EmailSuppression, OutboxEmail, UserEmail, UserSession
+from app.services.email_service import remove_from_ses_suppression_list
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +34,36 @@ def suppressed_emails(db: Session, emails: list[str]) -> set[str]:
     wanted = {email.lower() for email in emails}
     rows = db.query(EmailSuppression.email).filter(EmailSuppression.email.in_(wanted))
     return {email for (email,) in rows}
+
+
+def allow_email_again(
+    db: Session, suppression: EmailSuppression, *, client: RequestClient, session: UserSession
+) -> None:
+    """Deletes the suppression for the admin signed in to `session`, here and on the SES account,
+    which would otherwise keep dropping the address. Logs it on the account that has the address,
+    if one does, and commits. A 502 when SES refuses, changing nothing."""
+    email = suppression.email
+    try:
+        remove_from_ses_suppression_list(email)
+    except (BotoCoreError, ClientError) as e:
+        logger.exception("Couldn't remove %s from the SES suppression list", email)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
+        ) from e
+
+    db.delete(suppression)
+    row = db.query(UserEmail).filter(UserEmail.email == email).first()
+    if row is not None:
+        log_admin_action(
+            db,
+            row.user,
+            EMAIL_UNBLOCKED,
+            client=client,
+            session=session,
+            extra_data={"email": email},
+        )
+    db.commit()
+    logger.warning("Admin %s allowed email to %s again", session.user_id, email)
 
 
 def _recipients(entries: list[dict[str, Any]]) -> list[str]:

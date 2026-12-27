@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session, selectinload
@@ -23,7 +22,7 @@ from app.core.auth import (
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
 from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocking_suppression, find_suppression
+from app.core.email_suppression import allow_email_again, blocking_suppression, find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
@@ -49,7 +48,6 @@ from app.core.security_log import (
     DISCORD_DISCONNECTED,
     EMAIL_REMOVED,
     EMAIL_REPLACED,
-    EMAIL_UNBLOCKED,
     GOOGLE_DISCONNECTED,
     OTHER_SESSIONS_REVOKED,
     PASSWORD_RESET_SENT,
@@ -118,7 +116,6 @@ from app.services.email_service import (
     discord_unlinked_notice,
     identity_unlinked_notice,
     password_reset_email,
-    remove_from_ses_suppression_list,
 )
 
 logger = logging.getLogger(__name__)
@@ -458,7 +455,7 @@ def admin_clear_email_suppression(
     user_id: int,
     email_id: int,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    _: User = Depends(require_admin),
     session: UserSession = Depends(get_current_session),
     client: RequestClient = Depends(get_request_client),
 ):
@@ -468,26 +465,10 @@ def admin_clear_email_suppression(
     otherwise keep dropping it. A bounced address stays unverified until a code sent to it is
     entered. Does nothing if the address isn't suppressed.
     """
-    user = find_user_by_id(db, user_id)
-    email = own_email(user, email_id).email
+    email = own_email(find_user_by_id(db, user_id), email_id).email
     suppression = find_suppression(db, email)
-    if suppression is None:
-        return
-
-    try:
-        remove_from_ses_suppression_list(email)
-    except (BotoCoreError, ClientError) as e:
-        logger.exception("Couldn't remove %s from the SES suppression list", email)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
-        ) from e
-
-    db.delete(suppression)
-    log_admin_action(
-        db, user, EMAIL_UNBLOCKED, client=client, session=session, extra_data={"email": email}
-    )
-    db.commit()
-    logger.warning("Admin %s cleared the email suppression for user %s", admin.id, user.id)
+    if suppression is not None:
+        allow_email_again(db, suppression, client=client, session=session)
 
 
 # ---------------------------------------------------------------------------

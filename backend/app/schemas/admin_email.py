@@ -36,6 +36,31 @@ class AdminEmailRead(BaseModel):
     form_name: str | None = None
 
 
+class BlockedEmailAccount(BaseModel):
+    id: int
+    name: str | None
+
+
+class BlockedEmailRead(BaseModel):
+    """An address SES reported. A bounce stops every email to it; a complaint stops only
+    invites."""
+
+    id: int
+    email: str
+    reason: Literal["bounce", "complaint"]
+    # SES's bounce subtype or complaint feedback type.
+    detail: str | None
+    created_at: datetime
+    # The account that has the address, if one does.
+    account: BlockedEmailAccount | None
+
+
+class BlockedEmailPage(BaseModel):
+    items: list[BlockedEmailRead]
+    # Pass back as ?before_id= to fetch the next page. None means no more results.
+    next_before_id: int | None = None
+
+
 class AdminEmailPage(BaseModel):
     items: list[AdminEmailRead]
     # Pass back as ?before_id= to fetch the next page. None means no more results.

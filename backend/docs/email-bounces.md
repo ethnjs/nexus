@@ -14,7 +14,8 @@ SES reports permanent bounces and spam complaints to NEXUS, which stops emailing
   - Either report on a tournament's invite or invitation is also noted as `report` on that email's audit entry, found by its `message_id`, so `GET /tournaments/{id}/audit-log/emails/` shows it as `bounced` or `complained`.
 - `queue_email()` records an email to a suppressed address as skipped and returns `False`, and the outbox drain checks again before sending, since an address can bounce while its email waits ([email-outbox.md](email-outbox.md)). The code routes then answer with `email_undeliverable: true`, and the sign-in page tells the user to contact support.
 - A bounced user can still sign in with a one-time code from the admin users page. An admin code doesn't mark the email verified, since it proves nothing about the mailbox.
-- Admins see a badge on the user and can choose **Allow email again** (`DELETE /admin/users/{id}/emails/{email_id}/suppression/`, for one address). That deletes the NEXUS row and the address's entry in the SES account suppression list. The address stays unverified until a code sent to it is entered.
+- Admins see every blocked address on the Emails page's Bounces and complaints tab (`GET /admin/emails/blocked/`), including ones no account has, and can allow any of them again (`DELETE /admin/emails/blocked/{id}/`).
+- Admins also see a badge on the user and can choose **Allow email again** (`DELETE /admin/users/{id}/emails/{email_id}/suppression/`, for one address). Either way deletes the NEXUS row and the address's entry in the SES account suppression list. The address stays unverified until a code sent to it is entered.
 
 ## AWS setup
 

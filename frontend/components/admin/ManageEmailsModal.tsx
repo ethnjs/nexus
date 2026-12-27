@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { EmailVerifiedIcon, SUPPRESSION_LABEL } from "@/components/admin/AccountBadges";
+import { AllowEmailModal } from "@/components/admin/AllowEmailModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
@@ -88,31 +89,19 @@ export function ManageEmailsModal({
         />
       )}
       {open?.action === "allow" && (
-        <ConfirmModal
-          title="Allow email again"
-          variant="primary"
-          confirmLabel="Allow email"
-          description={
-            <>
-              {open.email.suppression?.reason === "complaint"
-                ? "This address marked a NEXUS email as spam, so invites to it are skipped."
-                : "Email to this address bounced, so NEXUS stopped sending to it."}{" "}
-              Only allow it again once <strong>{open.email.email}</strong> is confirmed to work. If
-              it bounces again, it&apos;s blocked again.
-            </>
-          }
-          onConfirm={() =>
-            run(`Email allowed for ${open.email.email}`, async () => {
-              await adminUsersApi.clearEmailSuppression(user.id, open.email.id);
-              onChanged({
-                ...user,
-                email_suppression: open.email.is_primary ? null : user.email_suppression,
-                emails: user.emails.map((e) =>
-                  e.id === open.email.id ? { ...e, suppression: null } : e,
-                ),
-              });
-            })
-          }
+        <AllowEmailModal
+          email={open.email.email}
+          reason={open.email.suppression?.reason}
+          onAllow={async () => {
+            await adminUsersApi.clearEmailSuppression(user.id, open.email.id);
+            onChanged({
+              ...user,
+              email_suppression: open.email.is_primary ? null : user.email_suppression,
+              emails: user.emails.map((e) =>
+                e.id === open.email.id ? { ...e, suppression: null } : e,
+              ),
+            });
+          }}
           onClose={close}
         />
       )}

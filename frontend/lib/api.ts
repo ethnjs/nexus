@@ -2207,11 +2207,24 @@ export interface AdminEmail {
   form_name: string | null;
 }
 
+// Matches BlockedEmailRead: an address that bounced or reported spam.
+export interface BlockedEmail extends EmailSuppression {
+  id: number;
+  email: string;
+  // The account that has the address, if one does.
+  account: { id: number; name: string | null } | null;
+}
+
 export const adminEmailsApi = {
   list: (params: LogParams) =>
     api.get<{ items: AdminEmail[]; next_before_id: number | null }>(
       `/admin/emails/?${logQuery(params).toString()}`,
     ),
+  listBlocked: (params: Omit<LogParams, "filter">) =>
+    api.get<{ items: BlockedEmail[]; next_before_id: number | null }>(
+      `/admin/emails/blocked/?${logQuery(params).toString()}`,
+    ),
+  allowBlocked: (id: number) => api.delete<void>(`/admin/emails/blocked/${id}/`),
 };
 
 // -------------------------------------------------------------------------
