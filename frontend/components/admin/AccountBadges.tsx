@@ -70,7 +70,7 @@ export function EmailVerifiedIcon({ verified }: { verified: boolean }) {
       }}
       title={verified ? "Email verified" : "Email not verified"}
     >
-      {verified ? <IconCheckCircle size={13} /> : <IconXCircle size={13} />}
+      <IconCheckCircle size={13} />
     </span>
   );
 }

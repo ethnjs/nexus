@@ -15,6 +15,7 @@ import {
 } from "@/components/tournament/members/MemberDetailsForm";
 import { MemberPanelConfigModal } from "@/components/tournament/members/MemberPanelConfigModal";
 import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
+import { OtherEmails } from "@/components/tournament/members/OtherEmails";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
@@ -409,7 +410,11 @@ export function MemberPanel({
           <LoadingState />
         ) : draft ? (
           <>
-            <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
+            <ProfileHeader
+              user={full.user}
+              badges={memberStatusBadges(full)}
+              emailExtra={<OtherEmails emails={full.user.emails} />}
+            />
             <MemberDetailsForm
               draft={draft}
               onChange={setDraft}
@@ -442,7 +447,11 @@ export function MemberPanel({
                 />
               </div>
             )}
-            <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
+            <ProfileHeader
+              user={full.user}
+              badges={memberStatusBadges(full)}
+              emailExtra={<OtherEmails emails={full.user.emails} />}
+            />
 
             <MemberSections
               tournamentId={tournamentId}

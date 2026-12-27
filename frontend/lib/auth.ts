@@ -57,6 +57,26 @@ export function takeLinkedEmail(): string | null {
   return email;
 }
 
+const INVITED_EMAIL_KEY = "invitedEmail";
+
+/** The address an invitation's sign-up link locks this tab to, until sign-up finishes. */
+export function loadInvitedEmail(): string | null {
+  try {
+    return sessionStorage.getItem(INVITED_EMAIL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveInvitedEmail(email: string | null): void {
+  try {
+    if (email) sessionStorage.setItem(INVITED_EMAIL_KEY, email);
+    else sessionStorage.removeItem(INVITED_EMAIL_KEY);
+  } catch {
+    // Storage blocked: the lock lasts until a reload.
+  }
+}
+
 export function validateEmail(email: string): string | null {
   if (!email) return "Cannot be empty.";
   if (!email.includes("@")) return "An email address must have an @-sign.";

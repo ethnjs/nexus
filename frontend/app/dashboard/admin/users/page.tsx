@@ -14,6 +14,7 @@ import {
   type TournamentFilterOption,
 } from "@/components/admin/adminUserFilterFields";
 import { DeleteUserModal } from "@/components/admin/DeleteUserModal";
+import { ManageEmailsModal } from "@/components/admin/ManageEmailsModal";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -172,7 +173,6 @@ function UserRow({
     user.role === "admin" ? "demote" : "promote",
     "email",
     "reset",
-    ...(user.email_suppression ? (["allowEmail"] as const) : []),
     "delete",
   ];
 
@@ -361,14 +361,13 @@ function UserRow({
   );
 }
 
-type MenuKey = "promote" | "demote" | "email" | "reset" | "allowEmail" | "delete";
+type MenuKey = "promote" | "demote" | "email" | "reset" | "delete";
 
 const MENU_LABELS: Record<MenuKey, string> = {
   promote: "Promote to admin",
   demote: "Demote to user",
-  email: "Edit email",
+  email: "Manage emails",
   reset: "Send password reset email",
-  allowEmail: "Allow email again",
   delete: "Delete account",
 };
 
@@ -377,23 +376,13 @@ const MENU_ICONS: Record<MenuKey, typeof IconEdit> = {
   demote: IconUser,
   email: IconEdit,
   reset: IconKey,
-  allowEmail: IconRestore,
   delete: IconTrash,
 };
 
 const SELF_REFUSED = new Set<MenuKey>(["promote", "demote", "delete"]);
 
 type PendingAction = {
-  kind:
-    | "lock"
-    | "activate"
-    | "promote"
-    | "demote"
-    | "email"
-    | "reset"
-    | "allowEmail"
-    | "signInCode"
-    | "delete";
+  kind: "lock" | "activate" | "promote" | "demote" | "email" | "reset" | "signInCode" | "delete";
   user: AdminUserListItem;
 };
 
@@ -414,9 +403,6 @@ export default function AdminUsersPage() {
 
   const [panelUserId, setPanelUserId] = useState<number | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const [emailDraft, setEmailDraft] = useState("");
-  const [emailError, setEmailError] = useState<string | undefined>(undefined);
-  const [emailSaving, setEmailSaving] = useState(false);
   const [issuedCode, setIssuedCode] = useState<{
     user: AdminUserSlim;
     code: AdminSignInCode;
@@ -545,6 +531,10 @@ export default function AdminUsersPage() {
     if (panelUserId !== null && ids.includes(panelUserId)) setPanelUserId(null);
   }
 
+  // The live row, so the popup shows each change it makes.
+  const emailsUser =
+    pending?.kind === "email" ? (users?.find((u) => u.id === pending.user.id) ?? null) : null;
+
   const filterCount = countActiveConditions(filter);
   const isFiltered = search.trim() !== "" || filterCount > 0;
 
@@ -657,11 +647,7 @@ export default function AdminUsersPage() {
                 isSelf={currentUser?.id === u.id}
                 isOpen={panelUserId === u.id}
                 onOpen={() => setPanelUserId(u.id)}
-                onAction={(kind) => {
-                  setPending({ kind, user: u });
-                  setEmailDraft(u.email);
-                  setEmailError(undefined);
-                }}
+                onAction={(kind) => setPending({ kind, user: u })}
               />
             ))}
           </div>
@@ -751,58 +737,13 @@ export default function AdminUsersPage() {
         />
       )}
 
-      {pending?.kind === "email" && (
-        <Modal title="Edit email" onClose={() => setPending(null)}>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setEmailError(undefined);
-              setEmailSaving(true);
-              try {
-                await run("Email updated", () =>
-                  withStepUp(() =>
-                    adminUsersApi.update(pending.user.id, { email: emailDraft.trim() }),
-                  ).then(replaceRow),
-                );
-                setPending(null);
-              } catch (err: unknown) {
-                setEmailError(err instanceof ApiError ? err.message : "Something went wrong.");
-              } finally {
-                setEmailSaving(false);
-              }
-            }}
-            style={{ display: "flex", flexDirection: "column", gap: "14px" }}
-          >
-            <p
-              style={{
-                fontFamily: "var(--font-sans)",
-                fontSize: "13px",
-                color: "var(--color-text-secondary)",
-              }}
-            >
-              Change the email for <strong>{userName(pending.user)}</strong>. The new address is
-              unverified until they sign in with a code sent to it.
-            </p>
-            <Input
-              label="Email"
-              type="email"
-              font="sans"
-              fullWidth
-              value={emailDraft}
-              onChange={(e) => setEmailDraft(e.target.value)}
-              error={emailError}
-              autoFocus
-            />
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-              <Button type="button" variant="secondary" onClick={() => setPending(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" loading={emailSaving}>
-                Save
-              </Button>
-            </div>
-          </form>
-        </Modal>
+      {emailsUser && (
+        <ManageEmailsModal
+          user={emailsUser}
+          name={userName(emailsUser)}
+          onChanged={replaceRow}
+          onClose={() => setPending(null)}
+        />
       )}
 
       {pending?.kind === "signInCode" && (
@@ -879,45 +820,6 @@ export default function AdminUsersPage() {
           onConfirm={() =>
             run(`Password reset sent to ${pending.user.email}`, () =>
               adminUsersApi.sendPasswordReset(pending.user.id),
-            )
-          }
-          onClose={() => setPending(null)}
-        />
-      )}
-
-      {pending?.kind === "allowEmail" && (
-        <ConfirmModal
-          title="Allow email again"
-          variant="primary"
-          confirmLabel="Allow email"
-          description={
-            <>
-              {pending.user.email_suppression?.reason === "complaint"
-                ? "This address marked a NEXUS email as spam, so invites to it are skipped."
-                : "Email to this address bounced, so NEXUS stopped sending to it."}{" "}
-              Only allow it again once <strong>{pending.user.email}</strong> is confirmed to work.
-              If it bounces again, it&rsquo;s blocked again.
-            </>
-          }
-          onConfirm={() =>
-            run(`Email allowed for ${pending.user.email}`, () =>
-              adminUsersApi
-                .clearEmailSuppression(pending.user.id, pending.user.emails[0].id)
-                .then(() =>
-                  setUsers((prev) =>
-                    (prev ?? []).map((u) =>
-                      u.id === pending.user.id
-                        ? {
-                            ...u,
-                            email_suppression: null,
-                            emails: u.emails.map((e) =>
-                              e.is_primary ? { ...e, suppression: null } : e,
-                            ),
-                          }
-                        : u,
-                    ),
-                  ),
-                ),
             )
           }
           onClose={() => setPending(null)}

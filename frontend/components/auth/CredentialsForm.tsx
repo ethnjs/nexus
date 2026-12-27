@@ -20,8 +20,8 @@ interface CredentialsFormProps {
   submitLabel: string;
   loading?: boolean;
   formError?: string;
-  /** The email came filled in, so the cursor starts on the password. */
-  focusPassword?: boolean;
+  /** The email came from an invitation, so it can't be edited. Says why under the field. */
+  lockedEmailReason?: string;
   /** Rendered just above the submit button. */
   children?: ReactNode;
 }
@@ -33,9 +33,10 @@ export function CredentialsForm({
   submitLabel,
   loading = false,
   formError,
-  focusPassword = false,
+  lockedEmailReason,
   children,
 }: CredentialsFormProps) {
+  const locked = !!lockedEmailReason;
   const showEmail = email !== undefined && !!onEmailChange;
 
   const [password, setPassword] = useState("");
@@ -83,7 +84,9 @@ export function CredentialsForm({
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus={!focusPassword}
+          autoFocus={!locked}
+          locked={locked}
+          helper={lockedEmailReason}
           error={errors.email}
           fullWidth
         />
@@ -100,7 +103,7 @@ export function CredentialsForm({
           setErrors((er) => ({ ...er, password: undefined }));
         }}
         autoComplete="new-password"
-        autoFocus={!showEmail || focusPassword}
+        autoFocus={!showEmail || locked}
         error={errors.password}
         fullWidth
       />

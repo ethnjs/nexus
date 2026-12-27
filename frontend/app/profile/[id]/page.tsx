@@ -260,7 +260,7 @@ export default function ProfilePage() {
             user={profile}
             showEditButton={isOwnProfile}
             badges={isAdmin ? <AccountBadges user={profile} /> : undefined}
-            emailIcon={
+            emailExtra={
               isAdmin ? <EmailVerifiedIcon verified={profile.email_verified} /> : undefined
             }
           />

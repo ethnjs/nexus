@@ -4,6 +4,7 @@ import re
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel
+from pydantic_core import PydanticCustomError
 
 from app.core.user_emails import PERSONAL_DOMAINS
 
@@ -14,9 +15,17 @@ def _clean_domains(domains: list[str]) -> list[str]:
     cleaned = [domain.strip().lower().removeprefix("@") for domain in domains]
     for domain in cleaned:
         if not _DOMAIN.fullmatch(domain):
-            raise ValueError(f'"{domain}" isn\'t an email domain. Enter one like ucla.edu.')
+            raise PydanticCustomError(
+                "email_domain",
+                "{domain} isn't an email domain. Enter one like ucla.edu.",
+                {"domain": domain or "A blank entry"},
+            )
         if domain in PERSONAL_DOMAINS:
-            raise ValueError(f"{domain} is a personal email provider, not a university.")
+            raise PydanticCustomError(
+                "email_domain",
+                "{domain} is a personal email provider, not a university's.",
+                {"domain": domain},
+            )
     return list(dict.fromkeys(cleaned))
 
 

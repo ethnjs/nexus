@@ -6,7 +6,7 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import styles from "@/components/layout/CenteredCard.module.css";
 import { IconArrowLeft } from "@/components/ui/Icons";
 import { safeRedirectPath } from "@/lib/auth";
-import { AuthEmailProvider } from "@/lib/useAuthEmail";
+import { AuthEmailProvider, useInvitedEmail } from "@/lib/useAuthEmail";
 
 // The two ways in, each offering the other under the card. Only they get
 // "Back to home"; the rest are reached from an email link.
@@ -62,6 +62,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
 function AuthSwitch({ pathname }: { pathname: string }) {
   const router = useRouter();
   const redirect = safeRedirectPath(useSearchParams().get("redirect"));
+  const [invitedEmail] = useInvitedEmail();
   const { prompt, label, href } = SWITCHES[pathname];
 
   return (
@@ -74,7 +75,9 @@ function AuthSwitch({ pathname }: { pathname: string }) {
         margin: 0,
       }}
     >
-      {prompt}{" "}
+      {pathname === "/sign-up" && invitedEmail
+        ? "Already have an account under another email?"
+        : prompt}{" "}
       <button
         type="button"
         onClick={() =>

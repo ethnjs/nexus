@@ -23,14 +23,14 @@ interface ProfileHeaderProps {
   /** Set below the contact line. */
   badges?: ReactNode;
   /** Set right after the email. */
-  emailIcon?: ReactNode;
+  emailExtra?: ReactNode;
 }
 
 export function ProfileHeader({
   user,
   showEditButton = false,
   badges,
-  emailIcon,
+  emailExtra,
 }: ProfileHeaderProps) {
   const fullName =
     user.first_name && user.last_name ? `${user.first_name} ${user.last_name}` : (user.email ?? "");
@@ -44,7 +44,7 @@ export function ProfileHeader({
           style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
         >
           {user.email}
-          {emailIcon}
+          {emailExtra}
         </span>
       ),
     });

@@ -118,7 +118,7 @@ export function AdminUserPanel({
           <ProfileHeader
             user={user}
             badges={<AccountBadges user={user} />}
-            emailIcon={<EmailVerifiedIcon verified={user.email_verified} />}
+            emailExtra={<EmailVerifiedIcon verified={user.email_verified} />}
           />
 
           {/* One ProfileCard per section, same as /profile/[id] and MemberPanel —
