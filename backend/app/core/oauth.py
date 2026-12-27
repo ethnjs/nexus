@@ -194,6 +194,9 @@ def connect_google(db: Session, user: User, sub: str, email: str, *, proven: boo
         return
     proven = proven and blocking_suppression(db, email) is None
     try:
+        # Before the address, which the account it's connected to usually has too.
+        if _find_identity(db, OAuthProvider.google, sub) is not None:
+            raise IdentityLinkError("google_already_linked")
         row = _google_email_row(db, user, email, proven=proven)
         added = row is None
         if row is None:

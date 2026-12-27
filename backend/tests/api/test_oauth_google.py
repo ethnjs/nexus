@@ -767,7 +767,7 @@ class TestGoogleAddress:
         _start(client)
         _callback(client, monkeypatch, {"sub": "td-sub", "email": "new@yahoo.com"})
         assert _emails(db, td_user) == [
-            ("td@test.com", True, True),
+            ("td@test.com", True, False),
             ("new@yahoo.com", False, False),
         ]
 
@@ -779,8 +779,8 @@ class TestGoogleAddress:
         claims = {"sub": "td-sub", "email": "other@test.com", "email_verified": True, "hd": "x"}
         res = _callback(client, monkeypatch, claims)
         assert "/sign-in#" in _location(res)
-        assert _emails(db, td_user) == [("td@test.com", True, True)]
-        assert _emails(db, other_user) == [("other@test.com", True, True)]
+        assert _emails(db, td_user) == [("td@test.com", True, False)]
+        assert _emails(db, other_user) == [("other@test.com", True, False)]
 
     def test_removing_the_address_disconnects_google_and_undo_restores_both(
         self, client, db, td_user, mock_send_email

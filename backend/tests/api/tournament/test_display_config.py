@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 import pytest
 
 from app.core.tournament.display_config import DEFAULT_SECTION_ORDER
+from app.core.user_emails import new_user
 from app.models.models import (
     Form,
     FormField,
@@ -605,9 +606,7 @@ def test_put_display_config_allowed_on_archived_tournament(client, td_user, td_t
 
 
 def _make_user(db, email="alice@example.com"):
-    from app.models.models import User as UserModel
-
-    user = UserModel(first_name="Alice", last_name="Smith", email=email)
+    user = new_user(first_name="Alice", last_name="Smith", email=email)
     db.add(user)
     db.commit()
     db.refresh(user)

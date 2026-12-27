@@ -24,7 +24,7 @@ from app.core.auth import (
     verify_password,
 )
 from app.core.config import get_settings
-from app.models.models import EmailCode, User, UserSession
+from app.models.models import EmailCode, OutboxEmail, User, UserSession, VerificationToken
 
 CodePurpose = Literal["sign_in", "sign_up", "step_up", "add_email", "invitation", "admin_sign_in"]
 
@@ -275,3 +275,32 @@ def require_recent_code(
             {"code": "step_up_required", "message": "Enter the code we emailed you to continue."},
         )
     return session_row
+
+
+def purge_expired(db: Session) -> int:
+    """Deletes expired codes, password reset links, and undo links, which hold addresses that may
+    since have been removed. Commits. Returns how many were deleted. One whose email is still in
+    the outbox waits, since deleting it would delete that row too. Invitation links stay: an
+    expired one still says where to go."""
+    now = datetime.now(UTC)
+    codes = (
+        db.query(EmailCode)
+        .filter(
+            EmailCode.expires_at < now,
+            ~db.query(OutboxEmail).filter(OutboxEmail.email_code_id == EmailCode.id).exists(),
+        )
+        .delete(synchronize_session=False)
+    )
+    links = (
+        db.query(VerificationToken)
+        .filter(
+            VerificationToken.purpose != "invitation",
+            VerificationToken.expires_at < now,
+            ~db.query(OutboxEmail)
+            .filter(OutboxEmail.verification_token_id == VerificationToken.id)
+            .exists(),
+        )
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return codes + links

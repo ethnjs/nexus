@@ -64,9 +64,7 @@ def get_role_id_by_label(db, tournament_id: int, label: str) -> int:
 
 def _make_user(db, email="alice@example.com", first_name="Alice", last_name="Smith"):
     """Create a user directly in the DB — bypasses the admin-only POST /users/ route."""
-    from app.models.models import User as UserModel
-
-    user = UserModel(first_name=first_name, last_name=last_name, email=email)
+    user = new_user(first_name=first_name, last_name=last_name, email=email)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -76,9 +74,7 @@ def _make_user(db, email="alice@example.com", first_name="Alice", last_name="Smi
 def _db_user_for_filter(db, email):
     """The ORM row, unlike _make_user's dict — grant_role and _make_membership
     both want the object."""
-    from app.models.models import User as UserModel
-
-    user = UserModel(first_name="Test", last_name="Member", email=email)
+    user = new_user(first_name="Test", last_name="Member", email=email)
     db.add(user)
     db.flush()
     return user
@@ -1976,6 +1972,9 @@ class TestDiscord:
         if not accepted:
             # Passing None to the constructor gets the column default instead.
             membership.accepted_at = None
+            membership.person = MembershipPerson(
+                tournament_id=tournament_id, email=user.email, first_name=name
+            )
             db.commit()
         return membership
 
@@ -2021,8 +2020,11 @@ class TestDiscord:
             {"email": "joined@school.edu", "label": None, "is_primary": False},
         ]
         assert rows["pending@example.com"]["user"]["emails"] == []
-        rows = self._query(client, td_tournament.id, fields=["roles"])
-        assert "emails" not in next(iter(rows.values()))["user"]
+        res = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["roles"]}
+        )
+        assert res.status_code == 200
+        assert all("emails" not in row["user"] for row in res.json())
 
     def test_server_state_per_track(self, client, db, td_tournament):
         day1 = primary_track_id(db, td_tournament.id)

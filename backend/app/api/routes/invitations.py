@@ -134,6 +134,7 @@ def add_invited_email(
     their primary address. The primary address is emailed a link that undoes it.
     """
     invitation = _require_invitation(db, body.token)
+    _require_adds_address(invitation)
     invitation_id = invitation.id
     if body.challenge_token is not None and body.code is not None:
         challenge, _ = verify_challenge(
