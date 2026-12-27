@@ -1,16 +1,32 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy import or_
+from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
 from app.api.routes.tournament import _serialize
 from app.core.auth import require_admin
 from app.core.tournament import get_tournament, require_not_archived, tournament_counts
-from app.core.tournament.audit import TOURNAMENT_VERIFIED, log_action
+from app.core.tournament.email_quota import daily_email_limit
+from app.core.tournament.requests import (
+    decline_request,
+    get_pending_request_or_404,
+    set_email_limit,
+    set_verified,
+)
 from app.db.session import get_db
-from app.models.models import Tournament, User
+from app.models.models import Tournament, TournamentRequest, User
 from app.schemas.tournament import AdminTournamentRead
+from app.schemas.tournament.request import (
+    AdminTournamentRequestRead,
+    EmailLimitRead,
+    EmailLimitUpdate,
+    RequestApprove,
+    RequestDecline,
+    RequestStatus,
+    TournamentRequestRead,
+)
 
 router = APIRouter(prefix="/admin/tournaments", tags=["tournaments"])
 
@@ -46,11 +62,6 @@ def list_all_tournaments(
     ]
 
 
-# ---------------------------------------------------------------------------
-# PATCH /admin/tournaments/{tournament_id}/verify/ — platform admin only
-# The only route that can flip Tournament.is_verified — never settable by
-# the tournament's own TD.
-# ---------------------------------------------------------------------------
 @router.patch("/{tournament_id}/verify/")
 def set_tournament_verified(
     tournament_id: int,
@@ -58,19 +69,115 @@ def set_tournament_verified(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    """Verify a tournament, which approves its pending verification request, or undo that. Admin
+    only."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
-    tournament.is_verified = payload.is_verified
-
-    log_action(
-        db,
-        tournament.id,
-        current_user.id,
-        TOURNAMENT_VERIFIED,
-        target_type="tournament",
-        target_id=tournament.id,
-        extra_data={"is_verified": payload.is_verified},
-    )
-
+    set_verified(db, tournament, payload.is_verified, current_user)
     db.commit()
     return {"id": tournament.id, "is_verified": tournament.is_verified}
+
+
+@router.patch("/{tournament_id}/email-limit/", response_model=EmailLimitRead)
+def update_email_limit(
+    tournament_id: int,
+    payload: EmailLimitUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> EmailLimitRead:
+    """Set how many emails a tournament can send every 24 hours, or null for the default. Approves
+    a pending request that asked for no more than that. Admin only."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
+    set_email_limit(db, tournament, payload.daily_email_limit, current_user)
+    db.commit()
+    return EmailLimitRead(id=tournament.id, daily_email_limit=daily_email_limit(tournament))
+
+
+def _serialize_requests(
+    db: Session, requests: list[TournamentRequest]
+) -> list[AdminTournamentRequestRead]:
+    counts = tournament_counts(db, [r.tournament_id for r in requests])
+    return [
+        AdminTournamentRequestRead(
+            **TournamentRequestRead.model_validate(r).model_dump(),
+            tournament=AdminTournamentRead(
+                **counts[r.tournament_id], **_serialize(r.tournament), owner=r.tournament.owner
+            ),
+            current_limit=daily_email_limit(r.tournament),
+            requested_by=r.requested_by,
+            reviewed_by=r.reviewed_by,
+        )
+        for r in requests
+    ]
+
+
+@router.get("/requests/", response_model=list[AdminTournamentRequestRead])
+def list_tournament_requests(
+    status: RequestStatus | None = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> list[AdminTournamentRequestRead]:
+    """Every request to be verified or to send more email, newest first. An archived tournament's
+    pending ones are left out, since they can't be reviewed until it's unarchived. Admin only."""
+    query = (
+        db.query(TournamentRequest)
+        .join(TournamentRequest.tournament)
+        .options(
+            contains_eager(TournamentRequest.tournament).options(
+                joinedload(Tournament.owner), selectinload(Tournament.tracks)
+            ),
+            joinedload(TournamentRequest.requested_by),
+            joinedload(TournamentRequest.reviewed_by),
+        )
+        .filter(or_(TournamentRequest.status != "pending", Tournament.is_archived.is_(False)))
+    )
+    if status is not None:
+        query = query.filter(TournamentRequest.status == status)
+    return _serialize_requests(db, query.order_by(TournamentRequest.id.desc()).all())
+
+
+@router.post("/requests/{request_id}/approve/", response_model=AdminTournamentRequestRead)
+def approve_tournament_request(
+    request_id: int,
+    payload: RequestApprove,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AdminTournamentRequestRead:
+    """Approve a request, and email whoever made it. Admin only."""
+    request = get_pending_request_or_404(db, request_id)
+    tournament = request.tournament
+    require_not_archived(tournament)
+    if request.kind == "verification":
+        set_verified(db, tournament, True, current_user)
+    else:
+        if not tournament.is_verified:
+            raise HTTPException(
+                status_code=400, detail="Verify the tournament before raising its email limit"
+            )
+        limit = payload.daily_email_limit or request.requested_limit
+        assert limit is not None
+        if limit <= daily_email_limit(tournament):
+            raise HTTPException(
+                status_code=400,
+                detail=f"The tournament can already send {daily_email_limit(tournament):,} emails "
+                "every 24 hours. Enter more than that, or decline the request.",
+            )
+        set_email_limit(db, tournament, limit, current_user, approving=request)
+    db.commit()
+    return _serialize_requests(db, [request])[0]
+
+
+@router.post("/requests/{request_id}/decline/", response_model=AdminTournamentRequestRead)
+def decline_tournament_request(
+    request_id: int,
+    payload: RequestDecline,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AdminTournamentRequestRead:
+    """Decline a request, and email the reason to whoever made it. Admin only."""
+    request = get_pending_request_or_404(db, request_id)
+    require_not_archived(request.tournament)
+    decline_request(db, request, payload.reason, current_user)
+    db.commit()
+    return _serialize_requests(db, [request])[0]

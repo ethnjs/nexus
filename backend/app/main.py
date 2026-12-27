@@ -43,6 +43,7 @@ from app.api.routes.tournament import export_presets as tournament_export_preset
 from app.api.routes.tournament import join_codes as tournament_join_codes
 from app.api.routes.tournament import memberships as tournament_memberships
 from app.api.routes.tournament import onboarding as tournament_onboarding
+from app.api.routes.tournament import requests as tournament_requests
 from app.api.routes.tournament import roles as tournament_roles
 from app.api.routes.tournament import saved_filters as tournament_saved_filters
 from app.api.routes.tournament import setup_checklist as tournament_setup_checklist
@@ -211,6 +212,7 @@ app.include_router(tournament_roles.router, dependencies=[api_key_dependency])
 app.include_router(tournament_roles.membership_roles_router, dependencies=[api_key_dependency])
 app.include_router(tournament_join_codes.router, dependencies=[api_key_dependency])
 app.include_router(tournament_admin.router, dependencies=[api_key_dependency])
+app.include_router(tournament_requests.router, dependencies=[api_key_dependency])
 app.include_router(tournament_audit.router, dependencies=[api_key_dependency])
 app.include_router(tournament_setup_checklist.router, dependencies=[api_key_dependency])
 app.include_router(tournament_onboarding.router, dependencies=[api_key_dependency])

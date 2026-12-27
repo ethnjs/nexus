@@ -54,6 +54,8 @@ type EmailKind = Literal[
     "discord_disconnected",
     "password_changed",
     "password_set",
+    "tournament_request",
+    "tournament_request_decision",
     "tournament_invite",
     "member_invitation",
 ]
@@ -567,6 +569,74 @@ def password_set_notice() -> Email:
         cta_label="Secure your account",
         cta_url=_cta_url("/forgot-password"),
         footnote=f"If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tournament requests to site admins
+# ---------------------------------------------------------------------------
+
+type TournamentRequestKind = Literal["verification", "email_limit"]
+
+
+def tournament_request_notice(
+    tournament_name: str,
+    requester: str,
+    kind: TournamentRequestKind,
+    note: str,
+    requested_limit: int | None,
+) -> Email:
+    """To site admins, about a new request."""
+    if kind == "verification":
+        heading = f"{tournament_name} asked to be verified"
+        ask = f"{requester} asked for {tournament_name} to be verified."
+    else:
+        heading = f"{tournament_name} asked to send more email"
+        ask = f"{requester} asked for {tournament_name} to send up to {requested_limit:,} emails every 24 hours."
+    return Email(
+        kind="tournament_request",
+        subject=heading,
+        heading=heading,
+        paragraphs=[ask, (_Bold("Their note:"), note)],
+        cta_label="Review requests",
+        cta_url=_cta_url("/dashboard/admin/tournaments"),
+        footnote="You're receiving this because you're a NEXUS admin.",
+    )
+
+
+def tournament_request_decision(
+    tournament_name: str,
+    tournament_id: int,
+    kind: TournamentRequestKind,
+    *,
+    approved_limit: int | None = None,
+    decline_reason: str | None = None,
+) -> Email:
+    """To whoever made the request. Declined when there's a `decline_reason`."""
+    subject_line = "verification" if kind == "verification" else "email limit"
+    paragraphs: list[_Paragraph]
+    if decline_reason is not None:
+        heading = f"Your {subject_line} request for {tournament_name} was declined"
+        paragraphs = [
+            (_Bold("Reason:"), decline_reason),
+            "You can send another request from the tournament's settings.",
+        ]
+    elif kind == "verification":
+        heading = f"{tournament_name} is verified"
+        paragraphs = [f"{tournament_name} can now email invites and invite people from imports."]
+    else:
+        heading = f"{tournament_name} can send more email"
+        paragraphs = [
+            f"{tournament_name} can now send up to {approved_limit:,} emails every 24 hours."
+        ]
+    return Email(
+        kind="tournament_request_decision",
+        subject=heading,
+        heading=heading,
+        paragraphs=paragraphs,
+        cta_label="Open settings",
+        cta_url=_cta_url(f"/dashboard/tournaments/{tournament_id}/settings/general"),
+        footnote=f"If you have questions, {_CONTACT_SUPPORT}.",
     )
 
 

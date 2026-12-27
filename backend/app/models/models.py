@@ -755,6 +755,10 @@ class Tournament(Base):
     # Set only by site admins.
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Emails per 24 hours, set by site admins. Null means the default; read it through
+    # daily_email_limit() in core/tournament/email_quota.py.
+    daily_email_limit: Mapped[int | None] = mapped_column(Integer)
+
     # Read-only history — blocks writes. Owner can unarchive; admin-only once has_ended.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -813,6 +817,9 @@ class Tournament(Base):
     )
     tournament_forms: Mapped[list["TournamentForm"]] = relationship(
         "TournamentForm", back_populates="tournament", cascade="all, delete-orphan"
+    )
+    requests: Mapped[list["TournamentRequest"]] = relationship(
+        "TournamentRequest", back_populates="tournament", cascade="all, delete-orphan"
     )
 
     # -----------------------------------------------------------------------
@@ -919,6 +926,49 @@ class Tournament(Base):
     def university_id(self) -> int | None:
         track = self._sole_primary_track
         return track.university_id if track else None
+
+
+# ---------------------------------------------------------------------------
+# TournamentRequest — a TD asking site admins to verify the tournament or raise
+# its daily email limit. Reviewed ones are kept as history.
+# ---------------------------------------------------------------------------
+class TournamentRequest(Base):
+    __tablename__ = "tournament_requests"
+    __table_args__ = (
+        Index(
+            "uq_tournament_requests_pending",
+            "tournament_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tournament_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[Literal["verification", "email_limit"]] = mapped_column(String(32))
+    status: Mapped[Literal["pending", "approved", "declined"]] = mapped_column(
+        String(16), default="pending"
+    )
+    note: Mapped[str] = mapped_column(Text)
+    # Only for email_limit. The admin can approve a different number.
+    requested_limit: Mapped[int | None] = mapped_column(Integer)
+    approved_limit: Mapped[int | None] = mapped_column(Integer)
+    decline_reason: Mapped[str | None] = mapped_column(Text)
+    requested_by_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_by_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="requests")
+    requested_by: Mapped["User | None"] = relationship("User", foreign_keys=[requested_by_id])
+    reviewed_by: Mapped["User | None"] = relationship("User", foreign_keys=[reviewed_by_id])
 
 
 # ---------------------------------------------------------------------------

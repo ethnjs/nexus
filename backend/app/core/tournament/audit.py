@@ -21,6 +21,9 @@ JOIN_CODE_DEACTIVATED = "join_code_deactivated"
 INVITE_EMAIL_SENT = "invite_email_sent"
 TOURNAMENT_UPDATED = "tournament_updated"
 TOURNAMENT_VERIFIED = "tournament_verified"
+TOURNAMENT_REQUEST_CREATED = "tournament_request_created"
+TOURNAMENT_REQUEST_DECLINED = "tournament_request_declined"
+EMAIL_LIMIT_UPDATED = "email_limit_updated"
 TOURNAMENT_ARCHIVED = "tournament_archived"
 TOURNAMENT_UNARCHIVED = "tournament_unarchived"
 OWNERSHIP_TRANSFERRED = "ownership_transferred"
@@ -89,6 +92,9 @@ ALL_ACTIONS: list[str] = [
     INVITE_EMAIL_SENT,
     TOURNAMENT_UPDATED,
     TOURNAMENT_VERIFIED,
+    TOURNAMENT_REQUEST_CREATED,
+    TOURNAMENT_REQUEST_DECLINED,
+    EMAIL_LIMIT_UPDATED,
     TOURNAMENT_ARCHIVED,
     TOURNAMENT_UNARCHIVED,
     OWNERSHIP_TRANSFERRED,

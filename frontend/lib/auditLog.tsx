@@ -49,6 +49,9 @@ export const ACTION_LABELS: Record<string, string> = {
   invite_email_sent: "Invite email sent",
   tournament_updated: "Tournament edited",
   tournament_verified: "Verification changed",
+  tournament_request_created: "Request sent to NEXUS",
+  tournament_request_declined: "Request declined",
+  email_limit_updated: "Email limit changed",
   tournament_archived: "Tournament archived",
   tournament_unarchived: "Tournament unarchived",
   ownership_transferred: "Ownership transferred",
@@ -646,6 +649,25 @@ const DESCRIBERS: Record<string, Describer> = {
 
   tournament_verified: (e) => ({
     summary: `marked the tournament ${e.is_verified ? "verified" : "unverified"}`,
+  }),
+
+  tournament_request_created: (e) => ({
+    summary:
+      e.kind === "verification"
+        ? "asked NEXUS to verify the tournament"
+        : `asked NEXUS for ${(e.requested_limit as number).toLocaleString("en-US")} emails every 24 hours`,
+    details: <FactTable facts={[["Note", e.note as string]]} />,
+  }),
+
+  tournament_request_declined: (e) => ({
+    summary: `declined the request ${
+      e.kind === "verification" ? "to verify the tournament" : "for more email"
+    }`,
+    details: <FactTable facts={[["Reason", e.reason as string]]} />,
+  }),
+
+  email_limit_updated: (e) => ({
+    summary: `changed the email limit from ${(e.old as number).toLocaleString("en-US")} to ${(e.new as number).toLocaleString("en-US")} every 24 hours`,
   }),
 
   tournament_archived: (e) =>
