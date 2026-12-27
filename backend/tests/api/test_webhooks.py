@@ -8,7 +8,7 @@ import app.api.routes.webhooks as webhooks
 from app.core.config import Settings
 from app.core.sns import InvalidSNSMessage
 from app.core.user_emails import mark_email_verified
-from app.models.models import EmailSuppression, User
+from app.models.models import EmailSuppression, OutboxEmail, User
 from tests.conftest import login
 
 TOPIC = "arn:aws:sns:us-west-2:123:ses-events"
@@ -236,4 +236,12 @@ def test_reports_are_noted_on_the_tournament_email_they_are_about(
         "a@example.com": "bounced",
         "b@example.com": "bounced",
         "c@example.com": "sent",
+    }
+    reports = db.query(OutboxEmail.to_email, OutboxEmail.report).filter(
+        OutboxEmail.tournament_id == td_tournament.id
+    )
+    assert dict(reports.all()) == {
+        "a@example.com": "bounce",
+        "b@example.com": "bounce",
+        "c@example.com": None,
     }

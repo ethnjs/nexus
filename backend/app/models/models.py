@@ -188,6 +188,8 @@ class OutboxEmail(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     to_email: Mapped[str] = mapped_column(String(255))
     subject: Mapped[str] = mapped_column(Text)
+    # Which email it is (email_service.EmailKind). Null on rows from before it was recorded.
+    kind: Mapped[str | None] = mapped_column(String(32))
     # Hold codes and links, so they're cleared once the row finishes.
     body_text: Mapped[str | None] = mapped_column(Text)
     body_html: Mapped[str | None] = mapped_column(Text)
@@ -206,6 +208,8 @@ class OutboxEmail(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(2000))
     ses_message_id: Mapped[str | None] = mapped_column(String(255))
+    # What SES reported after sending it.
+    report: Mapped[Literal["bounce", "complaint"] | None] = mapped_column(String(16))
     # The code or link the email carries; it's skipped once that's used, replaced, or expired.
     email_code_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("email_codes.id", ondelete="CASCADE"), index=True

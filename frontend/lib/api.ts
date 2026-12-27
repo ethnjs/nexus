@@ -565,7 +565,8 @@ export const usersApi = {
   getDisplayConfig: () => api.get<DisplayConfig>("/users/me/display-config/"),
   setDisplayConfig: (config: DisplayConfig) =>
     api.put<DisplayConfig>("/users/me/display-config/", config),
-  // Named filters on surfaces outside any tournament (admin_users, admin_security_log).
+  // Named filters on surfaces outside any tournament (admin_users, admin_security_log,
+  // admin_emails).
   listSavedFilters: (surface?: string) =>
     api.get<SavedFilter[]>(
       `/users/me/saved-filters/${surface ? `?surface=${encodeURIComponent(surface)}` : ""}`,
@@ -2155,16 +2156,62 @@ export interface AdminSecurityLogEntry {
   created_at: string;
 }
 
+interface LogParams {
+  limit: number;
+  before_id?: number;
+  q?: string;
+  filter?: FilterGroup;
+}
+
+function logQuery(params: LogParams): URLSearchParams {
+  const qs = new URLSearchParams({ limit: String(params.limit) });
+  if (params.before_id !== undefined) qs.set("before_id", String(params.before_id));
+  if (params.q) qs.set("q", params.q);
+  setAuditFilter(qs, params.filter);
+  return qs;
+}
+
 export const adminSecurityLogApi = {
-  list: (params: { limit: number; before_id?: number; q?: string; filter?: FilterGroup }) => {
-    const qs = new URLSearchParams({ limit: String(params.limit) });
-    if (params.before_id !== undefined) qs.set("before_id", String(params.before_id));
-    if (params.q) qs.set("q", params.q);
-    setAuditFilter(qs, params.filter);
-    return api.get<{ items: AdminSecurityLogEntry[]; next_before_id: number | null }>(
-      `/admin/security-log/?${qs.toString()}`,
-    );
-  },
+  list: (params: LogParams) =>
+    api.get<{ items: AdminSecurityLogEntry[]; next_before_id: number | null }>(
+      `/admin/security-log/?${logQuery(params).toString()}`,
+    ),
+};
+
+// -------------------------------------------------------------------------
+// Admin — Emails
+// -------------------------------------------------------------------------
+// Matches AdminEmailRead: one email to one recipient.
+export interface AdminEmail {
+  id: number;
+  email: string;
+  name: string | null;
+  subject: string;
+  // The backend's EmailKind. Null on emails from before it was recorded.
+  kind: string | null;
+  // "skipped" means it was never sent; `error` says why.
+  status: TournamentEmail["status"] | "skipped";
+  error: string | null;
+  created_at: string;
+  // Null while it's queued.
+  finished_at: string | null;
+  // Null for an account email, as are the sender, invite, and form.
+  tournament_id: number | null;
+  tournament_name: string | null;
+  // Null too once the sender's account is deleted.
+  sender_id: number | null;
+  sender_name: string | null;
+  join_code: string | null;
+  join_code_label: string | null;
+  form_id: string | null;
+  form_name: string | null;
+}
+
+export const adminEmailsApi = {
+  list: (params: LogParams) =>
+    api.get<{ items: AdminEmail[]; next_before_id: number | null }>(
+      `/admin/emails/?${logQuery(params).toString()}`,
+    ),
 };
 
 // -------------------------------------------------------------------------

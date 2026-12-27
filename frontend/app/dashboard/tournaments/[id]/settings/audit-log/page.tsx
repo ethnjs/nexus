@@ -19,7 +19,6 @@ import {
   ApiError,
   type AuditLogActor,
   type AuditLogEntry,
-  type AuditLogPage,
   type AuditLogParams,
   auditLogApi,
   type FilterGroup,
@@ -34,6 +33,7 @@ import { auditLogIcon } from "@/lib/auditLogIcons";
 import { AUDIT_LOG } from "@/lib/displayConfigSurfaces";
 import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
 import { useSavedFilters } from "@/lib/filters/useSavedFilters";
+import { loadMoreRows } from "@/lib/logGroups";
 import { nameParts } from "@/lib/personDisplay";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { useAuth } from "@/lib/useAuth";
@@ -43,32 +43,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useMyMembership } from "@/lib/useMyMembership";
 import { useTournament } from "@/lib/useTournament";
 
-const PAGE_SIZE = 200;
-const MIN_NEW_ROWS = 25;
-const MAX_REQUESTS = 5;
-
 type Tab = "activity" | "emails";
-
-/** Adds pages after `loaded` until enough new rows show, since a whole page can fall in one group. */
-async function loadMoreRows(
-  tournamentId: number,
-  filters: AuditLogParams,
-  loaded: AuditLogPage,
-): Promise<AuditLogPage> {
-  const targetRows = groupAuditLogEntries(loaded.items).length + MIN_NEW_ROWS;
-  let { items, next_before_id } = loaded;
-  for (let request = 0; request < MAX_REQUESTS; request++) {
-    const page = await auditLogApi.list(tournamentId, {
-      ...filters,
-      limit: PAGE_SIZE,
-      before_id: next_before_id ?? undefined,
-    });
-    items = [...items, ...page.items];
-    next_before_id = page.next_before_id;
-    if (next_before_id === null || groupAuditLogEntries(items).length >= targetRows) break;
-  }
-  return { items, next_before_id };
-}
 
 function AuditLogRow({
   entries,
@@ -211,7 +186,11 @@ export default function AuditLogSettingsPage() {
     if (!canViewAuditLog) return;
     const id = ++loadId.current;
     setLoadError(null);
-    loadMoreRows(tournamentId, filters, { items: [], next_before_id: null })
+    loadMoreRows(
+      { items: [], next_before_id: null },
+      (page) => auditLogApi.list(tournamentId, { ...filters, ...page }),
+      groupAuditLogEntries,
+    )
       .then((page) => {
         if (id !== loadId.current) return;
         setEntries(page.items);
@@ -228,10 +207,11 @@ export default function AuditLogSettingsPage() {
     const id = loadId.current;
     setLoadingMore(true);
     try {
-      const page = await loadMoreRows(tournamentId, filters, {
-        items: entries,
-        next_before_id: nextBeforeId,
-      });
+      const page = await loadMoreRows(
+        { items: entries, next_before_id: nextBeforeId },
+        (next) => auditLogApi.list(tournamentId, { ...filters, ...next }),
+        groupAuditLogEntries,
+      );
       if (id !== loadId.current) return;
       setEntries(page.items);
       setNextBeforeId(page.next_before_id);

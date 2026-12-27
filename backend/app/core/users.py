@@ -3,7 +3,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import hash_password
 from app.core.filter_conditions import validate_filter
-from app.core.tournament.audit_filters import ACTIVITY_FILTER_KEYS
+from app.core.tournament.audit_filters import ACTIVITY_FILTER_KEYS, ADMIN_EMAIL_FILTER_KEYS
 from app.core.tournament.display_config import KNOWN_SORT_DIRECTIONS
 from app.core.user_emails import mark_email_verified, new_user, users_by_email
 from app.models.models import (
@@ -105,6 +105,7 @@ def create_user(
 # fields. Admin-only surfaces are refused to everyone else on write.
 ADMIN_USERS = "admin_users"
 ADMIN_SECURITY_LOG = "admin_security_log"
+ADMIN_EMAILS = "admin_emails"
 USER_SURFACES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     ADMIN_USERS: (
         frozenset(
@@ -123,8 +124,9 @@ USER_SURFACES: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"name", "joined", "affiliation", "year_level", "role", "status"}),
     ),
     ADMIN_SECURITY_LOG: (ACTIVITY_FILTER_KEYS, frozenset()),
+    ADMIN_EMAILS: (ADMIN_EMAIL_FILTER_KEYS, frozenset()),
 }
-ADMIN_ONLY_SURFACES = frozenset({ADMIN_USERS, ADMIN_SECURITY_LOG})
+ADMIN_ONLY_SURFACES = frozenset({ADMIN_USERS, ADMIN_SECURITY_LOG, ADMIN_EMAILS})
 
 
 def user_surface(user: User, surface: str) -> tuple[frozenset[str], frozenset[str]]:

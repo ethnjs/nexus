@@ -46,8 +46,8 @@ PAUSE = 15 * 60.0
 # A due row older than this means the drain is stuck or paused.
 STUCK = timedelta(minutes=10)
 STUCK_CHECK = 5 * 60.0
-KEEP_SENT = timedelta(days=7)
-KEEP_FAILED = timedelta(days=30)
+# The admin Emails page says this when it is empty.
+KEEP_FINISHED = timedelta(days=30)
 
 _SUPPRESSED = {"bounce": "bounced", "complaint": "complained"}
 
@@ -129,14 +129,13 @@ def queue_email(
 ) -> bool:
     """Adds `email` to the outbox in the caller's transaction, which must commit for it to go out.
     Pass the code's challenge or the link's raw token so the email is dropped once that's dead.
-    Returns False without queuing when the address bounced (or complained, for an invite), and
-    then writes `audit`'s entry as failed straight away."""
+    Returns False when the address bounced (or complained, for an invite): the email is then
+    recorded as skipped, and `audit`'s entry is written as failed straight away."""
     suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
     if suppression is not None:
         log.warning("Not emailing %s: the address %s", to, _SUPPRESSED[suppression.reason])
         if audit is not None:
             _log_outcome(db, audit.tournament_id, audit.actor_id, _audit_json(audit), to, "failed")
-        return False
 
     expires_at: Any = func.clock_timestamp() + LIFETIME
     token_id = None
@@ -171,8 +170,16 @@ def queue_email(
         OutboxEmail(
             to_email=to,
             subject=subject,
-            body_text=body_text,
-            body_html=body_html,
+            kind=email.kind,
+            body_text=body_text if suppression is None else None,
+            body_html=body_html if suppression is None else None,
+            status="queued" if suppression is None else "skipped",
+            finished_at=func.clock_timestamp() if suppression is not None else None,
+            last_error=(
+                f"The address had already {_SUPPRESSED[suppression.reason]}"
+                if suppression is not None
+                else None
+            ),
             priority=INVITE_PRIORITY if email.unsolicited else ACCOUNT_PRIORITY,
             unsolicited=email.unsolicited,
             next_attempt_at=func.clock_timestamp(),
@@ -185,6 +192,8 @@ def queue_email(
         )
     )
     db.flush()
+    if suppression is not None:
+        return False
     db.execute(text("SELECT pg_notify(:channel, '')"), {"channel": CHANNEL})
     return True
 
@@ -361,18 +370,12 @@ def oldest_overdue(db: Session) -> tuple[int, datetime | None]:
 
 
 def purge_finished(db: Session) -> int:
-    """Deletes sent and skipped emails after KEEP_SENT, and failed ones after KEEP_FAILED.
-    Commits. Returns how many were deleted."""
+    """Deletes sent, skipped, and failed emails after KEEP_FINISHED. Commits. Returns how many
+    were deleted."""
     now = _db_now(db)
     deleted = (
         db.query(OutboxEmail)
-        .filter(
-            (
-                OutboxEmail.status.in_(("sent", "skipped"))
-                & (OutboxEmail.finished_at < now - KEEP_SENT)
-            )
-            | ((OutboxEmail.status == "failed") & (OutboxEmail.finished_at < now - KEEP_FAILED))
-        )
+        .filter(OutboxEmail.status != "queued", OutboxEmail.finished_at < now - KEEP_FINISHED)
         .delete(synchronize_session=False)
     )
     db.commit()

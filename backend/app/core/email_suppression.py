@@ -5,7 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT
-from app.models.models import AuditLogEntry, EmailSuppression, UserEmail
+from app.models.models import AuditLogEntry, EmailSuppression, OutboxEmail, UserEmail
 
 logger = logging.getLogger(__name__)
 
@@ -36,12 +36,18 @@ def _recipients(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["emailAddress"].lower() for entry in entries if entry.get("emailAddress")]
 
 
-def _report_on_entry(
+def _note_report(
     db: Session, message_id: str | None, report: Literal["bounce", "complaint"]
 ) -> None:
-    """Notes the report on the audit entry of the tournament email it's about, if it is one."""
+    """Notes the report on the outbox row of the email it's about, and on its audit entry if a
+    tournament sent it."""
     if message_id is None:
         return
+    # A bounce outranks a complaint, as on the suppression.
+    emails = db.query(OutboxEmail).filter(OutboxEmail.ses_message_id == message_id)
+    for email in emails:
+        if report == "bounce" or email.report is None:
+            email.report = report
     entries = db.query(AuditLogEntry).filter(
         AuditLogEntry.action.in_((INVITE_EMAIL_SENT, MEMBER_INVITE_SENT)),
         AuditLogEntry.extra_data["message_id"].as_string() == message_id,
@@ -53,8 +59,8 @@ def _report_on_entry(
 
 
 def record_ses_event(db: Session, event: dict[str, Any]) -> None:
-    """Records the permanent bounces and complaints in an SES event, on the addresses and on the
-    audit entry of a tournament email, and commits.
+    """Records the permanent bounces and complaints in an SES event, on the addresses, the
+    outbox row, and the audit entry of a tournament email, and commits.
 
     Accepts both configuration set events (eventType) and identity notifications
     (notificationType). Transient bounces are ignored, since SES retries those itself.
@@ -84,7 +90,7 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
             db.query(UserEmail).filter(UserEmail.email.in_(emails)).update(
                 {"verified_at": None}, synchronize_session=False
             )
-        _report_on_entry(db, message_id, "bounce")
+        _note_report(db, message_id, "bounce")
         logger.warning("SES permanent bounce, suppressing %s", ", ".join(emails))
     elif event_type == "Complaint":
         complaint = event.get("complaint", {})
@@ -100,7 +106,7 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
                 )
                 .on_conflict_do_nothing(index_elements=["email"])
             )
-        _report_on_entry(db, message_id, "complaint")
+        _note_report(db, message_id, "complaint")
         logger.warning("SES complaint, suppressing unrequested email to %s", ", ".join(emails))
     else:
         return

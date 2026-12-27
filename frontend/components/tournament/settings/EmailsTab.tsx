@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CreatorHoverCard } from "@/components/tournament/CreatorHoverCard";
 import { EmailStatusBadge } from "@/components/tournament/settings/EmailStatusBadge";
 import { AvatarCircle } from "@/components/ui/AvatarCircle";
@@ -13,6 +13,7 @@ import { IconMail, IconSearch } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import table from "@/components/ui/Table.module.css";
+import { CELL_TEXT, TwoLines } from "@/components/ui/TwoLines";
 import {
   ApiError,
   type AuditLogActor,
@@ -35,19 +36,6 @@ const PAGE_SIZE = 50;
 // Recipient / Status / For / Sent by / Time
 const ROW_COLUMNS = "minmax(170px, 1.6fr) 84px minmax(130px, 1.3fr) minmax(110px, 1.1fr) 172px";
 
-const ELLIPSIS = {
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-} as const;
-
-const CELL_TEXT = {
-  ...ELLIPSIS,
-  fontFamily: "var(--font-sans)",
-  fontSize: "13px",
-  color: "var(--color-text-secondary)",
-} as const;
-
 /** What the email was for, as a line of text and an optional second line. */
 function describePurpose(email: TournamentEmail): { title: string; detail: string | null } {
   switch (email.purpose) {
@@ -66,19 +54,6 @@ function senderName(email: TournamentEmail): string {
   return email.sender.user_id === null
     ? (email.sender_name ?? "Deleted user")
     : personName(email.sender);
-}
-
-function TwoLines({ primary, secondary }: { primary: ReactNode; secondary: string | null }) {
-  return (
-    <div style={{ minWidth: 0 }}>
-      <p style={{ ...CELL_TEXT, color: "var(--color-text-primary)" }}>{primary}</p>
-      {secondary && (
-        <p style={{ ...CELL_TEXT, fontSize: "12px", color: "var(--color-text-tertiary)" }}>
-          {secondary}
-        </p>
-      )}
-    </div>
-  );
 }
 
 function EmailRow({ email }: { email: TournamentEmail }) {

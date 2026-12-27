@@ -5,6 +5,7 @@ import {
   IconDiscord,
   IconEvents,
   IconHome,
+  IconMail,
   IconMembers,
   IconSchool,
   IconShield,
@@ -38,6 +39,12 @@ const ADMIN_ITEMS: SidebarItem[] = [
     href: "/dashboard/admin/security-log",
     icon: <IconShield />,
     label: "Security log",
+  },
+  {
+    key: "emails",
+    href: "/dashboard/admin/emails",
+    icon: <IconMail size={18} />,
+    label: "Emails",
   },
 ];
 

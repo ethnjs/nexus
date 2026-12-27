@@ -12,6 +12,7 @@ from app.schemas.tournament.display_config import FilterCondition, FilterGroup
 
 ACTIVITY_FILTER_KEYS = frozenset({"action", "person", "date"})
 EMAIL_FILTER_KEYS = frozenset({"status", "purpose", "person", "date"})
+ADMIN_EMAIL_FILTER_KEYS = frozenset({"status", "kind", "tournament", "person", "date"})
 
 # An expression for each field.
 FilterColumns = Mapping[str, SQLColumnExpression[Any]]
@@ -33,14 +34,14 @@ def _condition(
     if condition.field == "date":
         return _date_condition(condition, column, zone)
     values: list[Any] = condition.values
-    if condition.field == "person":
+    if condition.field in ("person", "tournament"):
         values = [int(value) for value in values if value.isdecimal()]
     if not values:
         return None
     if condition.op == "any_of":
         return column.in_(values)
     if condition.op == "none_of":
-        # An entry whose actor was deleted has no person, so it isn't by any of these.
+        # A row with no value, such as an entry whose actor was deleted, is none of these.
         return or_(column.is_(None), column.not_in(values))
     return None
 
