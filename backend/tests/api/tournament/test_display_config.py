@@ -137,12 +137,12 @@ def test_display_config_is_per_viewer(client, td_user, other_user, td_tournament
 def test_admin_who_never_joined_keeps_their_own_config(client, admin_user, td_user, td_tournament):
     login(client, "admin@test.com", "adminpass")
     base = f"/tournaments/{td_tournament.id}"
-    for hidden in (["contact"], ["email"]):
-        payload = {"assignment_card": {"hidden": hidden}}
+    for hidden in (["card_field:roles"], ["card_field:age"]):
+        payload = {"assignment_card:all": {"hidden": hidden}}
         response = client.put(f"{base}/display-config/", json=payload)
         assert response.status_code == 200, response.json()
         saved = client.get(f"{base}/display-config/").json()
-        assert saved["assignment_card"]["hidden"] == hidden
+        assert saved["assignment_card:all"]["hidden"] == hidden
 
     login(client, "td@test.com", "tdpass")
     assert client.get(f"{base}/display-config/").json() == {}

@@ -48,7 +48,9 @@ def _link_token(mock_send_email) -> str:
 
 
 def _sign_up(client, email: str) -> None:
-    res = client.post("/auth/register/", json={"email": email, "password": NEW_PASSWORD})
+    res = client.post(
+        "/auth/register/", json={"email": email, "password": NEW_PASSWORD, "accepted_terms": True}
+    )
     assert res.status_code == 201, res.text
     body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
     assert client.post("/auth/code/verify/", json=body).status_code == 200
