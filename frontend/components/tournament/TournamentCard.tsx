@@ -1,3 +1,4 @@
+import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
 import { Card } from "@/components/ui/Card";
 import { IconCalendar, IconLocation } from "@/components/ui/Icons";
 import type { TournamentSummary } from "@/lib/api";
@@ -30,6 +31,9 @@ export function TournamentCard({
     >
       <h3
         style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
           fontFamily: "var(--font-serif)",
           fontSize: "19px",
           fontWeight: 400,
@@ -38,6 +42,7 @@ export function TournamentCard({
         }}
       >
         {displayName}
+        {tournament.is_verified && <TournamentVerifiedIcon size={16} />}
       </h3>
       <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
         {rows.map((row) => (

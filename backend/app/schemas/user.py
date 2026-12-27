@@ -174,6 +174,7 @@ class UserTournamentMembershipResponse(BaseModel):
     tournament_name: str
     short_name: str | None = None
     year: int | None = None
+    is_verified: bool
     # Judged in the tournament's timezone.
     has_ended: bool = False
     assignments: list[TournamentMembershipAssignment] = []
@@ -196,6 +197,7 @@ class UserTournamentMembershipResponse(BaseModel):
             "tournament_name": tournament.name,
             "short_name": tournament.short_name,
             "year": tournament.season_year,
+            "is_verified": tournament.is_verified,
             "has_ended": tournament.has_ended,
             "assignments": [
                 {"role": role, "event": event}

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
 import { Badge } from "@/components/ui/Badge";
 import { IconCalendar, IconLocation } from "@/components/ui/Icons";
 import type { TournamentTrack } from "@/lib/api";
@@ -53,6 +54,7 @@ export function TournamentHeaderCard() {
         lineHeight: 1.2,
         whiteSpace: "normal",
       }}
+      meta={tournament.is_verified ? <TournamentVerifiedIcon size={18} /> : undefined}
       data-min-width={across > 1 ? minWidth : undefined}
     >
       {tags.length > 0 && (

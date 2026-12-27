@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import {
@@ -1145,8 +1146,19 @@ export interface VolunteerMembershipRow {
   key: string;
   year: string;
   tournament_name: string;
+  is_verified: boolean;
   event_name: string;
   role: string;
+}
+
+function MembershipName({ row }: { row: VolunteerMembershipRow }) {
+  if (!row.is_verified) return row.tournament_name;
+  return (
+    <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+      {row.tournament_name}
+      <TournamentVerifiedIcon />
+    </span>
+  );
 }
 
 type VolunteerEntry =
@@ -1457,7 +1469,7 @@ export function VolunteerExperienceSpreadsheet({
 
   function renderMembershipCard(row: VolunteerMembershipRow) {
     return (
-      <ExperienceCard key={row.key} title={row.tournament_name} controls={<NexusPill />}>
+      <ExperienceCard key={row.key} title={<MembershipName row={row} />} controls={<NexusPill />}>
         <CardField label="Year" value={row.year || "—"} />
         <CardField label="Event" value={row.event_name || "—"} />
         <CardField label="Role" value={row.role || "—"} />
@@ -1472,7 +1484,9 @@ export function VolunteerExperienceSpreadsheet({
     return (
       <tr key={row.key} className="spreadsheet-row-bg-hover">
         <td style={cs}>{row.year || "—"}</td>
-        <td style={cs}>{row.tournament_name}</td>
+        <td style={cs}>
+          <MembershipName row={row} />
+        </td>
         <td style={cs}>{row.event_name || "—"}</td>
         <td style={cs}>{row.role || "—"}</td>
         <td style={cs}>
