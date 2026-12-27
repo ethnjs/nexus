@@ -43,7 +43,7 @@ Every final failure logs a warning with the address, subject, and error, which s
 ## Monitoring and retention
 
 - The drain logs an error at most every 5 minutes while any queued row has been due for over 10 minutes, which means it's paused or stuck.
-- The leader's scheduler deletes sent and skipped rows 7 days after they finish, and failed ones after 30 (`purge_finished`, hourly at :35).
+- The leader's scheduler deletes sent and skipped rows 7 days after they finish, and failed ones after 30 (`purge_finished`, hourly at :35). Expired codes, password reset links, and undo links are deleted in the same job (`purge_expired`), once their row here is gone, since deleting one deletes its row too. Invitation links are kept.
 
 ## In tests
 
