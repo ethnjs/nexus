@@ -4,6 +4,8 @@ from pydantic import BaseModel
 
 
 class EmailUsageRead(BaseModel):
+    # Only verified tournaments can send email.
+    is_verified: bool
     limit: int
     # Queued or sent in the last 24 hours.
     used: int

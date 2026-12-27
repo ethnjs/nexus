@@ -31,6 +31,7 @@ def get_email_usage(
     quota = email_quota(db, tournament)
     freed = next_freed(db, tournament_id)
     return EmailUsageRead(
+        is_verified=tournament.is_verified,
         limit=quota.limit,
         used=quota.used,
         left=quota.left if tournament.is_verified else 0,

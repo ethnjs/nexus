@@ -49,6 +49,7 @@ import { MEMBERS_PANEL } from "@/lib/displayConfigSurfaces";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
+import { useTournament } from "@/lib/useTournament";
 
 // Exported so the caller registering this panel in the layout slot reserves
 // exactly the width the panel itself renders at.
@@ -218,6 +219,7 @@ export function MemberPanel({
   const editable = manageable && !!full?.is_guest;
   const [confirmingGuest, setConfirmingGuest] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const canEmail = !!useTournament().selectedTournament?.is_verified;
   // From a save that invited a guest.
   const [inviteResult, setInviteResult] = useState<MembershipUpdated["invite_result"]>(null);
 
@@ -425,7 +427,12 @@ export function MemberPanel({
             <Card radius="lg" style={{ padding: "16px 20px" }}>
               <SwitchRow
                 label="Ask them to make an account"
-                helper="They're emailed an invitation as soon as you save. Once they sign in and accept, their own profile replaces these details."
+                helper={
+                  canEmail
+                    ? "They're emailed an invitation as soon as you save. Once they sign in and accept, their own profile replaces these details."
+                    : "This tournament has to be verified before it can email anyone an invitation."
+                }
+                locked={!canEmail}
                 checked={switching}
                 onChange={setSwitching}
               />
@@ -517,11 +524,13 @@ function SwitchRow({
   label,
   helper,
   checked,
+  locked,
   onChange,
 }: {
   label: string;
   helper: string;
   checked: boolean;
+  locked: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -540,7 +549,7 @@ function SwitchRow({
           {helper}
         </span>
       </div>
-      <Switch checked={checked} onChange={onChange} />
+      <Switch checked={checked} onChange={onChange} locked={locked} />
     </div>
   );
 }

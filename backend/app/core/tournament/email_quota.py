@@ -79,7 +79,7 @@ def require_quota(db: Session, quota: EmailQuota, queued: int) -> None:
     shortfall = quota.shortfall(queued)
     if shortfall is not None:
         db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=shortfall)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=shortfall)
 
 
 def next_freed(db: Session, tournament_id: int) -> tuple[datetime, int] | None:

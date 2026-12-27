@@ -547,7 +547,7 @@ def import_rows(
         db.rollback()
         _remember_headers(form, table.headers)
         db.commit()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=refusal)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=refusal)
 
     _remember_headers(form, table.headers)
     report = result.report

@@ -13,6 +13,7 @@ import {
   type ImportSettingsUpdate,
   importsApi,
 } from "@/lib/api";
+import { useEmailUsage } from "@/lib/useEmailUsage";
 import { useToast } from "@/lib/useToast";
 
 export function sheetUrl(spreadsheetId: string): string {
@@ -57,6 +58,8 @@ export function ImportSourcePanel({
   const [tabs, setTabs] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
   const locked = !!lockedReason || saving;
+  const { usage } = useEmailUsage(form.tournament_id);
+  const guestsOnly = usage?.is_verified === false;
 
   const spreadsheetId = source.kind === "google_sheet" ? source.spreadsheet_id : null;
   useEffect(() => {
@@ -121,12 +124,16 @@ export function ImportSourcePanel({
       )}
       <SettingsRow
         label="Add as guests"
-        helper="Everyone in the source joins as a guest, who never makes an account and isn't emailed. Rows need an email or a name. Off, they're asked to accept and sign in."
+        helper={`Everyone in the source joins as a guest, who never makes an account and isn't emailed. Rows need an email or a name. ${
+          guestsOnly
+            ? "Until this tournament is verified, imports can only add guests."
+            : "Off, they're asked to accept and sign in."
+        }`}
       >
         <Switch
           checked={source.as_guests}
           onChange={(asGuests) => save({ as_guests: asGuests })}
-          locked={locked}
+          locked={locked || (guestsOnly && source.as_guests)}
         />
       </SettingsRow>
       <SettingsRow label="Columns" last>

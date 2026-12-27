@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { EmailQuotaNote } from "@/components/tournament/EmailQuotaNote";
 import { Button } from "@/components/ui/Button";
 import { ChipInput, type ChipStatus } from "@/components/ui/ChipInput";
 import { IconCheckCircle, IconXCircle } from "@/components/ui/Icons";
 import { ApiError, type InviteEmailResponse, invitesApi, membersApi } from "@/lib/api";
+import { useEmailUsage } from "@/lib/useEmailUsage";
 import { useSettingsPages } from "@/lib/useSettingsPages";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,6 +31,7 @@ export function InviteEmailForm({
   onSent,
 }: InviteEmailFormProps) {
   const canSeeEmails = useSettingsPages(tournamentId).some((page) => page.key === "audit-log");
+  const { usage } = useEmailUsage(tournamentId);
   const [memberEmails, setMemberEmails] = useState<Set<string> | null>(null);
   const [emails, setEmails] = useState<string[]>([]);
   const [emailsError, setEmailsError] = useState<string | undefined>(undefined);
@@ -79,6 +82,11 @@ export function InviteEmailForm({
     }
     if (toSend.length > MAX_EMAILS) {
       setEmailsError(`Send to at most ${MAX_EMAILS} addresses at a time`);
+      return;
+    }
+
+    if (usage && toSend.length > usage.left) {
+      setEmailsError(`Send to at most ${usage.left.toLocaleString()} for now`);
       return;
     }
 
@@ -197,6 +205,7 @@ export function InviteEmailForm({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      <EmailQuotaNote tournamentId={tournamentId} usage={usage} />
       <ChipInput
         label="Emails"
         placeholder="Type an email and press Enter"
@@ -238,7 +247,13 @@ export function InviteEmailForm({
         <Button type="button" variant="secondary" onClick={onClose} disabled={sending}>
           {cancelLabel}
         </Button>
-        <Button type="button" variant="primary" loading={sending} onClick={handleSend}>
+        <Button
+          type="button"
+          variant="primary"
+          loading={sending}
+          disabled={usage?.left === 0}
+          onClick={handleSend}
+        >
           Send invites
         </Button>
       </div>

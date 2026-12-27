@@ -575,7 +575,7 @@ def test_unverified_tournament_imports_only_guests(client, db, td_user, td_tourn
     db.commit()
     rows = [",bo@example.com,Bo B,M,,\n"]
     assert "only add people as guests" in _run(client, form, rows, dry_run=True).json()["refusal"]
-    assert _run(client, form, rows).status_code == 409
+    assert _run(client, form, rows).status_code == 403
     assert db.query(User).filter(User.email == "bo@example.com").count() == 0
 
 
@@ -591,7 +591,7 @@ def test_import_over_the_email_limit_saves_nothing(
     refusal = _run(client, form, rows, dry_run=True).json()["refusal"]
     assert "send 2 emails, but the tournament has 1 left" in refusal
     response = _run(client, form, rows)
-    assert (response.status_code, response.json()["detail"]) == (409, refusal)
+    assert (response.status_code, response.json()["detail"]) == (403, refusal)
     assert db.query(User).filter(User.email == "ann@example.com").count() == 0
     assert mock_send_email.call_count == 0
 

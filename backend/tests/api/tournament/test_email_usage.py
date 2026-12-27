@@ -40,7 +40,7 @@ def test_invite_emails_stop_at_the_limit_until_old_ones_age_out(
     login(client, "td@test.com", "tdpass")
     assert client.post(invite_url, json=_addresses("a", "b")).status_code == 201
     refused = client.post(invite_url, json=_addresses("c", "d"))
-    assert refused.status_code == 409
+    assert refused.status_code == 403
     assert "2 emails, but the tournament has 1 left of its 3" in refused.json()["detail"]
     # Refused whole: neither address used the one that was left.
     usage = _usage(client, td_tournament)
@@ -103,11 +103,11 @@ def test_inviting_members_over_the_limit_changes_nobody(client, td_user, td_tour
     guests = [_add_guest(client, td_tournament, name) for name in ("pat", "sam")]
     members = f"/tournaments/{td_tournament.id}/members/"
     both = {"membership_ids": guests, "include": ["guest"]}
-    assert client.post(f"{members}invites/", json=both).status_code == 409
+    assert client.post(f"{members}invites/", json=both).status_code == 403
     assert all(db.get(TournamentMembership, id_).is_guest for id_ in guests)
 
     assert client.patch(f"{members}{guests[0]}/", json={"is_guest": False}).status_code == 200
-    assert client.patch(f"{members}{guests[1]}/", json={"is_guest": False}).status_code == 409
+    assert client.patch(f"{members}{guests[1]}/", json={"is_guest": False}).status_code == 403
     db.expire_all()
     assert db.get(TournamentMembership, guests[1]).is_guest is True
 

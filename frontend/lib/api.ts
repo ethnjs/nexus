@@ -882,6 +882,40 @@ export interface TournamentUpdate {
   collect_is_over_21?: boolean;
 }
 
+export type TournamentRequestKind = "verification" | "email_limit";
+
+/** A request to NEXUS admins, to verify the tournament or raise its email limit. */
+export interface TournamentRequest {
+  id: number;
+  kind: TournamentRequestKind;
+  status: "pending" | "approved" | "declined";
+  note: string;
+  requested_limit: number | null;
+  approved_limit: number | null;
+  decline_reason: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface TournamentRequestCreate {
+  kind: TournamentRequestKind;
+  note: string;
+  /** Emails every 24 hours; only for email_limit. */
+  requested_limit?: number;
+}
+
+export interface EmailUsage {
+  is_verified: boolean;
+  limit: number;
+  /** Queued or sent in the last 24 hours. */
+  used: number;
+  /** 0 while unverified. */
+  left: number;
+  /** When the oldest of those stop counting, and how many do. */
+  next_freed_at: string | null;
+  next_freed_count: number;
+}
+
 export const tournamentsApi = {
   // GET /tournaments/me/ — tournaments the current user has any membership in
   list: () => api.get<TournamentSummary[]>("/tournaments/me/"),
@@ -894,6 +928,11 @@ export const tournamentsApi = {
     api.post<Tournament>(`/tournaments/${id}/transfer-ownership/`, { new_owner_id: newOwnerId }),
   archive: (id: number) => api.post<Tournament>(`/tournaments/${id}/archive/`, {}),
   unarchive: (id: number) => api.post<Tournament>(`/tournaments/${id}/unarchive/`, {}),
+  emailUsage: (id: number) => api.get<EmailUsage>(`/tournaments/${id}/email-usage/`),
+  // Newest first.
+  requests: (id: number) => api.get<TournamentRequest[]>(`/tournaments/${id}/requests/`),
+  sendRequest: (id: number, body: TournamentRequestCreate) =>
+    api.post<TournamentRequest>(`/tournaments/${id}/requests/`, body),
 };
 
 // -------------------------------------------------------------------------
@@ -2839,6 +2878,8 @@ export interface ImportReport {
   /** How many of the `invited` people are asked to sign up, and how many to sign in. */
   sign_up_emails: number;
   sign_in_emails: number;
+  /** Why a real run would be refused. Only on a dry run. */
+  refusal: string | null;
   problems: ImportProblem[];
   people: ImportPerson[];
   held_back: ImportHeldBack[];
