@@ -9,9 +9,12 @@ import { formatRelativeTime, parseUserAgent } from "@/lib/timeFormat";
 
 export function SessionList({
   initialSessions,
+  onChanged,
 }: {
   /** null when they failed to load. */
   initialSessions: UserSession[] | null;
+  /** Called after the other sessions are signed out. */
+  onChanged: () => void;
 }) {
   const [sessions, setSessions] = useState(initialSessions);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -25,6 +28,7 @@ export function SessionList({
     try {
       await usersApi.logoutOtherSessions();
       setLogoutSuccess(true);
+      onChanged();
       setSessions(sessions?.filter((s) => s.is_current) ?? null);
     } catch (error: unknown) {
       setLogoutError(error instanceof ApiError ? error.message : "Something went wrong.");

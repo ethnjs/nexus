@@ -7,6 +7,7 @@ import {
   IconHome,
   IconMembers,
   IconSchool,
+  IconShield,
   IconTrophy,
 } from "@/components/ui/Icons";
 import { useAuth } from "@/lib/useAuth";
@@ -31,6 +32,12 @@ const ADMIN_ITEMS: SidebarItem[] = [
     href: "/dashboard/admin/universities",
     icon: <IconSchool />,
     label: "Universities",
+  },
+  {
+    key: "security-log",
+    href: "/dashboard/admin/security-log",
+    icon: <IconShield />,
+    label: "Security log",
   },
 ];
 

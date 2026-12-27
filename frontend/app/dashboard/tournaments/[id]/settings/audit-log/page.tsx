@@ -5,15 +5,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { MEMBER_PANEL_WIDTH, MemberPanel } from "@/components/tournament/members/MemberPanel";
 import { EmailsTab } from "@/components/tournament/settings/EmailsTab";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
-import { AvatarCircle } from "@/components/ui/AvatarCircle";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
-import { IconChevronRight, IconGavel, IconLock, IconSearch } from "@/components/ui/Icons";
+import { IconGavel, IconLock, IconSearch } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
+import { LogPerson, LogRow } from "@/components/ui/LogRow";
 import { TabStrip } from "@/components/ui/TabStrip";
 import {
   ApiError,
@@ -30,20 +30,18 @@ import {
 import { ACTION_LABELS, auditActorName, describeAuditLogRow } from "@/lib/auditLog";
 import { activityFilterFields, expandActionGroups } from "@/lib/auditLogFilters";
 import { groupAuditLogEntries } from "@/lib/auditLogGroups";
-import { type AuditLogTone, auditLogIcon } from "@/lib/auditLogIcons";
+import { auditLogIcon } from "@/lib/auditLogIcons";
 import { AUDIT_LOG } from "@/lib/displayConfigSurfaces";
 import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
 import { useSavedFilters } from "@/lib/filters/useSavedFilters";
 import { nameParts } from "@/lib/personDisplay";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
-import { formatRelativeTime } from "@/lib/timeFormat";
 import { useAuth } from "@/lib/useAuth";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useMyMembership } from "@/lib/useMyMembership";
 import { useTournament } from "@/lib/useTournament";
-import styles from "./audit-log.module.css";
 
 const PAGE_SIZE = 200;
 const MIN_NEW_ROWS = 25;
@@ -72,41 +70,6 @@ async function loadMoreRows(
   return { items, next_before_id };
 }
 
-const ICON_COLORS: Record<AuditLogTone, { color: string; background: string }> = {
-  added: { color: "var(--color-success)", background: "var(--color-success-subtle)" },
-  removed: { color: "var(--color-danger)", background: "var(--color-danger-subtle)" },
-  neutral: { color: "var(--color-text-secondary)", background: "var(--color-accent-subtle)" },
-};
-
-function ActorName({ entry, onOpen }: { entry: AuditLogEntry; onOpen?: () => void }) {
-  const name = (
-    <span
-      // The panel shows the address, so only names that can't open one carry it.
-      title={onOpen ? undefined : (entry.actor_email ?? undefined)}
-      style={{ display: "inline-flex", alignItems: "center", gap: "5px", verticalAlign: "bottom" }}
-    >
-      <AvatarCircle
-        user={entry.actor.user_id === null ? nameParts(entry.actor_name) : entry.actor}
-        size="2xs"
-      />
-      <strong>{auditActorName(entry)}</strong>
-    </span>
-  );
-  if (!onOpen) return name;
-  return (
-    <button
-      type="button"
-      className={styles.actor}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
-    >
-      {name}
-    </button>
-  );
-}
-
 function AuditLogRow({
   entries,
   isLast,
@@ -118,113 +81,34 @@ function AuditLogRow({
   onOpenMember?: (actor: PersonRef) => void;
 }) {
   const [entry] = entries;
-  const [hovered, setHovered] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const { timeZone, isSimple } = useTournament();
   const { summary, details, hideActor } = describeAuditLogRow(entries, { timeZone, isSimple });
-  const [Icon, tone] = auditLogIcon(entry);
-  const label = ACTION_LABELS[entry.action] ?? entry.action;
+  const onOpen =
+    onOpenMember && entry.actor.membership_id !== null
+      ? () => onOpenMember(entry.actor)
+      : undefined;
 
   return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      onClick={() => details && setExpanded((v) => !v)}
-      style={{
-        display: "flex",
-        alignItems: "flex-start",
-        gap: "10px",
-        padding: "10px 12px",
-        borderBottom: isLast ? "none" : "1px solid var(--color-border)",
-        background: hovered ? "var(--color-bg)" : "transparent",
-        transition: "background 100ms ease",
-        cursor: details ? "pointer" : "default",
-        fontFamily: "var(--font-sans)",
-      }}
+    <LogRow
+      icon={auditLogIcon(entry)}
+      label={ACTION_LABELS[entry.action] ?? entry.action}
+      details={details}
+      at={entry.created_at}
+      isLast={isLast}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "16px",
-          height: "24px",
-          flexShrink: 0,
-          color: "var(--color-text-tertiary)",
-        }}
-      >
-        {details && (
-          <IconChevronRight
-            size={12}
-            style={{ transform: expanded ? "rotate(90deg)" : "rotate(0deg)" }}
-          />
-        )}
-      </div>
-      <div
-        role="img"
-        aria-label={label}
-        title={label}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: "24px",
-          height: "24px",
-          borderRadius: "50%",
-          flexShrink: 0,
-          ...ICON_COLORS[tone],
-        }}
-      >
-        <Icon size={12} />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          style={{
-            fontSize: "13px",
-            lineHeight: "24px",
-            color: "var(--color-text-primary)",
-            overflowWrap: "break-word",
-          }}
-        >
-          {!hideActor && (
-            <>
-              <ActorName
-                entry={entry}
-                onOpen={
-                  onOpenMember && entry.actor.membership_id !== null
-                    ? () => onOpenMember(entry.actor)
-                    : undefined
-                }
-              />{" "}
-            </>
-          )}
-          {summary}
-        </div>
-        {expanded && details && (
-          <div
-            style={{
-              margin: "8px 0 4px",
-              fontSize: "12px",
-              lineHeight: "20px",
-              color: "var(--color-text-secondary)",
-            }}
-          >
-            {details}
-          </div>
-        )}
-      </div>
-      <span
-        style={{
-          fontSize: "12px",
-          lineHeight: "24px",
-          color: "var(--color-text-tertiary)",
-          whiteSpace: "nowrap",
-          flexShrink: 0,
-        }}
-      >
-        {formatRelativeTime(entry.created_at)}
-      </span>
-    </div>
+      {!hideActor && (
+        <>
+          <LogPerson
+            user={entry.actor.user_id === null ? nameParts(entry.actor_name) : entry.actor}
+            name={auditActorName(entry)}
+            // The panel shows the address, so only names that can't open one carry it.
+            title={onOpen ? undefined : (entry.actor_email ?? undefined)}
+            onOpen={onOpen}
+          />{" "}
+        </>
+      )}
+      {summary}
+    </LogRow>
   );
 }
 

@@ -512,6 +512,25 @@ export interface UserSession {
   is_current: boolean;
 }
 
+// Matches MySecurityLogEntry: a sign-in or security change on the viewer's own account.
+export interface MySecurityLogEntry {
+  id: number;
+  action: string;
+  extra_data: Record<string, unknown> | null;
+  by_admin: boolean;
+  // Always null for an admin's action.
+  ip_address: string | null;
+  user_agent: string | null;
+  // Whether it was done from the session making the request.
+  is_current: boolean;
+  created_at: string;
+}
+
+export interface MySecurityLogPage {
+  items: MySecurityLogEntry[];
+  next_before_id: number | null;
+}
+
 export interface OAuthIdentity {
   provider: "google" | "discord";
   email_at_provider: string | null;
@@ -546,7 +565,7 @@ export const usersApi = {
   getDisplayConfig: () => api.get<DisplayConfig>("/users/me/display-config/"),
   setDisplayConfig: (config: DisplayConfig) =>
     api.put<DisplayConfig>("/users/me/display-config/", config),
-  // Named filters on surfaces outside any tournament (admin_users).
+  // Named filters on surfaces outside any tournament (admin_users, admin_security_log).
   listSavedFilters: (surface?: string) =>
     api.get<SavedFilter[]>(
       `/users/me/saved-filters/${surface ? `?surface=${encodeURIComponent(surface)}` : ""}`,
@@ -597,6 +616,11 @@ export const usersApi = {
     api.get<UserSlim>(`/tournaments/${tournamentId}/users/${userId}/`),
 
   listSessions: () => api.get<UserSession[]>("/users/me/sessions/"),
+  // The newest 10, or the 10 before an entry.
+  securityLog: (beforeId?: number) =>
+    api.get<MySecurityLogPage>(
+      `/users/me/security-log/${beforeId === undefined ? "" : `?before_id=${beforeId}`}`,
+    ),
   logoutOtherSessions: () => api.post<void>("/users/me/sessions/logout-others/", {}),
   deactivateAccount: (currentPassword: string) =>
     api.post<void>("/users/me/deactivate/", { password: currentPassword }),
@@ -2107,6 +2131,40 @@ export const auditLogApi = {
   },
   logExport: (tournamentId: number, data: DataExportLog) =>
     api.post<void>(`/tournaments/${tournamentId}/audit-log/exports/`, data),
+};
+
+// -------------------------------------------------------------------------
+// Admin — Security log
+// -------------------------------------------------------------------------
+// Matches AdminSecurityLogEntry.
+export interface AdminSecurityLogEntry {
+  id: number;
+  action: string;
+  extra_data: Record<string, unknown> | null;
+  // Null once the account is deleted; the names and emails stay.
+  user_id: number | null;
+  user_name: string | null;
+  user_email: string;
+  actor_id: number | null;
+  actor_name: string | null;
+  actor_email: string;
+  by_admin: boolean;
+  // The admin's. Always null for what a user did themselves.
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+export const adminSecurityLogApi = {
+  list: (params: { limit: number; before_id?: number; q?: string; filter?: FilterGroup }) => {
+    const qs = new URLSearchParams({ limit: String(params.limit) });
+    if (params.before_id !== undefined) qs.set("before_id", String(params.before_id));
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
+    return api.get<{ items: AdminSecurityLogEntry[]; next_before_id: number | null }>(
+      `/admin/security-log/?${qs.toString()}`,
+    );
+  },
 };
 
 // -------------------------------------------------------------------------

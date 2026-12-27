@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
+import { RecentActivity } from "@/components/settings/RecentActivity";
 import { SessionList } from "@/components/settings/SessionList";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
@@ -11,7 +12,14 @@ import { IconDiscord, IconGoogle } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ApiError, authApi, type OAuthIdentity, type UserSession, usersApi } from "@/lib/api";
+import {
+  ApiError,
+  authApi,
+  type MySecurityLogPage,
+  type OAuthIdentity,
+  type UserSession,
+  usersApi,
+} from "@/lib/api";
 import {
   checkPassword,
   discordLinkErrorMessage,
@@ -29,6 +37,7 @@ import { useStepUp } from "@/lib/useStepUp";
 interface SecurityData {
   identities: OAuthIdentity[] | null;
   sessions: UserSession[] | null;
+  activity: MySecurityLogPage | null;
 }
 
 export default function SecuritySettingsPage() {
@@ -56,8 +65,17 @@ export default function SecuritySettingsPage() {
     Promise.all([
       usersApi.identities().catch(() => null),
       usersApi.listSessions().catch(() => null),
-    ]).then(([identities, sessions]) => setData({ identities, sessions }));
+      usersApi.securityLog().catch(() => null),
+    ]).then(([identities, sessions, activity]) => setData({ identities, sessions, activity }));
   }, []);
+
+  /** Shows what was just done on this page in the recent activity. */
+  function refreshActivity() {
+    usersApi
+      .securityLog()
+      .then((activity) => setData((prev) => prev && { ...prev, activity }))
+      .catch(() => {});
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -91,6 +109,7 @@ export default function SecuritySettingsPage() {
       setNewPassword("");
       setConfirmPassword("");
       setChecks(EMPTY_PASSWORD_CHECKS);
+      refreshActivity();
       setSuccess(hasPassword ? "Your password has been changed." : "Your password has been set.");
     } catch (error: unknown) {
       if (hasPassword && error instanceof ApiError && error.status === 401) {
@@ -123,6 +142,7 @@ export default function SecuritySettingsPage() {
             initialIdentities={data.identities}
             hasPassword={hasPassword}
             withStepUp={withStepUp}
+            onChanged={refreshActivity}
           />
         </Suspense>
       </SettingsSection>
@@ -205,7 +225,11 @@ export default function SecuritySettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Sessions">
-        <SessionList initialSessions={data.sessions} />
+        <SessionList initialSessions={data.sessions} onChanged={refreshActivity} />
+      </SettingsSection>
+
+      <SettingsSection title="Recent activity">
+        <RecentActivity key={data.activity?.items[0]?.id} initialPage={data.activity} />
       </SettingsSection>
     </div>
   );
@@ -215,11 +239,14 @@ function ConnectedAccounts({
   initialIdentities,
   hasPassword,
   withStepUp,
+  onChanged,
 }: {
   /** null when they failed to load. */
   initialIdentities: OAuthIdentity[] | null;
   hasPassword: boolean;
   withStepUp: ReturnType<typeof useStepUp>["withStepUp"];
+  /** Called after an account is disconnected. */
+  onChanged: () => void;
 }) {
   const query = useOneTimeParams("linked", "error");
   const loadFailed = initialIdentities === null;
@@ -249,6 +276,7 @@ function ConnectedAccounts({
       await withStepUp(() =>
         provider === "google" ? usersApi.unlinkGoogle() : usersApi.unlinkDiscord(),
       );
+      onChanged();
       setIdentities((rows) => rows.filter((row) => row.provider !== provider));
       setNotice(`${provider === "google" ? "Google" : "Discord"} was disconnected.`);
     } catch (err: unknown) {
