@@ -967,9 +967,9 @@ def test_imported_answers_show_on_members_and_claim_emails(
     # tournament dashboard; td@test.com was already in the tournament, so hears nothing.
     sent = {call.args[0]: call.args[2] for call in mock_send_email.call_args_list}
     assert sent.keys() == {"ann@example.com", "other@test.com"}
-    assert "/sign-up?" in sent["ann@example.com"] and "/sign-in?" in sent["other@test.com"]
+    assert "Create account" in sent["ann@example.com"] and "Sign in" in sent["other@test.com"]
     assert (
-        f"redirect=%2Fdashboard%2Ftournaments%2F{td_tournament.id}%2Foverview#linked_email=other%40test.com"
+        f"redirect=%2Fdashboard%2Ftournaments%2F{td_tournament.id}%2Foverview#token="
         in sent["other@test.com"]
     )
 

@@ -9,6 +9,10 @@ const GOOGLE_AUTH_ERRORS: Record<string, string> = {
   google_email_taken: "That Google account's email is already on another NEXUS account.",
   google_email_invited:
     "That Google account's email has an invitation waiting. Add the email in Account settings with a code first, then connect Google.",
+  google_invited_email:
+    "That Google account has a different email. Choose the one for the email your invitation was sent to.",
+  google_invited_account:
+    "That Google account belongs to a different NEXUS account. Choose the one connected to the account you were invited with.",
   google_email_limit:
     "Connecting Google adds its email, and your account already has 5. Remove one first.",
 };
@@ -57,6 +61,48 @@ export function takeLinkedEmail(): string | null {
   return email;
 }
 
+export const INVITATION_PATH = "/invitation";
+const INVITATION_LINK_KEY = "invitationLink";
+
+export interface InvitationLink {
+  token: string;
+  email: string;
+  redirect: string;
+}
+
+/** The invitation email's link this page was opened with. Clears the token from the address bar
+ *  and history. */
+export function takeInvitationLink(redirect: string | null): InvitationLink | null {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const token = params.get("token");
+  const email = params.get("linked_email");
+  if (!token || !email) return null;
+  window.history.replaceState(window.history.state, "", window.location.pathname);
+  return { token, email, redirect: redirect ?? "/dashboard" };
+}
+
+/** The invitation this tab is accepting, kept while the visitor signs in or up. */
+export function loadInvitationLink(): InvitationLink | null {
+  try {
+    const saved = sessionStorage.getItem(INVITATION_LINK_KEY);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Also lifts any lock an earlier invitation left on this tab's sign-up or sign-in. */
+export function saveInvitationLink(link: InvitationLink | null): void {
+  saveInvitedEmail(null);
+  saveSignInLock(null);
+  try {
+    if (link) sessionStorage.setItem(INVITATION_LINK_KEY, JSON.stringify(link));
+    else sessionStorage.removeItem(INVITATION_LINK_KEY);
+  } catch {
+    // Storage blocked: they'll have to open the link again after signing in.
+  }
+}
+
 const INVITED_EMAIL_KEY = "invitedEmail";
 
 /** The address an invitation's sign-up link locks this tab to, until sign-up finishes. */
@@ -72,6 +118,34 @@ export function saveInvitedEmail(email: string | null): void {
   try {
     if (email) sessionStorage.setItem(INVITED_EMAIL_KEY, email);
     else sessionStorage.removeItem(INVITED_EMAIL_KEY);
+  } catch {
+    // Storage blocked: the lock lasts until a reload.
+  }
+}
+
+const SIGN_IN_LOCK_KEY = "signInLock";
+
+interface SignInLock {
+  email: string;
+  redirect: string | null;
+}
+
+/** The address an invitation locks this tab's sign-in to, until they sign in. Only for the
+ *  redirect it came with, so signing in from anywhere else isn't locked. */
+export function loadSignInLock(redirect: string | null): string | null {
+  try {
+    const saved = sessionStorage.getItem(SIGN_IN_LOCK_KEY);
+    const lock: SignInLock | null = saved ? JSON.parse(saved) : null;
+    return lock?.redirect === redirect ? lock.email : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSignInLock(lock: SignInLock | null): void {
+  try {
+    if (lock) sessionStorage.setItem(SIGN_IN_LOCK_KEY, JSON.stringify(lock));
+    else sessionStorage.removeItem(SIGN_IN_LOCK_KEY);
   } catch {
     // Storage blocked: the lock lasts until a reload.
   }

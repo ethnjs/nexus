@@ -161,7 +161,10 @@ def queue_email(
             .filter(VerificationToken.token_hash == _hash_token(link_token))
             .one()
         )
-        token_id, expires_at = token.id, token.expires_at
+        token_id = token.id
+        # An invitation's link outlives how long its email is worth sending late.
+        if not email.unsolicited:
+            expires_at = token.expires_at
 
     subject, body_text, body_html = email_service.render(email)
     db.add(

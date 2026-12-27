@@ -79,6 +79,10 @@ class UserSession(Base):
     # Last time this session entered a step-up code, which only the primary address is sent.
     # Signing in leaves it null.
     code_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The invitation link this sign-in came from, set only when its code went to the primary.
+    invitation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("verification_tokens.id", ondelete="SET NULL")
+    )
 
     user: Mapped["User"] = relationship("User")
 
@@ -95,7 +99,7 @@ class EmailCode(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     purpose: Mapped[str] = mapped_column(
         String(16)
-    )  # sign_in, sign_up, step_up, add_email, admin_sign_in
+    )  # sign_in, sign_up, step_up, add_email, invitation, admin_sign_in
     user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
@@ -114,6 +118,10 @@ class EmailCode(Base):
     issued_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL")
     )
+    # sign_in and invitation: the invitation link it was started from.
+    invitation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("verification_tokens.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -121,7 +129,7 @@ class EmailCode(Base):
 
 
 # ---------------------------------------------------------------------------
-# VerificationToken — backs undoing an email change, and password reset.
+# VerificationToken — backs undoing an email change, password reset, and invitation links.
 # Only the SHA-256 hash is stored (see
 # app/core/auth.py _hash_token); raw token is emailed.
 # ---------------------------------------------------------------------------
@@ -132,12 +140,18 @@ class VerificationToken(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
 
     token_hash: Mapped[str] = mapped_column(String(255), index=True, unique=True)
-    purpose: Mapped[str] = mapped_column(String(32))  # password_reset, email_change_revert
+    # password_reset, email_change_revert, invitation
+    purpose: Mapped[str] = mapped_column(String(32))
     # password_reset: the address the link was sent to, null on links from before it was stored.
     # email_change_revert: the primary at the time of the change, where the link was sent.
+    # invitation: the invited address, on the account `user_id`.
     new_email: Mapped[str | None] = mapped_column(String(255))
     # email_change_revert: what the link undoes (`Undo` in app/core/auth.py).
     undo: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # invitation: what it invites them to.
+    tournament_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
 
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

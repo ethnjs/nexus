@@ -34,6 +34,14 @@ A second attempt within a minute gets 429 from `start_challenge`, so the callbac
 
 While `LOGIN_CODES_REQUIRED` is false, a linked Google account signs in directly, as password sign-in does. A sign-up still needs the code. An admin-issued code works for a linked Google account's sign-in, but not for a sign-up.
 
+## From an invitation
+
+`POST /auth/oauth/google/invitation/` starts Google from an invitation's link (see `guests-and-pending-members.md`) and returns the URL as JSON, which keeps the token out of the query string. The callback checks which Google account came back, since `login_hint` only preselects one:
+
+- The invited address has an account: only a Google account that signs in to it, or `google_invited_account`.
+- Signing up (`new_account`): only a Google account with the invited address, or `google_invited_email`, on `/sign-up`.
+- Signing in to add the address to another account: any Google account.
+
 ## Link and unlink
 
 Linking starts at `POST /auth/oauth/google/start/`, which returns the Google URL as JSON instead of redirecting, so the frontend can run it through `useStepUp` first. `GET` on the same path is signed-out sign-in only. The POST clears the handshake cookie, records the signed-in user, and the callback checks the session is still that user. The Google email does not have to match the account's own. With Google unconfigured, the POST answers 503 with a message the Connect button shows.

@@ -43,9 +43,11 @@ from app.core.oauth import (
     with_redirect,
 )
 from app.core.profile_status import is_onboarding_complete
+from app.core.tournament.invitations import adds_address, find_invitation, is_claimed
+from app.core.user_emails import google_identity, users_by_email
 from app.db.session import get_db
-from app.models.models import OAuthProvider, UserSession
-from app.schemas.auth import AuthorizeUrlResponse
+from app.models.models import OAuthProvider, User, UserSession, VerificationToken
+from app.schemas.auth import AuthorizeUrlResponse, GoogleInvitationStart
 from app.services.discord import oauth as discord_oauth
 from app.services.email_service import (
     Email,
@@ -65,10 +67,12 @@ def _bounce(request: Request, path: str, *, raw_token: str | None = None) -> Red
     return response
 
 
-def _error_path(intent: str | None, code: str, redirect: str | None = None) -> str:
+def _error_path(
+    intent: str | None, code: str, redirect: str | None = None, *, page: str = "/sign-in"
+) -> str:
     if intent == "link":
         return with_query("/settings/security", error=code)
-    return with_redirect(with_query("/sign-in", error=code), redirect)
+    return with_redirect(with_query(page, error=code), redirect)
 
 
 # The Google routes are async, unlike the rest, because authlib's Starlette client is; their
@@ -82,6 +86,9 @@ async def google_start(request: Request, redirect: str | None = None):
             ),
             status_code=302,
         )
+    # Left by a Google sign-in from an invitation that never came back.
+    request.session.pop("oauth_invitation_id", None)
+    request.session.pop("oauth_new_account", None)
     request.session["oauth_intent"] = "login"
     request.session["oauth_redirect"] = safe_redirect_path(redirect)
     return await get_google_oauth().google.authorize_redirect(
@@ -120,6 +127,65 @@ async def google_link_start(
     return {"url": authorization["url"]}
 
 
+def _invitation_and_hint(
+    db: Session, raw_token: str, new_account: bool
+) -> tuple[int, str | None] | None:
+    """The invitation's id, and the Google account to suggest, if only one will do."""
+    invitation = find_invitation(db, raw_token)
+    if invitation is None:
+        return None
+    if not is_claimed(invitation):
+        return invitation.id, invitation.new_email if new_account else None
+    identity = google_identity(db, invitation.user)
+    hint = identity.provider_account_id if identity is not None else invitation.new_email
+    return invitation.id, hint
+
+
+@router.post(
+    "/auth/oauth/google/invitation/",
+    response_model=AuthorizeUrlResponse,
+    responses={
+        404: {"description": "Not a link we sent, or the invitation is gone"},
+        503: {"description": "Google sign-in isn't configured"},
+    },
+)
+async def google_invitation_start(
+    body: GoogleInvitationStart, request: Request, db: Session = Depends(get_db)
+) -> dict[str, str]:
+    """
+    Starts Google sign-in from an invitation email's link: send the browser to the returned Google
+    URL. When the invited address already has an account, only that account's Google works. With
+    `new_account`, only a Google account with the invited address does. Google returns to
+    /invitation once signed in, or to /sign-in or /sign-up with `?error=`.
+    """
+    if not is_google_configured():
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Google sign-in isn't available right now."
+        )
+    found = await asyncio.to_thread(_invitation_and_hint, db, body.token, body.new_account)
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This invitation link no longer works.")
+    invitation_id, hint = found
+    redirect_uri = google_redirect_uri()
+    google = get_google_oauth().google
+    authorization = await google.create_authorization_url(
+        redirect_uri,
+        prompt="select_account",
+        **({"login_hint": hint} if hint else {}),
+    )
+    request.session.clear()
+    request.session.update(
+        {
+            "oauth_intent": "login",
+            "oauth_redirect": "/invitation",
+            "oauth_invitation_id": invitation_id,
+            "oauth_new_account": body.new_account,
+        }
+    )
+    await google.save_authorize_data(request, redirect_uri=redirect_uri, **authorization)
+    return {"url": authorization["url"]}
+
+
 @router.get("/auth/oauth/google/callback/")
 async def google_callback(
     request: Request,
@@ -129,17 +195,20 @@ async def google_callback(
     intent = request.session.get("oauth_intent")
     saved_redirect = request.session.get("oauth_redirect")
     link_user_id = request.session.get("oauth_link_user_id")
+    invitation_id = request.session.get("oauth_invitation_id")
+    new_account = bool(request.session.get("oauth_new_account"))
+    page = "/sign-up" if new_account else "/sign-in"
 
     provider_error = request.query_params.get("error")
     if provider_error:
         code = "google_cancelled" if provider_error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code, saved_redirect))
+        return _bounce(request, _error_path(intent, code, saved_redirect, page=page))
 
     try:
         token = await get_google_oauth().google.authorize_access_token(request)
     except OAuthError as exc:
         code = "google_cancelled" if exc.error == "access_denied" else "google_failed"
-        return _bounce(request, _error_path(intent, code, saved_redirect))
+        return _bounce(request, _error_path(intent, code, saved_redirect, page=page))
 
     claims = token.get("userinfo") or {}
     if intent == "link":
@@ -153,6 +222,8 @@ async def google_callback(
         saved_redirect,
         request.headers.get("user-agent"),
         get_client_ip(request),
+        invitation_id,
+        new_account,
     )
     return _bounce(request, path, raw_token=raw_token)
 
@@ -176,12 +247,28 @@ def _link_google(
     return "/settings/security?linked=google"
 
 
+def _wrong_google_account(
+    db: Session, invitation: VerificationToken, email: str, user: User | None, new_account: bool
+) -> str | None:
+    """The error code when an invitation's link doesn't allow this Google account, which is signed
+    in to `user`, if anyone."""
+    if is_claimed(invitation):
+        account = user or users_by_email(db, email).first()
+        if account is None or account.id != invitation.user_id:
+            return "google_invited_account"
+    elif new_account and email != invitation.new_email:
+        return "google_invited_email"
+    return None
+
+
 def _sign_in_with_google(
     db: Session,
     claims: dict,
     saved_redirect: str | None,
     user_agent: str | None,
     ip_address: str | None,
+    invitation_id: int | None,
+    new_account: bool,
 ) -> tuple[str, str | None]:
     """
     The redirect path, and the new session's raw token when a linked Google account signs in
@@ -189,20 +276,26 @@ def _sign_in_with_google(
     step: sign-in for a linked Google account, and sign-up for any other, which creates, claims,
     or links an account only once the code is entered.
     """
+    page = "/sign-up" if new_account else "/sign-in"
+    invitation = db.get(VerificationToken, invitation_id) if invitation_id is not None else None
     try:
         email, sub = email_and_sub(claims)
         user = find_google_user(db, sub)
+        if invitation is not None:
+            wrong = _wrong_google_account(db, invitation, email, user, new_account)
+            if wrong is not None:
+                return _error_path("login", wrong, saved_redirect, page=page), None
         target = google_sign_up_target(db, email) if user is None else None
         if user is not None:
             refresh_google_email(db, user, email, proven=google_proves_inbox(email, claims))
     except AccountAgeLocked:
         return "/account-unavailable?reason=locked", None
     except AccountInactive:
-        return _error_path("login", "google_account_inactive", saved_redirect), None
+        return _error_path("login", "google_account_inactive", saved_redirect, page=page), None
     except IdentityLinkError as exc:
-        return _error_path("login", exc.code, saved_redirect), None
+        return _error_path("login", exc.code, saved_redirect, page=page), None
     except ValueError:
-        return _error_path("login", "google_failed", saved_redirect), None
+        return _error_path("login", "google_failed", saved_redirect, page=page), None
 
     if user is None:
         path = _code_step(
@@ -223,7 +316,15 @@ def _sign_in_with_google(
         if is_onboarding_complete(user, db=db):
             return saved_redirect or "/dashboard", raw_token
         return with_redirect("/onboarding", saved_redirect), raw_token
-    path = _code_step(db, saved_redirect, email, "sign_in", sign_in_code_email, user=user)
+    path = _code_step(
+        db,
+        saved_redirect,
+        email,
+        "sign_in",
+        sign_in_code_email,
+        user=user,
+        invitation_id=invitation.id if invitation and adds_address(invitation) else None,
+    )
     return path, None
 
 

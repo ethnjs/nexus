@@ -359,6 +359,18 @@ def add_email_code_email(code: str) -> Email:
     )
 
 
+def invitation_code_email(code: str) -> Email:
+    return Email(
+        subject="Confirm adding an email on NEXUS",
+        heading="Confirm it's you",
+        paragraphs=[
+            "Enter this code in NEXUS to add the email you were invited with to your account. Anyone who can read that email will be able to sign in to your account."
+        ],
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Choose Log out everywhere else in Settings → Security, and {_CONTACT_SUPPORT}.",
+    )
+
+
 def _email_change_notice(subject: str, heading: str, change: str, revert_token: str) -> Email:
     return Email(
         subject=subject,
@@ -535,29 +547,31 @@ def invite_email(tournament_name: str, join_url: str, role_labels: list[str]) ->
 type InvitationKind = Literal["sign_up", "sign_in"]
 
 
-def invitation_email(to: str, tournament_name: str, redirect: str, kind: InvitationKind) -> Email:
+def invitation_email(
+    to: str, tournament_name: str, redirect: str, kind: InvitationKind, token: str
+) -> Email:
     """To someone an import or staff invited to a tournament: `sign_up` for an account waiting to
-    be claimed, `sign_in` for an active one. The link fills in their email and lands them on
-    `redirect` afterwards."""
+    be claimed, `sign_in` for an active one. `token` is the link's raw token; once it no longer
+    works, the link still fills in their email and lands them on `redirect`."""
     if kind == "sign_up":
         paragraph = (
             "Create your NEXUS account with this email, then accept the invitation. NEXUS is a "
             "volunteer management system for Science Olympiad."
         )
-        cta_label, path = "Create account", "/sign-up"
+        cta_label = "Create account"
     else:
         paragraph = "Sign in to NEXUS to accept the invitation."
-        cta_label, path = "Sign in", "/sign-in"
-    # The email goes in the fragment, which browsers never send to a server, to keep it out of
-    # request logs.
+        cta_label = "Sign in"
+    # The token and email go in the fragment, which browsers never send to a server, to keep them
+    # out of request logs.
     query = urlencode({"redirect": redirect})
-    fragment = urlencode({"linked_email": to})
+    fragment = urlencode({"token": token, "linked_email": to})
     return Email(
         subject=f"You've been invited to join {tournament_name}",
         heading=f"You've been invited to join {tournament_name}",
         paragraphs=[paragraph],
         cta_label=cta_label,
-        cta_url=f"{_cta_url(path)}?{query}#{fragment}",
-        footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT}.",
+        cta_url=f"{_cta_url('/invitation')}?{query}#{fragment}",
+        footnote=f"This link is only for you, so don't forward it. If you weren't expecting this, {_CONTACT_SUPPORT}.",
         unsolicited=True,
     )

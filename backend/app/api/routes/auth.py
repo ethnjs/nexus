@@ -42,6 +42,7 @@ from app.core.email_codes import (
 from app.core.email_outbox import queue_email
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
+from app.core.tournament.invitations import adds_address, find_invitation
 from app.core.user_emails import (
     close_codes_and_links,
     lock_emails,
@@ -83,6 +84,7 @@ from app.services.email_service import (
     add_email_code_email,
     google_sign_up_code_email,
     identity_linked_notice,
+    invitation_code_email,
     password_changed_notice,
     password_reset_email,
     password_set_notice,
@@ -98,6 +100,7 @@ CODE_EMAILS = {
     "sign_up": sign_up_code_email,
     "step_up": step_up_code_email,
     "add_email": add_email_code_email,
+    "invitation": invitation_code_email,
 }
 
 INACTIVE_ACCOUNT = "This account isn't active. Contact support if you think that's a mistake."
@@ -195,7 +198,14 @@ def login(
         return LoginResponse(code_required=False, user=AdminUserSlimResponse.model_validate(user))
 
     email = body.email.lower()
-    raw_token, code, row = start_challenge(db, "sign_in", user=user, email=email)
+    invitation = find_invitation(db, body.invitation_token) if body.invitation_token else None
+    raw_token, code, row = start_challenge(
+        db,
+        "sign_in",
+        user=user,
+        email=email,
+        invitation_id=invitation.id if invitation and adds_address(invitation) else None,
+    )
     sent = queue_email(db, email, sign_in_code_email(code), email_code=row)
     db.commit()
     return LoginResponse(code_required=True, challenge=_challenge_response(raw_token, row, sent))
@@ -267,11 +277,13 @@ def verify_code(
     if not via_admin_code:
         mark_email_verified(user, row.email)
 
+    to_primary = not via_admin_code and row.email == user.email
     raw_token = create_session(
         db,
         user.id,
         user_agent=request.headers.get("user-agent"),
         ip_address=get_client_ip(request),
+        invitation_id=row.invitation_id if to_primary else None,
     )
     set_auth_cookie(response, raw_token)
     db.refresh(user)

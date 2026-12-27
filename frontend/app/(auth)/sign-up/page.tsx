@@ -9,9 +9,19 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { TermsAgreement } from "@/components/auth/TermsAgreement";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
-import { loadInvitedEmail, safeRedirectPath, saveInvitedEmail, takeLinkedEmail } from "@/lib/auth";
+import {
+  googleAuthErrorMessage,
+  INVITATION_PATH,
+  loadInvitationLink,
+  loadInvitedEmail,
+  safeRedirectPath,
+  saveInvitedEmail,
+  takeLinkedEmail,
+} from "@/lib/auth";
 import { useAuthEmail, useInvitedEmail } from "@/lib/useAuthEmail";
+import { useGoogleStart } from "@/lib/useGoogleStart";
 import { useIsClient } from "@/lib/useIsClient";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 
 export default function SignUpPage() {
   // The content reads the invited email before its first paint, which the server can't.
@@ -42,6 +52,14 @@ function SignUpContent() {
   }, [setInvitedEmail]);
 
   const redirect = safeRedirectPath(searchParams.get("redirect"));
+  const invitationToken =
+    redirect === INVITATION_PATH ? (loadInvitationLink()?.token ?? null) : null;
+  const { startGoogle, googleLoading, googleStartError } = useGoogleStart(
+    redirect,
+    invitationToken,
+    true,
+  );
+  const googleError = googleAuthErrorMessage(useOneTimeParams("error").error);
   const onboardingHref = redirect
     ? `/onboarding?redirect=${encodeURIComponent(redirect)}`
     : "/onboarding";
@@ -95,8 +113,14 @@ function SignUpContent() {
             title="Create your account"
             subtitle="Volunteer at tournaments, or run your own."
           />
-          {/* Another Google account would get around the locked email. */}
-          {!invitedEmail && <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />}
+          {/* Without its link, nothing would hold Google to the invited email. */}
+          {(!invitedEmail || invitationToken) && (
+            <GoogleSignInButton
+              onClick={startGoogle}
+              loading={googleLoading}
+              error={googleStartError ?? googleError ?? undefined}
+            />
+          )}
           <CredentialsForm
             // Remounts once the invited email is read, so the password field takes focus.
             key={invitedEmail ?? ""}

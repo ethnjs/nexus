@@ -106,6 +106,7 @@ def create_session(
     user_id: int,
     user_agent: str | None = None,
     ip_address: str | None = None,
+    invitation_id: int | None = None,
 ) -> str:
     """
     Creates a new session and returns the raw token — this is the only
@@ -119,6 +120,7 @@ def create_session(
         token_hash=_hash_token(raw_token),
         user_agent=user_agent,
         ip_address=ip_address,
+        invitation_id=invitation_id,
         expires_at=now + timedelta(days=SESSION_EXPIRE_DAYS),
     )
     db.add(session_row)
@@ -229,15 +231,16 @@ def clear_auth_cookie(response: Response) -> None:
 
 # ---------------------------------------------------------------------------
 # Verification tokens
-# Backs undoing an email change, and password reset. Raw token is emailed to the user; only its SHA-256 hash
+# Backs undoing an email change, password reset, and invitation links. Raw token is emailed to the user; only its SHA-256 hash
 # is ever persisted (VerificationToken.token_hash, via _hash_token).
 # ---------------------------------------------------------------------------
 
-Purpose = Literal["password_reset", "email_change_revert"]
+Purpose = Literal["password_reset", "email_change_revert", "invitation"]
 
 TOKEN_TTL: dict[Purpose, timedelta] = {
     "password_reset": timedelta(hours=1),
     "email_change_revert": timedelta(days=7),
+    "invitation": timedelta(days=7),
 }
 
 RATE_LIMIT_WINDOW = timedelta(seconds=60)

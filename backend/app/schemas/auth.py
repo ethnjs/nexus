@@ -8,6 +8,8 @@ from app.schemas.user import AdminUserSlimResponse
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    # From an invitation email's link, when signing in to accept it.
+    invitation_token: str | None = None
 
 
 # The cap applies only where a password is set, never to login or
@@ -135,6 +137,36 @@ class LoginResponse(BaseModel):
 class CodeVerifyRequest(BaseModel):
     challenge_token: str
     code: str = Field(max_length=32)
+
+
+class InvitationToken(BaseModel):
+    token: str
+
+
+class InvitationResponse(BaseModel):
+    email: str
+    tournament_id: int
+    tournament_name: str
+    # Whether the invited address is already on an account someone uses, and whether that's the
+    # signed-in user's.
+    claimed: bool
+    yours: bool
+    # The link can't add the address to another account any more. Signing up still works.
+    expired: bool
+    # Adding the address needs a code from POST /invitations/code/ first.
+    needs_code: bool
+
+
+class InvitationAdd(BaseModel):
+    token: str
+    challenge_token: str | None = None
+    code: str | None = Field(default=None, max_length=32)
+
+
+class GoogleInvitationStart(BaseModel):
+    token: str
+    # Signing up as the invited address, rather than signing in to an account they have.
+    new_account: bool
 
 
 class CodeResendRequest(BaseModel):

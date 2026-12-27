@@ -26,9 +26,19 @@ Two CHECK constraints on `tournament_memberships` hold the shape: a guest has no
 - `queue_invitation` (`core/tournament/invitations.py`) sends every invitation. Adding someone by import and making a guest pending always email them.
 - `POST /members/invites/` invites pending members again, with Remove's rank check, and returns each one's result: `queued`, or why nothing was sent. Only this route has a wait: an address already invited to the tournament in the last 24 hours, by any means, isn't emailed again. That counts `member_invite_sent` entries with status `sent` and invitations still queued in the outbox, but not failed ones. `include` (`guest`, `declined`) also invites those among them, making them pending as the switch does: no wait, but someone whose address is suppressed keeps their status, so staff can still correct the address.
 
+### The invitation link
+
+The email links to `/invitation`, with a token (`verification_tokens`, purpose `invitation`) and the invited address in the fragment, which never reaches a server log. `POST /invitations/lookup/` says who it's for, and looking it up never uses it, so email scanners can't. The page then sends the visitor to sign up, to sign in, or on to the tournament, or asks whether to add the address to the account they're signed in to. Sign-up and sign-in lock the email field to the invited address, except when someone chooses to sign in to an account under another email.
+
+- For one purpose the token stands in for a code to the invited address: putting it on another account (`POST /invitations/add/`, `adds_address`). It does that for 7 days, only until a newer invitation to the same tournament replaces it, and never once the address is on an account someone uses. Signing up needs no token, only a code sent to the invited address, so an expired link still works for that.
+- Nothing marks the token used. Signing up claims the account, and adding the address deletes the invited account and every link sent to it. A link that's gone sends the visitor to its tournament.
+- Adding also needs a code sent to the primary. Someone already signed in enters one for this alone (purpose `invitation`), however recently they stepped up, since the browser may be someone else's. Someone who signed in from the link with a code sent to their primary needs no second one for 10 minutes (`sessions.invitation_id`, `approved_by_sign_in`). That's the only sensitive action a sign-in code allows.
+- The page names the address and says that whoever reads it will be able to sign in, and always waits for a click. Without that, anyone could invite their own address, send the link to someone else, and end up with a way into that person's account.
+- From the link, Google is held to one account (see `oauth-identities.md`).
+
 ### An invited address added to another account
 
-Someone invited under one address may already use NEXUS under another. They can add an address that only an unclaimed `invited` account has, once they enter the code sent to it, or by connecting a Google account that proves it (see `oauth-identities.md`). An address on any other account is refused.
+Someone invited under one address may already use NEXUS under another. They can add an address that only an unclaimed `invited` account has, once they enter the code sent to it, from the invitation's link, or by connecting a Google account that proves it (see `oauth-identities.md`). An address on any other account is refused.
 
 - `absorb_invited_account` moves the invited account's pending memberships, with their answers, to the person's account, still pending, and deletes the invited account.
 - Where the person is already in that tournament, the invited membership becomes a guest instead, flagged `also_member`. The `member_switched` entry has no actor and names the person as entered, as declining does, since staff may not know whose address it is.

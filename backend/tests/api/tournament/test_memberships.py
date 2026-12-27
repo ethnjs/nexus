@@ -3365,7 +3365,7 @@ def test_staff_add_edit_and_switch_a_guest(
     invited = db.query(User).filter_by(email="pat@example.com").one()
     assert (invited.status, invited.first_name) == ("invited", "Pat")
     assert mock_send_email.call_args.args[0] == "pat@example.com"
-    assert "/sign-up?" in mock_send_email.call_args.args[2]
+    assert "Create account" in mock_send_email.call_args.args[2]
 
     # Back to a guest unlinks the invited account, and inviting them again links it again. The wait
     # between invitations is only for repeating one, so they're emailed again.
@@ -3451,7 +3451,7 @@ def test_invite_members_again(
     ]
     sent = {call.args[0].lower(): call.args[2] for call in mock_send_email.call_args_list}
     assert mock_send_email.call_count == 2
-    assert "/sign-in?" in sent["other@test.com"] and "/sign-up?" in sent["new@example.com"]
+    assert "Sign in" in sent["other@test.com"] and "Create account" in sent["new@example.com"]
     entries = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
     assert {(e.actor_id, e.target_id, e.extra_data["source"]) for e in entries} == {
         (td_user.id, pending_id, "members"),

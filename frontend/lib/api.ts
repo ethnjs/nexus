@@ -413,6 +413,20 @@ export interface LoginResponse {
   user: AdminUserSlim | null;
 }
 
+// Matches InvitationResponse: what an invitation email's link is for.
+export interface Invitation {
+  email: string;
+  tournament_id: number;
+  tournament_name: string;
+  /** The invited address is already on an account someone uses. */
+  claimed: boolean;
+  /** That account is the signed-in one. */
+  yours: boolean;
+  /** The link can't add the address to another account any more. */
+  expired: boolean;
+  needs_code: boolean;
+}
+
 // The server's timestamps are on its clock, which this browser's may not match.
 export function onLocalClock<T extends SecondsLeft>(
   challenge: T,
@@ -426,9 +440,9 @@ export function onLocalClock<T extends SecondsLeft>(
 }
 
 export const authApi = {
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, invitationToken: string | null = null) =>
     api
-      .post<LoginResponse>("/auth/login/", { email, password })
+      .post<LoginResponse>("/auth/login/", { email, password, invitation_token: invitationToken })
       .then((res) => (res.challenge ? { ...res, challenge: onLocalClock(res.challenge) } : res)),
   logout: () => api.post<void>("/auth/logout/", {}),
   register: (body: AuthRegister) =>
@@ -461,6 +475,16 @@ export const authApi = {
   // Full navigation, not fetch — the backend answers with a redirect to Google.
   googleStartUrl: (redirect?: string | null) =>
     `${API_BASE}/auth/oauth/google/start/${redirect ? `?${new URLSearchParams({ redirect })}` : ""}`,
+
+  // Send the browser to the returned Google URL. Only the invited address's Google account works,
+  // unless they're signing in to add the address to another account.
+  startInvitedGoogle: (token: string, newAccount: boolean) =>
+    api.post<{ url: string }>("/auth/oauth/google/invitation/", { token, new_account: newAccount }),
+  lookUpInvitation: (token: string) => api.post<Invitation>("/invitations/lookup/", { token }),
+  sendInvitationCode: (token: string) =>
+    api.post<CodeChallenge & SecondsLeft>("/invitations/code/", { token }).then(onLocalClock),
+  addInvitedEmail: (token: string, challengeToken?: string, code?: string) =>
+    api.post<void>("/invitations/add/", { token, challenge_token: challengeToken, code }),
 
   // Send the browser to the returned Google URL; Google comes back to Security settings.
   startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),

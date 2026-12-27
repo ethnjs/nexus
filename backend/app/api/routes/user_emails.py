@@ -19,7 +19,7 @@ from app.core.user_emails import (
     own_email,
 )
 from app.db.session import get_db
-from app.models.models import User, UserEmail, UserSession, utcnow
+from app.models.models import EmailLabel, User, UserEmail, UserSession, utcnow
 from app.schemas.auth import CodeChallengeResponse
 from app.schemas.user import (
     UserEmailAdd,
@@ -73,6 +73,29 @@ def _require_addable(db: Session, user: User, email: str) -> None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "That email is already verified on your account."
         )
+
+
+def add_proven_email(db: Session, user: User, email: str, label: EmailLabel | None = None) -> None:
+    """Puts an address whose inbox was proven on the account, moving any invitations waiting for
+    it, emails the primary an undo link, and commits. The account must be locked and the address
+    addable (`_require_addable`)."""
+    row = next((row for row in user.emails if row.email == email), None)
+    if row is None:
+        absorb_invited_account(db, user, email)
+        row = UserEmail(email=email, label=label or clear_label(email))
+        user.emails.append(row)
+    row.verified_at = utcnow()
+    if not row.is_primary:
+        token = create_undo_token(db, user, "added", email)
+        queue_email(db, user.email, email_added_notice(email, token), link_token=token)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another account took the address between the check and the insert.
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "That email is already used by another NEXUS account."
+        ) from None
 
 
 @router.get("/", response_model=list[UserEmailResponse])
@@ -136,27 +159,9 @@ def verify_email(
     challenge, _ = verify_challenge(
         db, body.challenge_token, body.code, purposes=("add_email",), session_id=session.id
     )
-    email = challenge.email
     lock_emails(db, user)
-    _require_addable(db, user, email)
-
-    row = next((row for row in user.emails if row.email == email), None)
-    if row is None:
-        absorb_invited_account(db, user, email)
-        row = UserEmail(email=email, label=body.label or clear_label(email))
-        user.emails.append(row)
-    row.verified_at = utcnow()
-    if not row.is_primary:
-        token = create_undo_token(db, user, "added", email)
-        queue_email(db, user.email, email_added_notice(email, token), link_token=token)
-    try:
-        db.commit()
-    except IntegrityError:
-        # Another account took the address between the check and the insert.
-        db.rollback()
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "That email is already used by another NEXUS account."
-        ) from None
+    _require_addable(db, user, challenge.email)
+    add_proven_email(db, user, challenge.email, body.label)
     db.refresh(user)
     return _responses(db, user)
 

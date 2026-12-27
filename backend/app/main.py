@@ -13,6 +13,7 @@ from app.api.routes import (
     events,
     form_imports,
     forms,
+    invitations,
     join,
     oauth,
     season_event,
@@ -194,6 +195,7 @@ api_key_dependency = Depends(verify_api_key)
 
 app.include_router(auth.router, dependencies=[api_key_dependency])
 app.include_router(oauth.router, dependencies=[api_key_dependency])
+app.include_router(invitations.router, dependencies=[api_key_dependency])
 app.include_router(join.router, dependencies=[api_key_dependency])
 app.include_router(events.router, dependencies=[api_key_dependency])
 app.include_router(events.admin_router, dependencies=[api_key_dependency])

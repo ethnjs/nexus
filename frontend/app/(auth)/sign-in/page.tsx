@@ -11,13 +11,18 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, apiErrorCode, authApi, type CodeChallenge, onLocalClock } from "@/lib/api";
 import {
   googleAuthErrorMessage,
+  INVITATION_PATH,
   leaveForAgeRestriction,
+  loadInvitationLink,
+  loadSignInLock,
   safeRedirectPath,
+  saveSignInLock,
   takeLinkedEmail,
   validateEmail,
 } from "@/lib/auth";
 import { loadOpenChallenge, saveChallenge } from "@/lib/codeChallengeStore";
 import { useAuthEmail } from "@/lib/useAuthEmail";
+import { useGoogleStart } from "@/lib/useGoogleStart";
 import { useIsClient } from "@/lib/useIsClient";
 import { useOneTimeParams } from "@/lib/useOneTimeParams";
 
@@ -75,8 +80,8 @@ function readGoogleHandoff(): {
 
 function SignInContent() {
   const searchParams = useSearchParams();
-  // An invitation email links here with the address the member was matched by.
-  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
+  // From an invitation to an address that already has an account, so only that account can accept.
+  const [lockedEmail, setLockedEmail] = useState<string | null>(null);
   const [handoff] = useState(readGoogleHandoff);
   const [email, setEmail] = useAuthEmail();
   // Before paint, so the code step never shows an empty address.
@@ -94,16 +99,26 @@ function SignInContent() {
   const [googleSignUp, setGoogleSignUp] = useState(handoff?.googleSignUp ?? null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    const linked = takeLinkedEmail();
-    if (linked) {
-      setLinkedEmail(linked);
-      setEmail(linked);
-    }
-  }, [setEmail]);
-
   const router = useRouter();
   const redirect = safeRedirectPath(searchParams.get("redirect"));
+
+  useLayoutEffect(() => {
+    const linked = takeLinkedEmail();
+    if (linked) saveSignInLock({ email: linked, redirect });
+    const locked = linked ?? loadSignInLock(redirect);
+    if (!locked) return;
+    setLockedEmail(locked);
+    // A Google code can go to another of the account's addresses, which the code step shows.
+    if (!handoff) setEmail(locked);
+  }, [handoff, redirect, setEmail]);
+
+  const invitationToken =
+    redirect === INVITATION_PATH ? (loadInvitationLink()?.token ?? null) : null;
+  const { startGoogle, googleLoading, googleStartError } = useGoogleStart(
+    redirect,
+    invitationToken,
+    false,
+  );
   const googleError = googleAuthErrorMessage(useOneTimeParams("error").error);
   const storageKey = challengeKey(email, googleSignUp);
 
@@ -130,13 +145,14 @@ function SignInContent() {
     }
 
     try {
-      const res = await authApi.login(email, password);
+      const res = await authApi.login(email, password, invitationToken);
       if (res.challenge) {
         saveChallenge(challengeKey(email, null), res.challenge);
         setChallenge(res.challenge);
         setGoogleSignUp(null);
         return;
       }
+      saveSignInLock(null);
       window.location.href = redirect ?? "/dashboard";
     } catch (error: unknown) {
       // A 429 comes only after a correct password, when this account's code went out under a
@@ -181,6 +197,7 @@ function SignInContent() {
           onSubmit={async (challengeToken, code) => {
             await authApi.verifyCode(challengeToken, code);
             saveChallenge(storageKey, null);
+            saveSignInLock(null);
             window.location.href = redirect ?? "/dashboard";
           }}
         />
@@ -191,6 +208,7 @@ function SignInContent() {
               setChallenge(null);
               setGoogleSignUp(null);
               setPassword("");
+              if (lockedEmail) setEmail(lockedEmail);
             }}
             className="link-subtle"
             style={{ fontFamily: "var(--font-sans)", fontSize: "13px" }}
@@ -206,25 +224,15 @@ function SignInContent() {
     <div style={{ width: "100%" }}>
       <AuthHeading title="Welcome back" subtitle="Sign in to your account." />
 
-      {googleError && (
-        <p
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "14px",
-            color: "var(--color-danger)",
-            margin: "0 0 20px",
-            textAlign: "center",
-          }}
-        >
-          {googleError}
-        </p>
-      )}
-
-      <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
+      <GoogleSignInButton
+        onClick={startGoogle}
+        loading={googleLoading}
+        error={googleStartError ?? googleError ?? undefined}
+      />
 
       <form
-        // Remounts once the linked email is read, so the password field takes focus.
-        key={linkedEmail ?? ""}
+        // Remounts once the locked email is read, so the password field takes focus.
+        key={lockedEmail ?? ""}
         onSubmit={handleSubmit}
         noValidate
         style={{ display: "flex", flexDirection: "column", gap: "16px" }}
@@ -240,7 +248,9 @@ function SignInContent() {
             setErrors((er) => ({ ...er, email: undefined }));
           }}
           autoComplete="email"
-          autoFocus={!linkedEmail}
+          autoFocus={!lockedEmail}
+          locked={!!lockedEmail}
+          helper={lockedEmail ? "Your invitation was sent to this email." : undefined}
           error={errors.email}
           fullWidth
         />
@@ -259,7 +269,7 @@ function SignInContent() {
               setErrors((er) => ({ ...er, password: undefined }));
             }}
             autoComplete="current-password"
-            autoFocus={!!linkedEmail}
+            autoFocus={!!lockedEmail}
             error={errors.password}
             fullWidth
           />
