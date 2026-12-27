@@ -3,9 +3,15 @@ from sqlalchemy.orm import Session
 
 from app.api.routes.auth import _challenge_response
 from app.api.routes.user_emails import _require_addable, add_proven_email
-from app.core.auth import get_active_session, get_current_session, get_current_user
+from app.core.auth import (
+    get_active_session,
+    get_current_session,
+    get_current_user,
+    get_request_client,
+)
 from app.core.email_codes import start_challenge, verify_challenge
 from app.core.email_outbox import queue_email
+from app.core.security_log import RequestClient
 from app.core.tournament import tournament_display_name
 from app.core.tournament.invitations import (
     adds_address,
@@ -123,6 +129,7 @@ def send_invitation_code(
 )
 def add_invited_email(
     body: InvitationAdd,
+    client: RequestClient = Depends(get_request_client),
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -160,5 +167,5 @@ def add_invited_email(
     _require_adds_address(invitation)
     assert invitation.new_email is not None
     _require_addable(db, user, invitation.new_email)
-    add_proven_email(db, user, invitation.new_email)
+    add_proven_email(db, user, invitation.new_email, client, session)
     return {"detail": "Added"}

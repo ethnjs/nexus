@@ -19,6 +19,16 @@ from app.core.auth import create_undo_token
 from app.core.config import get_settings
 from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
+from app.core.security_log import (
+    ACCOUNT_CREATED,
+    DISCORD_CONNECTED,
+    EMAIL_ADDED,
+    EMAIL_REPLACED,
+    EMAIL_VERIFIED,
+    GOOGLE_CONNECTED,
+    RequestClient,
+    log_security_action,
+)
 from app.core.tournament.guests import absorb_invited_account
 from app.core.user_emails import (
     MAX_EMAILS,
@@ -31,7 +41,15 @@ from app.core.user_emails import (
     new_user,
     users_by_email,
 )
-from app.models.models import EmailCode, OAuthIdentity, OAuthProvider, User, UserEmail, utcnow
+from app.models.models import (
+    EmailCode,
+    OAuthIdentity,
+    OAuthProvider,
+    User,
+    UserEmail,
+    UserSession,
+    utcnow,
+)
 from app.services.email_service import (
     email_added_notice,
     google_address_changed_notice,
@@ -181,16 +199,25 @@ def _google_email_row(db: Session, user: User, email: str, *, proven: bool) -> U
     return None
 
 
-def connect_google(db: Session, user: User, sub: str, email: str, *, proven: bool) -> None:
+def connect_google(
+    db: Session,
+    session: UserSession,
+    sub: str,
+    email: str,
+    client: RequestClient,
+    *,
+    proven: bool,
+) -> None:
     """
     Connects Google to a signed-in user, puts its address on the account, emails the owner a link
     that undoes both, and commits. `proven` is `google_proves_inbox`. Connecting the same Google
     account again only refreshes its address. Raises IdentityLinkError, having changed nothing.
     """
+    user = session.user
     lock_emails(db, user)
     current = google_identity(db, user)
     if current is not None and current.provider_account_id == sub:
-        refresh_google_email(db, user, email, proven=proven)
+        refresh_google_email(db, user, email, client, proven=proven, session=session)
         return
     proven = proven and blocking_suppression(db, email) is None
     try:
@@ -210,7 +237,16 @@ def connect_google(db: Session, user: User, sub: str, email: str, *, proven: boo
             db, user, "google_connected", email, google_sub=sub, address_added=added
         )
         queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
-        link_identity(db, user, OAuthProvider.google, sub, email=email)
+        if added:
+            log_security_action(
+                db,
+                user,
+                EMAIL_ADDED,
+                client=client,
+                session=session,
+                extra_data={"email": email},
+            )
+        link_identity(db, session, OAuthProvider.google, sub, client, email=email)
     except IntegrityError:
         # Another account took the address since the check.
         db.rollback()
@@ -220,7 +256,15 @@ def connect_google(db: Session, user: User, sub: str, email: str, *, proven: boo
         raise
 
 
-def refresh_google_email(db: Session, user: User, email: str, *, proven: bool) -> None:
+def refresh_google_email(
+    db: Session,
+    user: User,
+    email: str,
+    client: RequestClient,
+    *,
+    proven: bool,
+    session: UserSession | None = None,
+) -> None:
     """
     Records the address a connected Google account now reports, and commits. A changed one replaces
     the old one on the account, even the primary, with a notice to the old address. One Google
@@ -233,20 +277,28 @@ def refresh_google_email(db: Session, user: User, email: str, *, proven: bool) -
     proven = proven and blocking_suppression(db, email) is None
     held = db.query(UserEmail).filter(UserEmail.email == email).first()
     row = next((row for row in user.emails if row.email == old), None)
+
+    def log(action: str, **extra: str) -> None:
+        log_security_action(db, user, action, client=client, session=session, extra_data=extra)
+
     if held is not None:
         if proven and held.user_id == user.id and held.verified_at is None:
             held.verified_at = utcnow()
+            log(EMAIL_VERIFIED, email=email)
     elif row is not None and row.is_primary and not proven:
         if len(user.emails) < MAX_EMAILS:
             token = create_undo_token(db, user, "added", email)
             queue_email(db, user.email, email_added_notice(email, token), link_token=token)
             user.emails.append(UserEmail(email=email, label=clear_label(email)))
+            log(EMAIL_ADDED, email=email)
     elif row is not None:
         close_codes_and_links(db, user, email=row.email)
         queue_email(db, row.email, google_address_changed_notice(row.email, email))
+        replaced = row.email
         row.email = email
         row.label = clear_label(email) or row.label
         row.verified_at = utcnow() if proven else None
+        log(EMAIL_REPLACED, old=replaced, new=email)
     db.commit()
 
 
@@ -266,7 +318,7 @@ def google_sign_up_target(db: Session, email: str) -> User | None:
     return user
 
 
-def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
+def finish_google_sign_up(db: Session, row: EmailCode, client: RequestClient) -> tuple[User, bool]:
     """
     For a Google sign-up whose code was just entered: creates the account, claims one with no
     password (activating an invite), or links one with a password. Flushes without committing,
@@ -304,14 +356,18 @@ def finish_google_sign_up(db: Session, row: EmailCode) -> tuple[User, bool]:
     except IntegrityError:
         db.rollback()
         raise IdentityLinkError("google_changed") from None
+    if not took_over:
+        log_security_action(db, user, ACCOUNT_CREATED, client=client)
+    log_security_action(db, user, GOOGLE_CONNECTED, client=client, extra_data={"email": row.email})
     return user, took_over
 
 
 def link_identity(
     db: Session,
-    user: User,
+    session: UserSession,
     provider: OAuthProvider,
     account_id: str,
+    client: RequestClient,
     *,
     email: str | None = None,
     username: str | None = None,
@@ -323,6 +379,7 @@ def link_identity(
     Raises IdentityLinkError with `<provider>_link_exists` when the user already has a different
     account for this provider, or `<provider>_already_linked` when another user has this one.
     """
+    user = session.user
     existing = _find_identity(db, provider, account_id)
     if existing is not None:
         if existing.user_id != user.id:
@@ -348,7 +405,16 @@ def link_identity(
         username_at_provider=username,
     )
     db.add(row)
+    is_google = provider == OAuthProvider.google
     try:
+        log_security_action(
+            db,
+            user,
+            GOOGLE_CONNECTED if is_google else DISCORD_CONNECTED,
+            client=client,
+            session=session,
+            extra_data={"email": email} if is_google else {"username": username},
+        )
         db.commit()
     except IntegrityError:
         db.rollback()

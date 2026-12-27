@@ -1530,6 +1530,39 @@ class AuditLogEntry(Base):
     tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="audit_log")
 
 
+class UserAuditEntry(Base):
+    """One security log entry. Kept after its user is deleted, so the names and emails are copied
+    when it's written; only an under-13 account's entries are erased with it."""
+
+    __tablename__ = "user_audit_entries"
+    __table_args__ = (Index("ix_user_audit_entries_user_id_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Whose account it's about.
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    user_name: Mapped[str | None] = mapped_column(String(255))
+    user_email: Mapped[str] = mapped_column(String(255))
+    # The same user, unless by_admin.
+    actor_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    actor_name: Mapped[str | None] = mapped_column(String(255))
+    actor_email: Mapped[str] = mapped_column(String(255))
+    by_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    action: Mapped[str] = mapped_column(String(64))
+    extra_data: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Whoever acted. Users see only their own, and admins only those of an admin's action: the
+    # privacy policy promises that staff don't see a user's.
+    session_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("sessions.id", ondelete="SET NULL")
+    )
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 # ---------------------------------------------------------------------------
 # Tournament Event
 # ---------------------------------------------------------------------------

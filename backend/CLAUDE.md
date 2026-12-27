@@ -29,6 +29,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 - Every tournament write route calls `get_tournament()` then `require_not_archived()`, except unlinking a Discord server, so lobot can still leave a finished tournament's server. Archived tournaments stay readable, so neither dependency enforces it. Form write routes call `require_form_not_archived()`.
 - Core helpers raise `HTTPException` directly (`require_*`, `get_*_or_404`). The exception is form validation, which raises `FormFieldValidationError` (a `ValueError`) for routes to turn into a 422.
 - Writes to an audited tournament action call `log_action()` before `db.commit()`; see `.claude/rules/audit-log.md`.
+- Changes to how an account is signed in to, and admin changes to an account, call `log_security_action()` or `log_admin_action()` before the commit; see `docs/security-log.md`.
 
 ## Auth (`app/core/auth.py`)
 
