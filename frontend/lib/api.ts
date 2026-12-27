@@ -831,7 +831,6 @@ export interface Tournament extends TournamentPublic {
   season_year: number | null;
   timezone: string;
   is_multi_day: boolean;
-  is_public: boolean;
   is_archived: boolean;
   /** null once the owner deleted their account — an admin can transfer it. */
   owner_id: number | null;
@@ -844,7 +843,6 @@ export interface Tournament extends TournamentPublic {
 export interface TournamentSummary extends TournamentPublic {
   id: number;
   season_year: number | null;
-  is_public: boolean;
   is_archived: boolean;
   event_count: number;
   volunteer_count: number;
@@ -873,7 +871,6 @@ export interface TournamentCreate {
   tracks: TournamentTrackCreate[];
   // IANA name, picked once at creation; there is no update path.
   timezone: string;
-  is_public?: boolean;
 }
 
 export interface TournamentUpdate {
@@ -881,7 +878,6 @@ export interface TournamentUpdate {
   short_name?: string | null;
   state?: TournamentState;
   level?: TournamentLevel;
-  is_public?: boolean;
   collect_is_over_18?: boolean;
   collect_is_over_21?: boolean;
 }

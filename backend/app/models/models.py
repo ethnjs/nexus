@@ -752,15 +752,10 @@ class Tournament(Base):
         Integer, ForeignKey("users.id", ondelete="SET NULL")
     )
 
-    # TD-controlled — shows in the public directory. False = invite-only.
-    is_public: Mapped[bool] = mapped_column(Boolean, default=False)
-
-    # Admin-only, independent of is_public — a tournament can be public but
-    # not yet verified.
+    # Set only by site admins.
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
 
-    # Read-only history — blocks writes, drops from public listing. Owner can
-    # unarchive; admin-only once has_ended. Independent of is_public.
+    # Read-only history — blocks writes. Owner can unarchive; admin-only once has_ended.
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Set on a past-due unarchive so the hourly job (tournament/scheduler.py)

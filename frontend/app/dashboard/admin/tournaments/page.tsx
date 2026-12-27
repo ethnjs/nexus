@@ -309,7 +309,6 @@ function TournamentRow({
           {tournament.is_archived ? "Archived" : "Active"}
         </Badge>
         {tournament.is_verified && <Badge variant="assigned">Verified</Badge>}
-        {tournament.is_public && <Badge variant="interested">Public</Badge>}
       </span>
 
       {/* Relative is what an admin actually reads this for ("made last week");

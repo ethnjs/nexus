@@ -139,7 +139,6 @@ def test_create_tournament_minimal(client, td_user):
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "Minimal Tournament"
-    assert data["is_public"] is False
     assert data["is_verified"] is False
 
 
@@ -197,7 +196,6 @@ def test_create_tournament_full(client, td_user):
             "state": "Southern California",
             "level": "nationals",
             "timezone": "America/Los_Angeles",
-            "is_public": True,
             "tracks": [
                 {
                     "name": "Main",
@@ -213,7 +211,6 @@ def test_create_tournament_full(client, td_user):
     assert response.status_code == 201
     data = response.json()
     assert data["name"] == "Nationals"
-    assert data["is_public"] is True
     # The schedule is derived back off the one primary track. A single track
     # spanning May 21-23 really does run on all three days, so its own range
     # expands into the list.
@@ -648,13 +645,6 @@ def test_update_tournament_non_member_gets_404(client, td_user, other_tournament
         client.patch(f"/tournaments/{other_tournament.id}/", json={"name": "Ghost"}).status_code
         == 404
     )
-
-
-def test_update_tournament_is_public(client, td_user, td_tournament):
-    login(client, "td@test.com", "tdpass")
-    response = client.patch(f"/tournaments/{td_tournament.id}/", json={"is_public": True})
-    assert response.status_code == 200
-    assert response.json()["is_public"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -1141,13 +1131,15 @@ def test_update_tournament_logs_only_what_changed(client, td_user, td_tournament
     login(client, "td@test.com", "tdpass")
     url = f"/tournaments/{td_tournament.id}/"
     client.patch(url, json={"level": td_tournament.level})
-    client.patch(url, json={"level": "state", "is_public": True, "name": td_tournament.name})
+    client.patch(
+        url, json={"level": "state", "collect_is_over_18": True, "name": td_tournament.name}
+    )
 
     [entry] = db.query(AuditLogEntry).filter_by(action="tournament_updated")
     assert entry.actor_id == td_user.id
     assert entry.extra_data == {
         "changes": [
             {"field": "level", "old": "invitational", "new": "state"},
-            {"field": "is_public", "old": False, "new": True},
+            {"field": "collect_is_over_18", "old": False, "new": True},
         ]
     }
