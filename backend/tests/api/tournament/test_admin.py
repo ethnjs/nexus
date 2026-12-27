@@ -59,6 +59,8 @@ def test_list_all_tournaments_zero_counts_present(client, admin_user, td_tournam
 
 
 def test_verify_tournament_admin_can_set(client, admin_user, td_tournament, db):
+    td_tournament.is_verified = False
+    db.commit()
     login(client, "admin@test.com", "adminpass")
     response = client.patch(
         f"/admin/tournaments/{td_tournament.id}/verify/", json={"is_verified": True}
@@ -81,9 +83,6 @@ def test_verify_tournament_rejected_on_archived_tournament(client, admin_user, t
 
 
 def test_verify_tournament_admin_can_unset(client, admin_user, td_tournament, db):
-    td_tournament.is_verified = True
-    db.commit()
-
     login(client, "admin@test.com", "adminpass")
     response = client.patch(
         f"/admin/tournaments/{td_tournament.id}/verify/", json={"is_verified": False}

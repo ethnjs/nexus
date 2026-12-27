@@ -1,11 +1,97 @@
-from app.models.models import Tournament
+"""How much email a tournament can send. Only verified tournaments can send any, up to their limit
+every 24 hours, counted from their rows in the email outbox. Account email isn't a tournament's."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import func
+from sqlalchemy.orm import Query, Session
+
+from app.models.models import OutboxEmail, Tournament, utcnow
 
 DEFAULT_DAILY_EMAIL_LIMIT = 500
 # The SES account's own daily quota, which every tournament shares.
 MAX_DAILY_EMAIL_LIMIT = 50_000
+WINDOW = timedelta(hours=24)
+
+UNVERIFIED = (
+    "Only verified tournaments can send email. Request verification in the tournament's settings."
+)
 
 
 def daily_email_limit(tournament: Tournament) -> int:
     if tournament.daily_email_limit is not None:
         return tournament.daily_email_limit
     return DEFAULT_DAILY_EMAIL_LIMIT
+
+
+@dataclass(frozen=True)
+class EmailQuota:
+    limit: int
+    used: int
+
+    @property
+    def left(self) -> int:
+        # An admin can lower the limit below what was already sent.
+        return max(0, self.limit - self.used)
+
+    def shortfall(self, needed: int) -> str | None:
+        """Why `needed` more emails can't be sent, or None when they can."""
+        if needed <= self.left:
+            return None
+        return (
+            f"This would send {needed:,} {'email' if needed == 1 else 'emails'}, but the "
+            f"tournament has {self.left:,} left of its {self.limit:,} every 24 hours."
+        )
+
+
+def _counted(db: Session, tournament_id: int) -> Query[OutboxEmail]:
+    # A skipped email never reached SES.
+    return db.query(OutboxEmail).filter(
+        OutboxEmail.tournament_id == tournament_id,
+        OutboxEmail.status != "skipped",
+        OutboxEmail.created_at > utcnow() - WINDOW,
+    )
+
+
+def email_quota(db: Session, tournament: Tournament) -> EmailQuota:
+    return EmailQuota(daily_email_limit(tournament), _counted(db, tournament.id).count())
+
+
+def lock_email_quota(db: Session, tournament: Tournament) -> EmailQuota:
+    """The quota for a request about to queue email, refusing an unverified tournament. Locks the
+    tournament until the commit, so two requests can't both take the last of it: call it before
+    changing any membership, so requests take their locks in one order."""
+    # key_share lets other requests keep adding rows that reference the tournament.
+    db.refresh(
+        tournament, ["is_verified", "daily_email_limit"], with_for_update={"key_share": True}
+    )
+    if not tournament.is_verified:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=UNVERIFIED)
+    return email_quota(db, tournament)
+
+
+def require_quota(db: Session, quota: EmailQuota, queued: int) -> None:
+    """Undoes the request and refuses it when the `queued` emails are over `quota`, as it was
+    before they were queued."""
+    shortfall = quota.shortfall(queued)
+    if shortfall is not None:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=shortfall)
+
+
+def next_freed(db: Session, tournament_id: int) -> tuple[datetime, int] | None:
+    """When the oldest counted emails stop counting, and how many do. Emails queued within a
+    minute of each other, as one request's are, count as freed together."""
+    counted = _counted(db, tournament_id)
+    oldest = counted.with_entities(func.min(OutboxEmail.created_at)).scalar()
+    if oldest is None:
+        return None
+    last, count = (
+        counted.filter(OutboxEmail.created_at <= oldest + timedelta(minutes=1))
+        .with_entities(func.max(OutboxEmail.created_at), func.count())
+        .one()
+    )
+    return last + WINDOW, count

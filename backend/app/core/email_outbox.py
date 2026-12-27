@@ -28,7 +28,7 @@ from app.core.config import get_settings
 from app.core.email_suppression import blocking_suppression
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import INVITE_EMAIL_SENT, log_action
-from app.models.models import EmailCode, JoinCode, OutboxEmail, User, VerificationToken
+from app.models.models import EmailCode, JoinCode, OutboxEmail, Tournament, User, VerificationToken
 from app.services import email_service
 from app.services.email_service import Email
 
@@ -254,6 +254,10 @@ def _dead(
     suppression = blocking_suppression(db, row.to_email, unsolicited=row.unsolicited)
     if suppression is not None:
         return "skipped", f"The address {_SUPPRESSED[suppression.reason]} while the email waited"
+    if row.tournament_id is not None:
+        tournament = db.get(Tournament, row.tournament_id)
+        if tournament is None or not tournament.is_verified:
+            return "skipped", "The tournament stopped being verified before the email was sent"
     if row.email_code_id is not None:
         code = db.get(EmailCode, row.email_code_id)
         if code is None or code.consumed_at is not None or code.expires_at <= now:

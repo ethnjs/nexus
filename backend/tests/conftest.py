@@ -186,14 +186,15 @@ def other_user(db):
 
 
 def _make_tournament_with_td(db: Session, owner: User, name: str) -> Tournament:
-    """Seeds DEFAULT_ROLES, which tournament creation doesn't, and gives `owner` the
-    Tournament Director role tournament-wide."""
+    """Seeds DEFAULT_ROLES, which tournament creation doesn't, gives `owner` the Tournament
+    Director role tournament-wide, and verifies it so it can send email."""
     tournament = Tournament(
         name=name,
         owner_id=owner.id,
         state="Southern California",
         level="invitational",
         timezone="America/Los_Angeles",
+        is_verified=True,
     )
     db.add(tournament)
     db.flush()

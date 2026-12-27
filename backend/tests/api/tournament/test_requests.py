@@ -8,6 +8,12 @@ from tests.conftest import login, sent_emails
 VERIFY = {"kind": "verification", "note": "Our site is example.org"}
 
 
+@pytest.fixture(autouse=True)
+def _unverified(db, td_tournament, other_tournament):
+    td_tournament.is_verified = other_tournament.is_verified = False
+    db.commit()
+
+
 def _limit(amount: int) -> dict:
     return {"kind": "email_limit", "note": "Big roster", "requested_limit": amount}
 

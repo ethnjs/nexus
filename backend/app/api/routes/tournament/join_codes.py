@@ -28,6 +28,7 @@ from app.core.tournament.audit import (
     JOIN_CODE_UPDATED,
     log_action,
 )
+from app.core.tournament.email_quota import lock_email_quota, require_quota
 from app.core.tournament.memberships import resolve_person_refs
 from app.core.tournament.permissions import (
     MANAGE_INVITES,
@@ -293,6 +294,7 @@ def deactivate_tournament_join_code(
 # POST /tournaments/{tournament_id}/join-codes/{code_id}/emails/ — manage_invites
 # Queues one email per address. Each gets its invite_email_sent audit entry once
 # it's sent or fails; an address that bounced or complained before fails at once.
+# Refused whole when the tournament is unverified or has too few emails left.
 # ---------------------------------------------------------------------------
 @router.post(
     "/{tournament_id}/join-codes/{code_id}/emails/",
@@ -315,6 +317,7 @@ def send_invite_email(
             status_code=status.HTTP_400_BAD_REQUEST, detail="This invite can no longer be used"
         )
 
+    quota = lock_email_quota(db, tournament)
     emails = list(dict.fromkeys(e.lower() for e in payload.emails))
     join_url = f"{get_settings().frontend_url.rstrip('/')}/join?code={join_code.code}"
     role_labels = [r.label for r in join_code.roles if not r.permissions]
@@ -334,5 +337,6 @@ def send_invite_email(
         },
     )
     queued = [e for e in emails if queue_email(db, e, email, audit=audit)]
+    require_quota(db, quota, len(queued))
     db.commit()
     return InviteEmailResponse(queued=queued, failed=[e for e in emails if e not in queued])
