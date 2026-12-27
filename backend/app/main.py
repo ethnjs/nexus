@@ -232,7 +232,6 @@ if settings.app_env != "production":
     app.include_router(chapter_memberships.router, dependencies=[api_key_dependency])
     app.include_router(chapter_join_codes.router, dependencies=[api_key_dependency])
 app.include_router(forms.router, dependencies=[api_key_dependency])
-app.include_router(forms.admin_router, dependencies=[api_key_dependency])
 app.include_router(form_imports.router, dependencies=[api_key_dependency])
 app.include_router(discord_guilds.router, dependencies=[api_key_dependency])
 app.include_router(discord_admin.router, dependencies=[api_key_dependency])

@@ -2512,21 +2512,6 @@ export interface TournamentOnboardingProgress {
   onboarded_at: string | null;
 }
 
-export interface AdminForm {
-  id: string;
-  name: string;
-  status: FormStatus;
-  kind: FormKind;
-  is_onboarding: boolean;
-  tournament_id: number;
-  tournament_name: string;
-  /** null while the tournament has no dates. */
-  tournament_year: number | null;
-  tournament_dates: string[];
-  /** null once the owner deletes their account. */
-  tournament_owner: UserSlim | null;
-}
-
 // Matches AdminDiscordLink.
 export interface AdminDiscordLink extends DiscordLink {
   tournament_id: number;
@@ -2559,11 +2544,6 @@ export interface AdminDiscordServers {
 export const adminDiscordApi = {
   // GET /admin/discord/servers/ — lobot's servers and every linked one, linked first
   servers: () => api.get<AdminDiscordServers>("/admin/discord/servers/"),
-};
-
-export const adminFormsApi = {
-  // GET /admin/forms/ — every tournament's forms, most recently edited first
-  list: () => api.get<AdminForm[]>("/admin/forms/"),
 };
 
 export const formsApi = {
