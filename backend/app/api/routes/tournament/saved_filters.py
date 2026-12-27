@@ -10,7 +10,11 @@ from app.core.saved_filters import (
     update_saved_filter,
 )
 from app.core.tournament import get_tournament
-from app.core.tournament.display_config import known_filter_keys, roster_check, surface_base
+from app.core.tournament.display_config import (
+    SAVED_FILTER_SURFACES,
+    known_filter_keys,
+    roster_check,
+)
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
@@ -28,15 +32,12 @@ router = APIRouter(prefix="/tournaments/{tournament_id}/saved-filters", tags=["t
 
 
 def _filter_keys(surface: str) -> frozenset[str]:
-    """A table's filter fields. Saved filters take the bare surface, never a
-    tab, so one saved on Day 1 is offered on every tab."""
-    keys = known_filter_keys(surface)
-    if surface_base(surface) != surface or not keys:
+    if surface not in SAVED_FILTER_SURFACES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unknown surface '{surface}'",
         )
-    return keys
+    return known_filter_keys(surface)
 
 
 @router.get("/", response_model=list[SavedFilterRead])

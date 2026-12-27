@@ -92,6 +92,7 @@ import {
 } from "@/lib/assignments/flags";
 import { type AssignmentRole, roleKey, rolesOf, sameRole } from "@/lib/assignments/lanes";
 import { persistDisplayConfigSurface } from "@/lib/displayConfig";
+import { EVENTS_TABLE } from "@/lib/displayConfigSurfaces";
 import { eventName } from "@/lib/eventDisplay";
 import {
   DEFAULT_EVENT_SORT,
@@ -279,7 +280,7 @@ export default function AssignmentsPage() {
   const [eventQuery, setEventQuery] = useState("");
   const [eventFilter, setEventFilter] = useState<FilterGroup>(emptyFilter);
   // Named filters are shared by every tab; the applied one is per tab.
-  const savedEventFilters = useSavedFilters(ASSIGNMENTS_EVENTS_SURFACE, tournamentId);
+  const savedEventFilters = useSavedFilters(EVENTS_TABLE, tournamentId);
   const [eventSort, setEventSort] = useState<SortRule<EventSortField>[]>(DEFAULT_EVENT_SORT);
   const [showEventFilterModal, setShowEventFilterModal] = useState(false);
   const [showEventSortModal, setShowEventSortModal] = useState(false);

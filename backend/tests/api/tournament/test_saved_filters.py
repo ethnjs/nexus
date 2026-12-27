@@ -1,6 +1,8 @@
 """Tests for /tournaments/{tournament_id}/saved-filters/
 (app/api/routes/tournament/saved_filters.py)."""
 
+import pytest
+
 from app.models.models import SavedFilter, TournamentRole
 from tests.conftest import grant_role, login
 
@@ -82,17 +84,23 @@ def test_same_name_on_another_surface_is_allowed(client, td_user, td_tournament)
     _create(
         client,
         td_tournament.id,
-        surface="assignment_card",
+        surface="events_table",
         name="Mine",
+        filter={"op": "and", "conditions": [{"field": "division", "values": ["C"]}]},
     )
 
 
-def test_rejects_tab_scoped_surface_key(client, td_user, td_tournament):
+@pytest.mark.parametrize(
+    "surface", ["events_table:all", "assignments_events", "assignments_events:all"]
+)
+def test_rejects_a_tab_or_a_page_that_shares_the_events_table(
+    client, td_user, td_tournament, surface
+):
     login(client, "td@test.com", "tdpass")
     response = client.post(
         _url(td_tournament.id),
         json={
-            "surface": "assignments_events:all",
+            "surface": surface,
             "name": "x",
             "filter": {"op": "and", "conditions": [{"field": "division", "values": ["C"]}]},
         },

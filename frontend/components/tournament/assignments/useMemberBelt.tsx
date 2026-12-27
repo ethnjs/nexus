@@ -41,6 +41,7 @@ import {
 } from "@/lib/api";
 import { fullName } from "@/lib/assignments/board";
 import { persistDisplayConfigSurface } from "@/lib/displayConfig";
+import { MEMBERS_TABLE } from "@/lib/displayConfigSurfaces";
 import { countActiveConditions, emptyFilter } from "@/lib/filters/model";
 import { useMemberFilterOptions } from "@/lib/filters/useMemberFilterOptions";
 import { useSavedFilters } from "@/lib/filters/useSavedFilters";
@@ -108,8 +109,8 @@ export function useMemberBelt({
     error: filterOptionsError,
     load: loadFilterOptions,
   } = useMemberFilterOptions(tournamentId);
-  // Named filters are shared by every tab; the applied one is per tab.
-  const savedFilters = useSavedFilters(surfaceBase, tournamentId);
+  // Named filters are the members table's; the applied one is per tab.
+  const savedFilters = useSavedFilters(MEMBERS_TABLE, tournamentId);
   const [display, setDisplay] = useState<MemberDisplayState>(DEFAULT_MEMBER_DISPLAY);
   const [sort, setSort] = useState<SortRule<MemberSortField>[]>(DEFAULT_BELT_SORT);
   const [showFilterModal, setShowFilterModal] = useState(false);

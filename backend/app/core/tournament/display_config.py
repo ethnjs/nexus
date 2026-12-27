@@ -658,6 +658,13 @@ def is_known_column(surface: str, key: str) -> bool:
     )
 
 
+# The surfaces named filters are saved under, always without a tab, so every tab offers them.
+# Every member list shares the roster's, and every event list the events table's.
+SAVED_FILTER_SURFACES = frozenset(
+    {MEMBERS_TABLE, EVENTS_TABLE, SHIFTS_TABLE, AUDIT_LOG, AUDIT_LOG_EMAILS}
+)
+
+
 def uses_roster_filters(surface: str) -> bool:
     """Whether `surface` filters through the roster route, whose conditions
     have rules of their own (see roster_condition_problem)."""

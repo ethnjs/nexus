@@ -65,7 +65,7 @@ import {
   tournamentEventsApi,
   tournamentShiftsApi,
 } from "@/lib/api";
-import { BUILDINGS_EVENTS } from "@/lib/displayConfigSurfaces";
+import { BUILDINGS_EVENTS, EVENTS_TABLE } from "@/lib/displayConfigSurfaces";
 import { eventNameWithDivision, trackLocationLabel } from "@/lib/eventDisplay";
 import { trackDetail, withTrackDetail } from "@/lib/eventTrackDetails";
 import { matchesFilter } from "@/lib/filters/match";
@@ -297,8 +297,8 @@ export default function BuildingsPage() {
   );
   const filter = saved?.filter ?? null;
   const filterActive = countActiveConditions(filter) > 0;
-  // Named filters are shared by every day tab; the applied one is per tab.
-  const savedFilters = useSavedFilters(BUILDINGS_EVENTS, tournamentId);
+  // Named filters are the events table's; the applied one is per tab.
+  const savedFilters = useSavedFilters(EVENTS_TABLE, tournamentId);
   // This tab's track only, so shift and location need no track picked, and
   // no Track or Staffing field: the tab is the track, and assignments
   // aren't loaded here.

@@ -466,7 +466,13 @@ export function FilterConditionRow({
   }
 
   let value: ReactNode = null;
-  if (field?.groups && !condition.group && kind === "options") {
+  if (!field && condition.field !== "") {
+    value = (
+      <span style={{ fontSize: "13px", color: "var(--color-text-tertiary)" }}>
+        Not available on this page
+      </span>
+    );
+  } else if (field?.groups && !condition.group && kind === "options") {
     value = (
       <span style={{ fontSize: "13px", color: "var(--color-text-tertiary)" }}>
         Pick {(field.groupLabel ?? "which one").toLowerCase()} first
