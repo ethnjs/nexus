@@ -1,6 +1,7 @@
 """Tests for tournament requests: /tournaments/{id}/requests/ and /admin/tournaments/requests/."""
 
 import pytest
+from sqlalchemy import null
 
 from app.models.models import (
     AuditLogEntry,
@@ -153,7 +154,7 @@ def test_verifying_emails_everyone_who_manages_the_tournament(
     db.flush()
     join(users[0], ["manage_tournament"], utcnow())
     join(users[1], ["manage_events"], utcnow())
-    join(users[2], ["manage_tournament"], None)
+    join(users[2], ["manage_tournament"], null())
     db.commit()
     login(client, "admin@test.com", "adminpass")
     mock_send_email.reset_mock()
