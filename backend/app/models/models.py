@@ -231,6 +231,8 @@ class University(Base):
     name: Mapped[str] = mapped_column(String(255), unique=True)
     abbreviation: Mapped[str | None] = mapped_column(String(32))  # e.g. "USC", "UCLA", "UCI"
     location: Mapped[str | None] = mapped_column(String(255))  # e.g. "Los Angeles, CA"
+    # Lowercase, e.g. "ucla.edu", which covers its subdomains too. No two universities share one.
+    email_domains: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
     # Relationships — a university hosts *tracks*, not tournaments: a
     # multi-site tournament has one track per venue (see TournamentTrack).

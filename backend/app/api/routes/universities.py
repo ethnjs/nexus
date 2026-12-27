@@ -3,13 +3,14 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import require_admin
 from app.core.universities import (
+    check_domains_free,
     check_if_university_exists,
     create_university_record,
     find_university,
 )
 from app.db.session import get_db
 from app.models.models import AlumniChapter, TournamentTrack, University, User
-from app.schemas.university import UniversityCreate, UniversityResponse, UniversityUpdate
+from app.schemas.university import UniversityCreate, UniversityDetailResponse, UniversityUpdate
 
 router = APIRouter(tags=["universities"])
 
@@ -19,7 +20,7 @@ router = APIRouter(tags=["universities"])
 # ---------------------------------------------------------------------------
 
 
-@router.get("/universities/", response_model=list[UniversityResponse])
+@router.get("/universities/", response_model=list[UniversityDetailResponse])
 def get_universities(db: Session = Depends(get_db)):
     """List every university. Public."""
     return db.query(University).order_by(University.name).all()
@@ -31,27 +32,36 @@ def get_universities(db: Session = Depends(get_db)):
 
 
 @router.post(
-    "/admin/universities/", response_model=UniversityResponse, status_code=status.HTTP_201_CREATED
+    "/admin/universities/",
+    response_model=UniversityDetailResponse,
+    status_code=status.HTTP_201_CREATED,
 )
 def create_university(
     body: UniversityCreate,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    """Create a new university. Admin only. 409 if the name is already taken."""
+    """Create a new university. Admin only. 409 if the name or an email domain is
+    already taken."""
     check_if_university_exists(db, body.name)
-    return create_university_record(db, body.name, body.abbreviation, body.location)
+    check_domains_free(db, body.email_domains)
+    return create_university_record(
+        db, body.name, body.abbreviation, body.location, body.email_domains
+    )
 
 
-@router.patch("/admin/universities/{university_id}/", response_model=UniversityResponse)
+@router.patch("/admin/universities/{university_id}/", response_model=UniversityDetailResponse)
 def update_university(
     payload: UniversityUpdate,
     university: University = Depends(find_university),
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
 ):
-    """Update a university's name, abbreviation, or location. Admin only."""
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    """Update a university's name, abbreviation, location, or email domains. Admin only. 409 if
+    another university has one of the domains."""
+    updates = payload.model_dump(exclude_unset=True)
+    check_domains_free(db, updates.get("email_domains", []), exclude_id=university.id)
+    for field, value in updates.items():
         setattr(university, field, value)
     db.commit()
     db.refresh(university)

@@ -23,7 +23,7 @@ from app.models.models import (
 MAX_EMAILS = 5
 
 _SCHOOL_DOMAIN = re.compile(r"\.edu$|(^|\.)k12\.[a-z]{2}\.us$")
-_PERSONAL_DOMAINS = frozenset(
+PERSONAL_DOMAINS = frozenset(
     {
         "aol.com",
         "gmail.com",
@@ -47,7 +47,7 @@ def clear_label(email: str) -> EmailLabel | None:
     domain = email.lower().rpartition("@")[2]
     if _SCHOOL_DOMAIN.search(domain):
         return "school"
-    return "personal" if domain in _PERSONAL_DOMAINS else None
+    return "personal" if domain in PERSONAL_DOMAINS else None
 
 
 def new_user(*, email: str, email_verified: bool = False, **columns: Any) -> User:

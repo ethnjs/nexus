@@ -143,23 +143,30 @@ export interface University {
   location: string | null;
 }
 
+// Matches UniversityDetailResponse, from the university routes only. "ucla.edu" covers g.ucla.edu.
+export interface UniversityDetail extends University {
+  email_domains: string[];
+}
+
 interface UniversityCreate {
   name: string;
   abbreviation?: string | null;
   location?: string | null;
+  email_domains?: string[];
 }
 
 interface UniversityUpdate {
   name?: string;
   abbreviation?: string | null;
   location?: string | null;
+  email_domains?: string[];
 }
 
 export const universitiesApi = {
-  list: () => api.get<University[]>("/universities/"),
-  create: (body: UniversityCreate) => api.post<University>("/admin/universities/", body),
+  list: () => api.get<UniversityDetail[]>("/universities/"),
+  create: (body: UniversityCreate) => api.post<UniversityDetail>("/admin/universities/", body),
   update: (id: number, body: UniversityUpdate) =>
-    api.patch<University>(`/admin/universities/${id}/`, body),
+    api.patch<UniversityDetail>(`/admin/universities/${id}/`, body),
   delete: (id: number) => api.delete<void>(`/admin/universities/${id}/`),
 };
 
@@ -337,6 +344,8 @@ export interface AdminUserFull extends UserFull, AdminUserEmails {
 export interface UserMeFull extends UserFull, UserMeSlim {
   date_of_birth: string | null;
   missing_profile_fields: string[];
+  /** From their verified emails, only while both university and student_status are blank. */
+  suggested_university: University | null;
 }
 
 interface UserUpdate {

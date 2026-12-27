@@ -292,6 +292,8 @@ class AdminUserFullResponse(UserFullResponse, AdminUserEmailsResponse):
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):
     date_of_birth: date | None = None
     missing_profile_fields: list[str] = []
+    # From their verified emails, only while both university and student_status are blank.
+    suggested_university: UniversityResponse | None = None
 
 
 # ---------------------------------------------------------------------------

@@ -41,6 +41,7 @@ from app.core.saved_filters import (
     list_saved_filters,
     update_saved_filter,
 )
+from app.core.universities import suggest_university
 from app.core.user_emails import (
     close_codes_and_links,
     google_identity,
@@ -81,6 +82,7 @@ from app.schemas.auth import (
 from app.schemas.saved_filter import SavedFilterCreate, SavedFilterRead, SavedFilterUpdate
 from app.schemas.session import SessionResponse
 from app.schemas.tournament.display_config import DisplayConfigSurface
+from app.schemas.university import UniversityResponse
 from app.schemas.user import (
     AdminUserEmailsResponse,
     AdminUserFullResponse,
@@ -547,11 +549,18 @@ def get_me(
             .first()
         )
         assert user is not None
-        response = UserMeFullResponse.model_validate(user, from_attributes=True)
-        response.missing_profile_fields = compute_missing_profile_fields(user)
-        return response
+        return _me_full(user, db)
 
     return _me_slim(current_user, db)
+
+
+def _me_full(user: User, db: Session) -> UserMeFullResponse:
+    response = UserMeFullResponse.model_validate(user, from_attributes=True)
+    response.missing_profile_fields = compute_missing_profile_fields(user)
+    suggested = suggest_university(db, user)
+    if suggested is not None:
+        response.suggested_university = UniversityResponse.model_validate(suggested)
+    return response
 
 
 def _me_slim(user: User, db: Session) -> UserMeSlimResponse:
@@ -627,9 +636,7 @@ def update_user_me(
     db.commit()
     db.refresh(user)
 
-    response = UserMeFullResponse.model_validate(user, from_attributes=True)
-    response.missing_profile_fields = compute_missing_profile_fields(user, db=db)
-    return response
+    return _me_full(user, db)
 
 
 def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
