@@ -13,11 +13,25 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 - Invites and import invitations carry an `OutboxAudit`. The drain writes its `invite_email_sent` or `member_invite_sent` entry once the email is sent or fails for good, so the audit log records outcomes. A suppressed address gets its `failed` entry when it's queued.
 - `queue_email` sends `pg_notify('email_outbox')`, which reaches the drain when the transaction commits.
 
+- `tournament_id` is the tournament a row is from or about. The two are told apart by `unsolicited`: invites and import invitations are the tournament's own, and anything else (`tournament_request`, `tournament_verified`, and so on) is NEXUS's email about it, passed as `queue_email(..., tournament_id=)`. Only the tournament's own count toward its quota and need it to be verified.
+
+## Verification and the daily quota
+
+Code: `core/tournament/email_quota.py` and `core/tournament/requests.py`.
+
+- Only a tournament with `is_verified` can send its own email, up to `daily_email_limit` (null for the default, 500) in any 24 hours.
+- Usage is counted from the outbox, not stored: the tournament's own rows created in the last 24 hours, except `skipped` ones. A failed email counts, since SES may have been asked to send it. Finished rows are kept for 30 days, so the purge never affects the count.
+- A route that sends calls `lock_email_quota` before it changes any membership, then queues, then calls `require_quota`, which rolls the whole request back when it's over. The lock on the tournament row (`FOR NO KEY UPDATE`) lasts until the commit, so two requests can't both take the last emails. Both refusals are a 403 whose text the UI shows as is.
+- The drain checks `is_verified` again, so unverifying a tournament skips its invites still waiting.
+- A `TournamentRequest` asks an admin for verification or a higher limit. Asking again adds a row, and a partial unique index allows one pending request of each kind per tournament. Sending never reads this table, only the two columns on the tournament.
+- Admins can also set either column directly. Verifying approves a pending verification request, and setting a limit approves a pending limit request that asked for no more than that.
+- Verifying emails everyone with `manage_tournament` (`users_with_permission`), whether or not anyone asked. A decline or a new limit emails only whoever asked.
+
 ## The drain
 
 - `EmailDrain` runs in the leader (`app/core/discord/leader.py`), whether or not Discord is on. It wakes on `LISTEN email_outbox`, or every 5 seconds, so a lost notification only delays an email.
 - `claim_next` takes the next due row with `FOR UPDATE SKIP LOCKED` and leases it for 2 minutes (`LEASE`, longer than botocore's 4 attempts with their timeouts). Every time is database time (`clock_timestamp()`), never a replica's clock.
-- Before sending, it re-checks the row: expired, the address bounced or complained since it was queued, the code or link is dead, or the invite was turned off. Such a row finishes as `failed` (expired) or `skipped` without being sent.
+- Before sending, it re-checks the row: expired, the address bounced or complained since it was queued, the code or link is dead, the invite was turned off, or the tournament that sent it stopped being verified. Such a row finishes as `failed` (expired) or `skipped` without being sent.
 - Sends are paced `1 / SES_MAX_SEND_RATE` seconds apart. Set the rate to the account's quota; it isn't divided by replicas.
 - On success the row becomes `sent` with SES's message id. `mark_sent` and the other finishers act only on a row still `queued`, so a row another leader finished writes nothing twice.
 - A leader stopped mid-send (a deploy) makes the row due again at once. A leader that dies leaves the row to its lease.
