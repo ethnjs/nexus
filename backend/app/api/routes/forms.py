@@ -1129,6 +1129,14 @@ def _respondent_key(db: Session, form: Form, user: User) -> dict[str, int] | Non
 
 
 def _require_respondent_key(db: Session, form: Form, user: User) -> dict[str, int]:
+    """`_respondent_key` for a write, which a pending member can't make until they accept."""
+    if form.tournament_id is not None:
+        membership = get_membership_by_user(db, form.tournament_id, user.id)
+        if membership is not None and membership.is_pending:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Accept your invitation to the tournament before responding to its forms",
+            )
     key = _respondent_key(db, form, user)
     if key is None:
         raise HTTPException(
