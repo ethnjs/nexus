@@ -7,7 +7,7 @@ import { Modal } from "@/components/ui/Modal";
 import { RichTextInput } from "@/components/ui/RichTextInput";
 import {
   ApiError,
-  type TournamentRequest,
+  type SentTournamentRequest,
   type TournamentRequestKind,
   tournamentsApi,
 } from "@/lib/api";
@@ -33,7 +33,7 @@ export function TournamentRequestModal({
   tournamentId: number;
   kind: TournamentRequestKind;
   currentLimit: number;
-  onSent: (request: TournamentRequest) => void;
+  onSent: (request: SentTournamentRequest) => void;
   onClose: () => void;
 }) {
   const verifying = kind === "verification";

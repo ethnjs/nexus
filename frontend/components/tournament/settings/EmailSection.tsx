@@ -3,10 +3,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { EmailUsageBar } from "@/components/tournament/EmailUsageBar";
+import { RequestHistoryModal } from "@/components/tournament/settings/RequestHistoryModal";
 import { TournamentRequestModal } from "@/components/tournament/settings/TournamentRequestModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { type TournamentRequest, type TournamentRequestKind, tournamentsApi } from "@/lib/api";
+import {
+  type SentTournamentRequest,
+  type TournamentRequest,
+  type TournamentRequestKind,
+  tournamentsApi,
+} from "@/lib/api";
 import { formatDate } from "@/lib/timeFormat";
 import { useEmailUsage } from "@/lib/useEmailUsage";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
@@ -23,8 +29,10 @@ function requestStatus(request: TournamentRequest | undefined): string | null {
 /** Whether the tournament is verified, how much email it has sent, and requests for either. */
 export function EmailSection({ tournamentId, locked }: { tournamentId: number; locked: boolean }) {
   const { usage } = useEmailUsage(tournamentId);
-  const [requests, setRequests] = useState<TournamentRequest[] | null>(null);
+  const [requests, setRequests] = useState<SentTournamentRequest[] | null>(null);
   const [requesting, setRequesting] = useState<TournamentRequestKind | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const hasHistory = !!requests?.length;
 
   const reload = useCallback(() => {
     tournamentsApi
@@ -68,7 +76,7 @@ export function EmailSection({ tournamentId, locked }: { tournamentId: number; l
               "Verified tournaments can email invites and invite people from imports.")
         }
         alignEnd
-        last={!usage?.is_verified}
+        last={!usage?.is_verified && !hasHistory}
       >
         {usage &&
           (usage.is_verified ? (
@@ -92,11 +100,26 @@ export function EmailSection({ tournamentId, locked }: { tournamentId: number; l
               `This tournament can send ${usage.limit.toLocaleString()} emails every 24 hours.`
             }
             alignEnd
-            last
+            last={!hasHistory}
           >
             {requestButton("email_limit", limit)}
           </SettingsRow>
         </>
+      )}
+      {hasHistory && (
+        <SettingsRow
+          label="Past requests"
+          helper="What this tournament has asked NEXUS for, and the answers."
+          alignEnd
+          last
+        >
+          <Button type="button" variant="secondary" size="md" onClick={() => setShowHistory(true)}>
+            View
+          </Button>
+        </SettingsRow>
+      )}
+      {showHistory && requests && (
+        <RequestHistoryModal requests={requests} onClose={() => setShowHistory(false)} />
       )}
       {requesting && usage && (
         <TournamentRequestModal

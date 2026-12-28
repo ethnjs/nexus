@@ -55,7 +55,8 @@ def test_request_verification(client, td_user, td_tournament, admin_user, db, mo
     assert _actions(db, td_tournament) == ["tournament_request_created"]
 
     assert client.post(url, json=VERIFY).status_code == 409
-    assert [r["note"] for r in client.get(url).json()] == [VERIFY["note"]]
+    sent = client.get(url).json()
+    assert [(r["note"], r["requested_by_name"]) for r in sent] == [(VERIFY["note"], "TD User")]
 
 
 @pytest.mark.parametrize(

@@ -45,6 +45,11 @@ class TournamentRequestRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SentTournamentRequestRead(TournamentRequestRead):
+    # Null once their account is deleted.
+    requested_by_name: str | None
+
+
 class AdminTournamentRequestRead(TournamentRequestRead):
     tournament: AdminTournamentRead
     # Null once their account is deleted.

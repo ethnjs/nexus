@@ -915,6 +915,11 @@ export interface TournamentRequest {
   reviewed_at: string | null;
 }
 
+export interface SentTournamentRequest extends TournamentRequest {
+  /** Null once their account is deleted. */
+  requested_by_name: string | null;
+}
+
 export interface AdminTournamentRequest extends TournamentRequest {
   tournament: AdminTournament;
   /** Null once their account is deleted. */
@@ -958,9 +963,9 @@ export const tournamentsApi = {
   unarchive: (id: number) => api.post<Tournament>(`/tournaments/${id}/unarchive/`, {}),
   emailUsage: (id: number) => api.get<EmailUsage>(`/tournaments/${id}/email-usage/`),
   // Newest first.
-  requests: (id: number) => api.get<TournamentRequest[]>(`/tournaments/${id}/requests/`),
+  requests: (id: number) => api.get<SentTournamentRequest[]>(`/tournaments/${id}/requests/`),
   sendRequest: (id: number, body: TournamentRequestCreate) =>
-    api.post<TournamentRequest>(`/tournaments/${id}/requests/`, body),
+    api.post<SentTournamentRequest>(`/tournaments/${id}/requests/`, body),
 };
 
 // -------------------------------------------------------------------------

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.email_outbox import queue_email
 from app.core.security_log import full_name
@@ -12,34 +12,47 @@ from app.core.tournament.email_quota import daily_email_limit
 from app.core.tournament.permissions import MANAGE_TOURNAMENT, require_permission
 from app.db.session import get_db
 from app.models.models import TournamentRequest, User
-from app.schemas.tournament.request import TournamentRequestCreate, TournamentRequestRead
+from app.schemas.tournament.request import (
+    SentTournamentRequestRead,
+    TournamentRequestCreate,
+    TournamentRequestRead,
+)
 from app.services.email_service import tournament_request_notice
 
 router = APIRouter(prefix="/tournaments/{tournament_id}/requests", tags=["tournaments"])
 
 
-@router.get("/", response_model=list[TournamentRequestRead])
+def _serialize(request: TournamentRequest) -> SentTournamentRequestRead:
+    sender = request.requested_by
+    return SentTournamentRequestRead(
+        **TournamentRequestRead.model_validate(request).model_dump(),
+        requested_by_name=(full_name(sender) or sender.email) if sender else None,
+    )
+
+
+@router.get("/", response_model=list[SentTournamentRequestRead])
 def list_requests(
     tournament_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_TOURNAMENT)),
-) -> list[TournamentRequest]:
+) -> list[SentTournamentRequestRead]:
     """The tournament's requests to be verified or to send more email, newest first."""
-    return (
+    requests = (
         db.query(TournamentRequest)
+        .options(joinedload(TournamentRequest.requested_by))
         .filter(TournamentRequest.tournament_id == tournament_id)
         .order_by(TournamentRequest.id.desc())
-        .all()
     )
+    return [_serialize(request) for request in requests]
 
 
-@router.post("/", response_model=TournamentRequestRead, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=SentTournamentRequestRead, status_code=status.HTTP_201_CREATED)
 def create_request(
     tournament_id: int,
     payload: TournamentRequestCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(MANAGE_TOURNAMENT)),
-) -> TournamentRequest:
+) -> SentTournamentRequestRead:
     """Ask NEXUS to verify the tournament, or once it's verified, to raise how many emails it can
     send every 24 hours. Emails every site admin. Only one of each kind can be pending."""
     tournament = get_tournament(tournament_id, db)
@@ -99,4 +112,4 @@ def create_request(
     for admin in db.query(User).filter(User.role == "admin", User.status == "active"):
         queue_email(db, admin.email, email, tournament_id=tournament_id)
     db.commit()
-    return request
+    return _serialize(request)
