@@ -127,6 +127,7 @@ export default function AdminSecurityLogPage() {
 
   useEffect(() => {
     const id = ++loadId.current;
+    setNextBeforeId(null);
     setLoadError(null);
     adminSecurityLogApi
       .list({ limit: PAGE_SIZE, q: query, filter })
