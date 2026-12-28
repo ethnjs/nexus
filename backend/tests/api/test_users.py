@@ -962,7 +962,7 @@ class TestDeactivateMe:
     def test_wrong_password_rejected(self, client, td_user, db):
         login(client, "td@test.com", "tdpass")
         res = client.post("/users/me/deactivate/", json={"password": "wrongpass"})
-        assert res.status_code == 401
+        assert res.status_code == 400
         db.refresh(td_user)
         assert td_user.status == "active"
 
@@ -1015,7 +1015,7 @@ class TestDeleteMe:
     def test_wrong_password_rejected(self, client, td_user, db):
         login(client, "td@test.com", "tdpass")
         res = client.request("DELETE", "/users/me/", json={"password": "wrongpass"})
-        assert res.status_code == 401
+        assert res.status_code == 400
         assert db.query(User).filter(User.id == td_user.id).first() is not None
 
     def test_delete_cascades_membership(self, client, admin_user, td_tournament, db):

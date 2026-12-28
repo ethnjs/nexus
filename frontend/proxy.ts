@@ -1,13 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
-import { safeRedirectPath } from "@/lib/auth";
+import { isProtectedPath, safeRedirectPath } from "@/lib/auth";
 
 const API_URL = process.env.API_URL || "http://localhost:8000";
 const API_KEY = process.env.API_KEY || "";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/forms"];
 const AUTH_ROUTES = ["/", "/sign-in", "/sign-up"];
-// A shared form link shows signed-out visitors a sign-in card instead.
-const SHARED_FORM_LINK = /^\/forms\/[^/]+\/view\/?$/;
 const TOKEN_REQUIRED_ROUTES = ["/reset-password", "/confirm-email-change", "/revert-email-change"];
 
 function backendHeaders(request: NextRequest): HeadersInit {
@@ -43,9 +40,7 @@ export async function proxy(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
   const hasCookie = request.cookies.has("access_token");
 
-  const isProtected =
-    PROTECTED_PREFIXES.some((p) => pathname.startsWith(p)) && !SHARED_FORM_LINK.test(pathname);
-  if (isProtected && !hasCookie) {
+  if (isProtectedPath(pathname) && !hasCookie) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
     return NextResponse.redirect(url);
