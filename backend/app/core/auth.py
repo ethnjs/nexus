@@ -356,6 +356,13 @@ def consume_verification_token(
 # ---------------------------------------------------------------------------
 
 
+def _not_authenticated() -> HTTPException:
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        "You're signed out. Sign in again to continue.",
+    )
+
+
 def get_current_session(
     access_token: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
@@ -370,16 +377,12 @@ def get_current_session(
     settings device list needs to mark which one is current) can depend on
     this directly instead of re-deriving it from the user.
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Not authenticated",
-    )
     if not access_token:
-        raise credentials_exception
+        raise _not_authenticated()
 
     session_row = get_active_session(db, access_token)
     if session_row is None:
-        raise credentials_exception
+        raise _not_authenticated()
 
     return session_row
 
@@ -392,11 +395,6 @@ def get_current_user(
     Resolves the current session to its User.
     Raises 401 if the user no longer exists or isn't active.
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Not authenticated",
-    )
-
     user = (
         db.query(User)
         .filter(
@@ -406,7 +404,7 @@ def get_current_user(
         .first()
     )
     if user is None:
-        raise credentials_exception
+        raise _not_authenticated()
 
     return user
 
