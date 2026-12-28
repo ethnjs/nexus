@@ -251,22 +251,25 @@ class TestDeletedAccounts:
         assert [entry["action"] for entry in items] == ["account_deleted", "session_created"]
         assert {(e["user_id"], e["user_name"]) for e in items} == {(None, "TD User")}
 
-    @pytest.mark.parametrize("age_locked", [True, False])
+    @pytest.mark.parametrize(
+        ("age_locked", "params", "erased"),
+        [(True, {}, True), (False, {"under_13": True}, True), (False, {}, False)],
+    )
     def test_admin_delete_erases_only_an_under_13_account(
-        self, client, db, admin_user, td_user, age_locked
+        self, client, db, admin_user, td_user, age_locked, params, erased
     ):
         login(client, "td@test.com", "tdpass")
         td_user.age_locked_at = datetime.now(UTC) if age_locked else None
         db.commit()
         _email_both(db, td_user)
         login(client, "admin@test.com", "adminpass")
-        assert client.delete(f"/admin/users/{td_user.id}/").status_code == 204
+        assert client.delete(f"/admin/users/{td_user.id}/", params=params).status_code == 204
 
         rows = db.query(UserAuditEntry).filter(UserAuditEntry.user_email == "td@test.com")
         assert [row.action for row in rows.order_by(UserAuditEntry.id)] == (
-            [] if age_locked else ["session_created", "account_deleted"]
+            [] if erased else ["session_created", "account_deleted"]
         )
-        assert _emailed(db) == ({OTHER} if age_locked else {"td@test.com", "td@school.edu", OTHER})
+        assert _emailed(db) == ({OTHER} if erased else {"td@test.com", "td@school.edu", OTHER})
 
     def test_first_birthday_under_13_erases_the_entries(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")

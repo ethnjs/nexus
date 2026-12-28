@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
@@ -337,6 +337,10 @@ def admin_update_user(
 )
 def admin_delete_user(
     user_id: int,
+    under_13: bool = Query(
+        default=False,
+        description="The user is under 13, so also erase their security log and sent emails",
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
     session: UserSession = Depends(require_recent_code),
@@ -349,8 +353,9 @@ def admin_delete_user(
     tournament memberships, form responses. Things they made for other people
     stay as history with the credit nulled — tournaments they own (left
     ownerless until an admin transfers them), forms, join codes, audit entries.
-    See the SET NULL FKs on those models. Their security log stays too, unless the account is
-    locked for an under-13 date of birth.
+    See the SET NULL FKs on those models. Their security log and the records of
+    emails sent to them stay too, unless under_13 is true or the account is locked for an under-13
+    date of birth.
 
     Not yourself, though: deleting the account you are acting with is an
     irreversible accident, and the self-service DELETE /users/me/ exists for
@@ -366,7 +371,7 @@ def admin_delete_user(
             detail="You cannot delete your own account",
         )
 
-    if user.age_locked_at is not None:
+    if under_13 or user.age_locked_at is not None:
         erase_security_log(db, user)
         erase_emails_to(db, user)
     else:

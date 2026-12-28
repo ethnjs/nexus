@@ -665,7 +665,9 @@ export const adminUsersApi = {
     api.patch<AdminUserEmails>(`/admin/users/${id}/`, body),
   removeEmail: (id: number, emailId: number) =>
     api.delete<AdminUserEmails>(`/admin/users/${id}/emails/${emailId}/`),
-  delete: (id: number) => api.delete<void>(`/admin/users/${id}/`),
+  // under13 also erases their security log and the records of emails sent to them.
+  delete: (id: number, under13: boolean) =>
+    api.delete<void>(`/admin/users/${id}/${under13 ? "?under_13=true" : ""}`),
   // Sends the same email the public forgot-password flow does, but reports
   // real errors (400 no password / 429 rate-limited) instead of a uniform 200
   // — enumeration isn't a concern for a user picked off the admin list.

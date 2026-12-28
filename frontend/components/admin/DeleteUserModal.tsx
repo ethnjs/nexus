@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
+import { CheckboxRow } from "@/components/ui/CheckboxRow";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { type AdminUserSlim, ApiError, adminUsersApi, type OwnedTournamentRef } from "@/lib/api";
 import { userName } from "@/lib/personDisplay";
@@ -18,11 +19,14 @@ export function DeleteUserModal({
   onDeleted,
 }: {
   user: AdminUserSlim;
-  onDelete: (user: AdminUserSlim) => Promise<unknown>;
+  onDelete: (user: AdminUserSlim, under13: boolean) => Promise<unknown>;
   onClose: () => void;
   onDeleted: (ids: number[]) => void;
 }) {
   const [owned, setOwned] = useState<OwnedTournamentRef[] | null>(null);
+  // An account locked for an under-13 date of birth is always erased in full.
+  const ageLocked = user.age_locked_at !== null;
+  const [under13, setUnder13] = useState(ageLocked);
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
@@ -73,9 +77,22 @@ export function DeleteUserModal({
               </div>
             )
           )}
+
+          <div>
+            <CheckboxRow
+              checked={under13}
+              locked={ageLocked}
+              onChange={() => setUnder13((on) => !on)}
+              label="This user is under 13"
+            />
+            <div style={{ paddingLeft: "24px", fontSize: "12px" }}>
+              Also erases their security log and the records of emails sent to them, which are
+              otherwise kept.
+            </div>
+          </div>
         </div>
       }
-      onDelete={onDelete}
+      onDelete={(u) => onDelete(u, under13)}
       onClose={onClose}
       onDeleted={(ids) => onDeleted(ids as number[])}
     />

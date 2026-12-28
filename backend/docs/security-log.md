@@ -15,7 +15,7 @@
 - Users see their own. For an admin's action they see only that an admin did it (`by_admin`): not which one, nor the IP address or browser.
 - Admins see them only on admin actions, where they're the acting admin's. On anything a user did themselves they're always null, because the privacy policy promises that staff don't see a user's.
 - Entries are kept forever, including after the account is deleted: the ids become null, and the copied names and emails stay.
-- The exception is an under-13 account, whose entries `erase_security_log` deletes with it, both when a first date of birth deletes the account and when an admin deletes one with `age_locked_at` set.
+- The exception is an under-13 account, whose entries `erase_security_log` deletes with it, both when a first date of birth deletes the account and when an admin deletes one that has `age_locked_at` set or passes `under_13=true`.
 
 ## `extra_data` by action
 
