@@ -511,6 +511,15 @@ def add_email(db: Session, user: User, email: str, *, verified: bool = True) -> 
     db.commit()
 
 
+def age_emails(db: Session) -> None:
+    """Makes every address old enough for an undo link to restore."""
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    db.query(UserEmail).update({"created_at": long_ago})
+    verified = db.query(UserEmail).filter(UserEmail.verified_at.is_not(None))
+    verified.update({"verified_at": long_ago})
+    db.commit()
+
+
 def sent_emails(mock_send_email: AsyncMock) -> list[tuple[str, str]]:
     """(recipient, subject) for each email the autouse email mock sent."""
     return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]

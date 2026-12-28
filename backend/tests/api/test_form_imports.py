@@ -777,6 +777,68 @@ def test_import_holds_back_someone_who_left_under_another_email(
     assert added["people"][0]["new_member"] is True
 
 
+def test_import_holds_back_someone_who_declined_under_another_email(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    _run(client, form, [",other@test.com,Zed Q,M,,\n"])
+    login(client, "other@test.com", "otherpass")
+    client.delete(f"/tournaments/{td_tournament.id}/members/me/")
+    add_email(db, other_user, "other@school.edu")
+    db.commit()
+    declined_id = _member(db, td_tournament, "other@test.com").id
+
+    login(client, "td@test.com", "tdpass")
+    mock_send_email.reset_mock()
+    rows = [",other@school.edu,Zed Q,M,,\n"]
+    report = _run(client, form, rows).json()
+    assert [(h["key"], h["reason"], h["added"]) for h in report["held_back"]] == [
+        ("other@school.edu", "declined", False)
+    ]
+    assert report["new_memberships"] == 0
+    mock_send_email.assert_not_called()
+
+    added = _run(client, form, rows, add_back=["other@school.edu"]).json()
+    assert (added["new_memberships"], added["sign_in_emails"]) == (0, 1)
+    assert mock_send_email.call_args.args[0] == "other@school.edu"
+    db.expire_all()
+    member = db.query(TournamentMembership).filter_by(user_id=other_user.id).one()
+    assert (member.id, member.is_pending) == (declined_id, True)
+
+
+def test_reinviting_someone_already_invited_under_another_email_skips_only_them(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    _run(client, form, [",other@test.com,Zed Q,M,,\n"])
+    login(client, "other@test.com", "otherpass")
+    client.delete(f"/tournaments/{td_tournament.id}/members/me/")
+    add_email(db, other_user, "other@school.edu")
+    db.commit()
+
+    # Staff add them again under the other email, and invite that guest.
+    login(client, "td@test.com", "tdpass")
+    members_url = f"/tournaments/{td_tournament.id}/members/"
+    person = {"first_name": "Zed", "email": "other@school.edu"}
+    guest_id = client.post(members_url, json={"person": person}).json()["id"]
+    client.patch(f"{members_url}{guest_id}/", json={"is_guest": False})
+    mock_send_email.reset_mock()
+
+    rows = [
+        "11/20/2025 9:00:00,other@test.com,Zed Q,M,,\n",
+        "11/20/2025 9:00:00,ann@example.com,Ann Lee,M,,\n",
+    ]
+    report = _run(client, form, rows, add_back=["other@test.com"]).json()
+    assert report["imported"] == 2
+    assert [(h["key"], h["added"]) for h in report["held_back"]] == [("other@test.com", False)]
+    assert [(p["row"], p["message"], p["skipped"]) for p in report["problems"]] == [
+        (2, "this person is already invited under another email", False)
+    ]
+    assert [c.args[0] for c in mock_send_email.call_args_list] == ["ann@example.com"]
+
+
 def test_import_matches_any_verified_email(client, db, td_user, td_tournament, other_user):
     add_email(db, other_user, "other@school.edu")
     add_email(db, other_user, "unproven@school.edu", verified=False)

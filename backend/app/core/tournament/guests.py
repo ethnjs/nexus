@@ -206,6 +206,8 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
     membership.user_id = user.id
     membership.is_guest = False
     membership.declined_at = None
+    # The invitation link reads the account back from the database.
+    db.flush()
     return "sign_up" if user.status == "invited" else "sign_in"
 
 

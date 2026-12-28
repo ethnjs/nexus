@@ -439,6 +439,16 @@ export function onLocalClock<T extends SecondsLeft>(
   };
 }
 
+/** What an undo link would change on the account now. */
+export interface EmailChangeRevertPreview {
+  /** The address that becomes the primary again, or null when it already is. */
+  primary: string | null;
+  removed: string[];
+  put_back: string[];
+  google_disconnected: boolean;
+  google_reconnected: boolean;
+}
+
 export const authApi = {
   login: (email: string, password: string, invitationToken: string | null = null) =>
     api
@@ -489,6 +499,8 @@ export const authApi = {
   // Send the browser to the returned Google URL; Google comes back to Security settings.
   startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),
 
+  lookUpEmailChangeRevert: (token: string) =>
+    api.post<EmailChangeRevertPreview>("/auth/email/revert/lookup/", { token }),
   revertEmailChange: (token: string, newPassword: string) =>
     api.post<{ restored: boolean }>("/auth/email/revert/", { token, new_password: newPassword }),
 

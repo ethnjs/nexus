@@ -146,7 +146,7 @@ class VerificationToken(Base):
     # email_change_revert: the primary at the time of the change, where the link was sent.
     # invitation: the invited address, on the account `user_id`.
     new_email: Mapped[str | None] = mapped_column(String(255))
-    # email_change_revert: what the link undoes (`Undo` in app/core/auth.py).
+    # email_change_revert: the change, and what the link restores (`Undo` in app/core/auth.py).
     undo: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     # invitation: what it invites them to.
     tournament_id: Mapped[int | None] = mapped_column(

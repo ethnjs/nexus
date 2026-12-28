@@ -412,9 +412,9 @@ def _email_change_notice(
         paragraphs=[
             change,
             _Bold("If you made this change, no action is needed."),
-            "If this wasn't you, undo it below. You'll set a new password, and every device will be signed out.",
+            "If this wasn't you, restore your account below. That undoes this change and any made after it. You'll also set a new password, and every device will be signed out.",
         ],
-        cta_label="Undo and secure account",
+        cta_label="Restore and secure account",
         cta_url=_cta_url("/revert-email-change", revert_token),
         footnote=f"This link expires in 7 days. If you need help, {_CONTACT_SUPPORT}.",
     )
