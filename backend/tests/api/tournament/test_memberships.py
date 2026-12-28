@@ -4,10 +4,11 @@ from datetime import UTC, date, datetime, timedelta
 from functools import partial
 
 import pytest
-from sqlalchemy import null
+from sqlalchemy import delete, null
 
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
+from app.core.tournament.invitations import recently_invited
 from app.core.tournament.permissions import MANAGE_MEMBERS
 from app.core.user_emails import new_user
 from app.models.discord import DiscordGuildLink, DiscordGuildMember
@@ -3514,6 +3515,56 @@ def test_invite_members_can_include_guests_and_the_declined(
     assert status[declined_id] == status[guest_id] == (True, False, False)
     # Those who couldn't be emailed are still guests, whose email staff can edit.
     assert status[no_email_id] == status[bounced_id] == (False, True, False)
+
+
+@pytest.mark.parametrize("account_status", ["deactivated", "locked"])
+def test_invite_members_skips_accounts_that_cant_sign_in(
+    client, db, td_user, td_tournament, other_user, mock_send_email, account_status
+):
+    pending_id = _pending_member(db, td_tournament, other_user).id
+    other_user.status = account_status
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    mock_send_email.reset_mock()
+
+    url = f"/tournaments/{td_tournament.id}/members/invites/"
+    (result,) = client.post(url, json={"membership_ids": [pending_id]}).json()
+    assert (result["result"], result["detail"]) == (
+        "cannot_invite",
+        "This email can't be invited.",
+    )
+    mock_send_email.assert_not_called()
+
+
+def test_a_member_removed_during_a_bulk_invite_doesnt_stop_the_rest(
+    client, db, td_user, td_tournament, other_user, monkeypatch
+):
+    first_id = _pending_member(db, td_tournament, other_user).id
+    removed_user, last_user = (
+        new_user(email=f"{name}@example.com", status="active") for name in ("removed", "last")
+    )
+    db.add_all([removed_user, last_user])
+    db.flush()
+    removed = _pending_member(db, td_tournament, removed_user)
+    last = _pending_member(db, td_tournament, last_user)
+    removed_id, last_id = removed.id, last.id
+    login(client, "td@test.com", "tdpass")
+
+    def remove_then_check(session, tournament_id, email):
+        session.execute(
+            delete(TournamentMembership)
+            .where(TournamentMembership.id == removed_id)
+            .execution_options(synchronize_session=False)
+        )
+        return recently_invited(session, tournament_id, email)
+
+    monkeypatch.setattr("app.api.routes.tournament.memberships.recently_invited", remove_then_check)
+    res = client.post(
+        f"/tournaments/{td_tournament.id}/members/invites/",
+        json={"membership_ids": [first_id, removed_id, last_id]},
+    )
+    assert res.status_code == 200
+    assert [r["result"] for r in res.json()] == ["queued", "not_found", "queued"]
 
 
 def test_guest_isnt_mistaken_for_a_missing_owner(client, db, td_user, td_tournament):

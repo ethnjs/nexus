@@ -15,7 +15,12 @@ from app.core.form import snapshot_answer_value
 from app.core.form.import_mapping import RowPerson, normalize, parse_answer, parse_person
 from app.core.form.import_sources import Cell, ImportSourceError, SourceTable
 from app.core.form.write_through import write_through_reserved_fields
-from app.core.tournament.guests import departed_people, make_pending, set_person
+from app.core.tournament.guests import (
+    INVITABLE_STATUSES,
+    departed_people,
+    make_pending,
+    set_person,
+)
 from app.core.tournament.invitations import already_invited
 from app.core.user_emails import USABLE_EMAIL, new_user
 from app.models.models import (
@@ -40,8 +45,7 @@ from app.schemas.form_import import (
 )
 from app.services.email_service import InvitationKind
 
-# An email whose account is in these states can become a pending member; anything else is skipped.
-ATTACHABLE_STATUSES = ("active", "invited")
+CANNOT_INVITE = "this email can't be invited"
 UNDELIVERABLE = "this email bounced or reported an invite as spam, so it can't be invited"
 
 
@@ -327,7 +331,7 @@ def run_import(
         if membership is None and not as_guests:
             assert person.email is not None
             if person.email in unusable or (
-                user is not None and user.status not in ATTACHABLE_STATUSES
+                user is not None and user.status not in INVITABLE_STATUSES
             ):
                 problems.append(
                     ImportProblem(
@@ -410,9 +414,9 @@ def run_import(
             reinvite = key in add_back
             blocked = None
             if person.email in unusable or (
-                user is not None and user.status not in ATTACHABLE_STATUSES
+                user is not None and user.status not in INVITABLE_STATUSES
             ):
-                blocked = "this email can't be invited"
+                blocked = CANNOT_INVITE
             elif person.email in suppressed:
                 blocked = UNDELIVERABLE
             if reinvite and blocked is not None:
@@ -523,7 +527,11 @@ def run_import(
                 or already.isdisjoint({person.email, (entered or "").lower()})
             )
         ):
-            if person.email in suppressed:
+            if membership.user is not None and membership.user.status not in INVITABLE_STATUSES:
+                problems.append(
+                    ImportProblem(row=row.number, email=person.email, message=CANNOT_INVITE)
+                )
+            elif person.email in suppressed:
                 problems.append(
                     ImportProblem(row=row.number, email=person.email, message=UNDELIVERABLE)
                 )
