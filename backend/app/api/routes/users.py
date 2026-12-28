@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import (
@@ -359,7 +360,7 @@ def admin_remove_email(
 ):
     """
     Removes one of a user's emails, other than the primary. Codes and links already sent to it stop
-    working, and Google is disconnected if it's Google's address, even when the user has no
+    working, as do the user's undo links, and Google is disconnected if it's Google's address, even when the user has no
     password: they can set one with Forgot password. Needs a code entered in the last 10 minutes;
     see POST /auth/step-up/.
     """
@@ -372,10 +373,13 @@ def admin_remove_email(
         )
     _disconnect_google_of(db, user, row.email)
     close_codes_and_links(db, user, email=row.email)
-    # Undo links too: one sent here while it was the primary could take the account back.
+    # Every undo link too, since any of them could put the address back.
     db.query(VerificationToken).filter(
         VerificationToken.user_id == user.id,
-        VerificationToken.new_email == row.email,
+        or_(
+            VerificationToken.new_email == row.email,
+            VerificationToken.purpose == "email_change_revert",
+        ),
         VerificationToken.used_at.is_(None),
     ).update({"used_at": datetime.now(UTC)}, synchronize_session=False)
     user.emails.remove(row)
@@ -786,9 +790,7 @@ def unlink_google(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
     email = row.email_at_provider or ""
-    token = create_undo_token(
-        db, user, "google_disconnected", email, google_sub=row.provider_account_id
-    )
+    token = create_undo_token(db, user, "google_disconnected", email)
     queue_email(db, user.email, identity_unlinked_notice(email, token), link_token=token)
     db.delete(row)
     db.commit()

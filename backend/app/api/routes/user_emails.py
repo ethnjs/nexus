@@ -82,12 +82,14 @@ def add_proven_email(db: Session, user: User, email: str, label: EmailLabel | No
     row = next((row for row in user.emails if row.email == email), None)
     if row is None:
         absorb_invited_account(db, user, email)
+    if row is None or not row.is_primary:
+        token = create_undo_token(db, user, "added", email)
+        queue_email(db, user.email, email_added_notice(email, token), link_token=token)
+    if row is None:
+        # Nothing may flush this before the commit, which is where a conflict is caught.
         row = UserEmail(email=email, label=label or clear_label(email))
         user.emails.append(row)
     row.verified_at = utcnow()
-    if not row.is_primary:
-        token = create_undo_token(db, user, "added", email)
-        queue_email(db, user.email, email_added_notice(email, token), link_token=token)
     try:
         db.commit()
     except IntegrityError:
@@ -240,15 +242,7 @@ def remove_my_email(
             status.HTTP_400_BAD_REQUEST,
             "Set a password before removing this email, since that also disconnects Google.",
         )
-    token = create_undo_token(
-        db,
-        user,
-        "removed",
-        row.email,
-        label=row.label,
-        verified=row.verified_at is not None,
-        google_sub=google.provider_account_id if google else None,
-    )
+    token = create_undo_token(db, user, "removed", row.email)
     notice = email_removed_notice(row.email, token, google_disconnected=google is not None)
     queue_email(db, user.email, notice, link_token=token)
     if google is not None:

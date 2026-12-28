@@ -1,6 +1,7 @@
 """An account's email addresses. See `UserEmail`."""
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -8,7 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
 
-from app.core.auth import Undo
+from app.core.auth import Undo, UndoEmail, UndoGoogle
 from app.models.models import (
     EmailCode,
     EmailLabel,
@@ -150,18 +151,6 @@ def close_codes_and_links(db: Session, user: User, *, email: str | None = None) 
     links.update({"used_at": now}, synchronize_session=False)
 
 
-def _ensure_email(
-    db: Session, user: User, email: str, *, label: EmailLabel | None, verified: bool
-) -> UserEmail | None:
-    """The account's row for `email`, added back if it's gone. None when another account has it."""
-    row = db.query(UserEmail).filter(UserEmail.email == email).first()
-    if row is None:
-        row = UserEmail(email=email, label=label, verified_at=utcnow() if verified else None)
-        user.emails.append(row)
-        db.flush()
-    return row if row.user_id == user.id else None
-
-
 def google_identity(db: Session, user: User) -> OAuthIdentity | None:
     """The user's Google connection. The address of theirs that matches its `email_at_provider`,
     if any, is the one shown as Google's."""
@@ -172,83 +161,116 @@ def google_identity(db: Session, user: User) -> OAuthIdentity | None:
     )
 
 
-def _reconnect_google(db: Session, user: User, sub: str, email: str) -> bool:
-    """Puts back a Google account that was disconnected, in place of any connected since. False
-    when another account now has it."""
-    current = google_identity(db, user)
-    taken = (
-        db.query(OAuthIdentity)
+@dataclass
+class UndoPlan:
+    """What an undo link would change on the account now."""
+
+    primary: str | None
+    removed: list[str]
+    put_back: list[UndoEmail]
+    google_disconnected: OAuthIdentity | None
+    google_reconnected: UndoGoogle | None
+    # Whether another account now has an address or the Google account to put back.
+    blocked: bool
+
+
+def plan_undo(db: Session, user: User, token: VerificationToken) -> UndoPlan:
+    assert token.undo is not None and token.new_email is not None
+    undo = cast(Undo, token.undo)
+    saved = {row["email"]: row for row in undo["emails"]}
+    current = {row.email: row for row in user.emails}
+
+    missing = [email for email in saved if email not in current]
+    taken = {
+        email for (email,) in db.query(UserEmail.email).filter(UserEmail.email.in_(missing)).all()
+    }
+    restored = [email for email in saved if email not in taken]
+    # Its link proves the old primary's inbox. If that's taken, any other verified one will do.
+    primary = next(
+        (e for e in restored if e == token.new_email),
+        next((e for e in restored if saved[e]["verified_at"] is not None), None),
+    )
+    keep = primary or user.email
+    removed = [
+        row.email
+        for row in user.emails
+        if row.email != keep
+        and (
+            row.email not in saved
+            # Verified since, which is what adding an address already on the account does.
+            or (row.verified_at is not None and saved[row.email]["verified_at"] is None)
+        )
+    ]
+
+    google, wanted = google_identity(db, user), undo["google"]
+    same_google = (
+        google is not None and wanted is not None and google.provider_account_id == wanted["sub"]
+    )
+    google_taken = (
+        wanted is not None
+        and not same_google
+        and db.query(OAuthIdentity)
         .filter(
             OAuthIdentity.provider == OAuthProvider.google,
-            OAuthIdentity.provider_account_id == sub,
+            OAuthIdentity.provider_account_id == wanted["sub"],
         )
         .first()
+        is not None
     )
-    if taken is not None:
-        return taken.user_id == user.id
-    if current is not None:
-        db.delete(current)
-        db.flush()
-    db.add(
-        OAuthIdentity(
-            user_id=user.id,
-            provider=OAuthProvider.google,
-            provider_account_id=sub,
-            email_at_provider=email,
-        )
+    return UndoPlan(
+        primary=primary if primary != user.email else None,
+        removed=removed,
+        put_back=[saved[email] for email in missing if email not in taken],
+        google_disconnected=None if same_google else google,
+        google_reconnected=None if same_google or google_taken else wanted,
+        blocked=bool(taken) or google_taken,
     )
-    db.flush()
-    return True
 
 
 def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool:
     """
-    Reverses the one change an undo link is for, without committing. Returns False when it can't
-    be reversed because another account now has the address or Google account to put back. The account must be
-    locked (`lock_emails`).
+    Restores the emails and Google connection an undo link recorded, without committing, and
+    closes every later undo link, any of which may be an attacker's. Returns False when some
+    couldn't be put back because another account now has them. The account must be locked
+    (`lock_emails`).
     """
-    assert token.undo is not None and token.new_email is not None
-    undo = cast(Undo, token.undo)
-    # An address that was briefly the primary may have been sent undo links of its own.
     db.query(VerificationToken).filter(
         VerificationToken.user_id == user.id,
         VerificationToken.purpose == "email_change_revert",
         VerificationToken.id > token.id,
-        VerificationToken.new_email != token.new_email,
         VerificationToken.used_at.is_(None),
     ).update({"used_at": datetime.now(UTC)}, synchronize_session=False)
 
-    if undo["change"] == "removed":
-        label = cast(EmailLabel | None, undo["label"])
-        restored = (
-            _ensure_email(db, user, undo["email"], label=label, verified=undo["verified"])
-            is not None
+    plan = plan_undo(db, user, token)
+    if plan.google_disconnected is not None:
+        db.delete(plan.google_disconnected)
+        db.flush()
+    if plan.google_reconnected is not None:
+        google = plan.google_reconnected
+        db.add(
+            OAuthIdentity(
+                user_id=user.id,
+                provider=OAuthProvider.google,
+                provider_account_id=google["sub"],
+                email_at_provider=google["email"],
+                created_at=datetime.fromisoformat(google["created_at"]),
+            )
         )
-        if undo["google_sub"] is not None:
-            return _reconnect_google(db, user, undo["google_sub"], undo["email"]) and restored
-        return restored
-
-    if undo["change"] == "google_disconnected":
-        assert undo["google_sub"] is not None
-        return _reconnect_google(db, user, undo["google_sub"], undo["email"])
-
-    if undo["change"] == "google_connected":
-        connected = google_identity(db, user)
-        if connected is not None and connected.provider_account_id == undo["google_sub"]:
-            db.delete(connected)
-        if not undo["address_added"]:
-            return True
-
-    changed = next((row for row in user.emails if row.email == undo["email"]), None)
-    if undo["change"] == "primary" or (changed is not None and changed.is_primary):
-        # The link was sent to the old primary, so opening it proves that inbox.
-        old = _ensure_email(
-            db, user, token.new_email, label=clear_label(token.new_email), verified=True
+    for saved in plan.put_back:
+        verified_at = saved["verified_at"]
+        user.emails.append(
+            UserEmail(
+                email=saved["email"],
+                label=cast(EmailLabel | None, saved["label"]),
+                created_at=datetime.fromisoformat(saved["created_at"]),
+                verified_at=datetime.fromisoformat(verified_at) if verified_at else None,
+            )
         )
-        if old is None:
-            return False
-        make_primary(db, user, old)
-        mark_email_verified(user, old.email)
-    if undo["change"] != "primary" and changed is not None:
-        user.emails.remove(changed)
-    return True
+    db.flush()
+    if plan.primary is not None:
+        make_primary(db, user, next(row for row in user.emails if row.email == plan.primary))
+    assert token.new_email is not None
+    mark_email_verified(user, token.new_email)
+    for row in [row for row in user.emails if row.email in plan.removed]:
+        user.emails.remove(row)
+    return not plan.blocked

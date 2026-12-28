@@ -46,6 +46,7 @@ from app.schemas.form_import import (
 from app.services.email_service import InvitationKind
 
 CANNOT_INVITE = "this email can't be invited"
+ALREADY_INVITED = "this person is already invited under another email"
 UNDELIVERABLE = "this email bounced or reported an invite as spam, so it can't be invited"
 
 
@@ -255,8 +256,17 @@ def run_import(
         .all()
     )
     by_user = {m.user_id: m for m in members if m.user_id is not None}
+    in_tournament = set(by_user)
     by_entered_email = {
         m.person.email.lower(): m for m in members if m.person and m.person.email is not None
+    }
+    declined = {email: m for email, m in by_entered_email.items() if m.is_declined}
+    # Declining unlinked the account, so any of its emails can still lead to the guest.
+    declined_by_user = {
+        user_id: declined[email]
+        for user_id, email in db.query(UserEmail.user_id, UserEmail.email)
+        .filter(UserEmail.email.in_(declined), USABLE_EMAIL)
+        .order_by(UserEmail.id)
     }
     unemailed_guests: dict[tuple[str, str], list[TournamentMembership]] = {}
     for m in members:
@@ -266,10 +276,15 @@ def run_import(
 
     def membership_with(email: str) -> TournamentMembership | None:
         """The membership `email` belongs to. One entered with it wins over the account's own
-        pending one, since entered emails are unique here and the row's replaces the entered one."""
+        pending one, since entered emails are unique here and the row's replaces the entered one.
+        Failing both, it's the guest who declined under another of the account's emails."""
         user, entered = users.get(email), by_entered_email.get(email)
         own = by_user.get(user.id) if user is not None else None
-        return own if own is not None and (own.accepted_at or entered is None) else entered
+        if own is not None and (own.accepted_at or entered is None):
+            return own
+        if entered is None and user is not None and not as_guests:
+            return declined_by_user.get(user.id)
+        return entered
 
     def same_person_key(person: RowPerson) -> tuple:
         if person.email is None:
@@ -417,6 +432,8 @@ def run_import(
                 user is not None and user.status not in INVITABLE_STATUSES
             ):
                 blocked = CANNOT_INVITE
+            elif user is not None and user.id in in_tournament:
+                blocked = ALREADY_INVITED
             elif person.email in suppressed:
                 blocked = UNDELIVERABLE
             if reinvite and blocked is not None:
@@ -435,9 +452,10 @@ def run_import(
             if reinvite:
                 reinvite_kind = make_pending(db, membership)
                 result.reinvited_rows.add(row.number)
+                assert membership.user_id is not None
+                in_tournament.add(membership.user_id)
                 if user is None:
                     # Their account was deleted since they declined, so this made a new one.
-                    assert membership.user_id is not None
                     new_account = True
                     report.invited_users += 1
                     result.invited_user_ids.append(membership.user_id)

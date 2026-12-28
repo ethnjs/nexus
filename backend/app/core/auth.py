@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.models import User, UserSession, VerificationToken
+from app.models.models import OAuthProvider, User, UserSession, VerificationToken
 
 # ---------------------------------------------------------------------------
 # Password hashing
@@ -299,45 +299,70 @@ def create_verification_token(
 UndoChange = Literal["added", "primary", "removed", "google_connected", "google_disconnected"]
 
 
+class UndoEmail(TypedDict):
+    email: str
+    label: str | None
+    created_at: str
+    verified_at: str | None
+
+
+class UndoGoogle(TypedDict):
+    sub: str
+    email: str | None
+    created_at: str
+
+
 class Undo(TypedDict):
-    """What an undo link reverses: `email` was added, made primary, or removed, or its Google
-    account was connected or disconnected. `label` and `verified` are what a removed address goes
-    back with. `google_sub` is the Google account, also set when removing its address disconnected
-    it. `address_added` is whether connecting Google added `email`."""
+    """The change an undo link was sent for, and the addresses and Google account it restores: the
+    ones from just before the change, without those recent enough to be the same attacker's."""
 
     change: UndoChange
     email: str
-    label: str | None
-    verified: bool
-    google_sub: str | None
-    address_added: bool
+    emails: list[UndoEmail]
+    google: UndoGoogle | None
 
 
-def create_undo_token(
-    db: Session,
-    user: User,
-    change: UndoChange,
-    email: str,
-    *,
-    label: str | None = None,
-    verified: bool = False,
-    google_sub: str | None = None,
-    address_added: bool = False,
-) -> str:
+def create_undo_token(db: Session, user: User, change: UndoChange, email: str) -> str:
     """
-    Adds a token that undoes one change to the user's emails or Google connection, in the
-    caller's transaction, and returns it raw. Call it before changing the primary, which it records. Older undo links stay
-    open, or whoever took over an account could cancel them by making another change.
+    Adds a token that restores the user's emails and Google connection to how they are now, in
+    the caller's transaction, and returns it raw. Call it before making the change to `email`.
+    Older undo links stay open, or whoever took over an account could cancel them by making
+    another change.
     """
-    raw_token = secrets.token_urlsafe(32)
+    now = datetime.now(UTC)
+    recent = now - TOKEN_TTL["email_change_revert"]
+    google = next((i for i in user.oauth_identities if i.provider == OAuthProvider.google), None)
+    # What the change takes off goes back however recent it is.
+    taking_off = change in ("removed", "google_disconnected")
+    if google is not None:
+        goes_back = taking_off and (google.email_at_provider or "") == email
+        # A Google sign-up connects it before calling this.
+        if change == "google_connected" or (google.created_at > recent and not goes_back):
+            google = None
     undo = Undo(
         change=change,
         email=email,
-        label=label,
-        verified=verified,
-        google_sub=google_sub,
-        address_added=address_added,
+        emails=[
+            UndoEmail(
+                email=row.email,
+                label=row.label,
+                created_at=row.created_at.isoformat(),
+                verified_at=row.verified_at.isoformat() if row.verified_at else None,
+            )
+            for row in user.emails
+            if row.is_primary
+            or (taking_off and row.email == email)
+            or max(row.created_at, row.verified_at or row.created_at) <= recent
+        ],
+        google=UndoGoogle(
+            sub=google.provider_account_id,
+            email=google.email_at_provider,
+            created_at=google.created_at.isoformat(),
+        )
+        if google is not None
+        else None,
     )
+    raw_token = secrets.token_urlsafe(32)
     db.add(
         VerificationToken(
             user_id=user.id,
@@ -345,11 +370,25 @@ def create_undo_token(
             purpose="email_change_revert",
             new_email=user.email,
             undo=dict(undo),
-            expires_at=datetime.now(UTC) + TOKEN_TTL["email_change_revert"],
+            expires_at=now + TOKEN_TTL["email_change_revert"],
         )
     )
     db.flush()
     return raw_token
+
+
+def find_undo_token(db: Session, raw_token: str) -> VerificationToken | None:
+    """An undo link's row while it still works, without using it up."""
+    return (
+        db.query(VerificationToken)
+        .filter(
+            VerificationToken.token_hash == _hash_token(raw_token),
+            VerificationToken.purpose == "email_change_revert",
+            VerificationToken.used_at.is_(None),
+            VerificationToken.expires_at > datetime.now(UTC),
+        )
+        .first()
+    )
 
 
 def consume_verification_token(

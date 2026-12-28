@@ -17,9 +17,10 @@ from app.models.models import (
     OAuthIdentity,
     OAuthProvider,
     User,
+    UserEmail,
     UserSession,
 )
-from tests.conftest import add_email, emailed_code, login, sent_emails, step_up
+from tests.conftest import add_email, age_emails, emailed_code, login, sent_emails, step_up
 
 
 @pytest.fixture
@@ -782,6 +783,22 @@ class TestGoogleAddress:
         assert _emails(db, td_user) == [("td@test.com", True, False)]
         assert _emails(db, other_user) == [("other@test.com", True, False)]
 
+    def test_rename_to_an_address_taken_since_the_check_still_signs_in(
+        self, client, db, td_user, other_user, google_settings, monkeypatch
+    ):
+        def taken_meanwhile(*_, **__) -> None:
+            db.add(UserEmail(user_id=other_user.id, email="new@school.edu"))
+            db.flush()
+
+        _google(db, td_user, "td@test.com")
+        monkeypatch.setattr("app.core.oauth.close_codes_and_links", taken_meanwhile)
+        _start(client)
+        claims = {"email": "new@school.edu", "email_verified": True, "hd": "school.edu"}
+        res = _callback(client, monkeypatch, {"sub": "td-sub", **claims})
+        assert "/sign-in#" in _location(res)
+        assert _emails(db, td_user) == [("td@test.com", True, False)]
+        assert db.query(OAuthIdentity).one().email_at_provider == "new@school.edu"
+
     def test_removing_the_address_disconnects_google_and_undo_restores_both(
         self, client, db, td_user, mock_send_email
     ):
@@ -819,6 +836,7 @@ class TestGoogleAddress:
     ):
         if already_added:
             add_email(db, td_user, "td@gmail.com")
+            age_emails(db)
         _connect(client, monkeypatch, "td@gmail.com")
         assert _undo(client, mock_send_email).json() == {"restored": True}
         assert db.query(OAuthIdentity).count() == 0

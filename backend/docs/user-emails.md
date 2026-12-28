@@ -35,17 +35,19 @@ An account has up to five email addresses (`MAX_EMAILS`), one of them the primar
 
 ## Undo links
 
-Every change above, and connecting or disconnecting Google, emails the primary a link that undoes it for 7 days. A primary change emails the old primary.
+Every change above, and connecting or disconnecting Google, emails the primary a link, good for 7 days, that restores the account to how it was before the change. A primary change emails the old primary.
 
-- A link reverses only its own change, which its token records (`VerificationToken.undo`). It always sets a new password and signs out every session, since someone else may have made the change.
-- Links don't replace each other, or an attacker could cancel the first by making another change.
-- Using one closes later links that were sent to a different address. An attacker whose address was briefly the primary would otherwise hold a link that takes the account back.
-- When another account now has the address or Google account to put back, the password and sessions are still reset, and the response's `restored` is false.
+- `create_undo_token` records the addresses and Google connection (`VerificationToken.undo`), so call it before making the change. Using the link puts those back and removes everything else, whatever was changed since. It also sets a new password and signs out every session.
+- An address or Google account added, or an address verified, in the 7 days before the change isn't recorded, since an attacker may have added it first. The old primary always is, and so is whatever the change itself takes off.
+- A link can only move the account back to an earlier state. It never opens a session or allows any other change, so a leaked one can't add an address.
+- `POST /auth/email/revert/lookup/` says what a link would change (`plan_undo`), for the page to list first. It doesn't use the link up.
+- The oldest link wins. Links don't replace each other, or an attacker could cancel the first by making another change, and using one closes every later one, which may have gone to an attacker's address.
+- When another account now has an address or the Google account to put back, the rest is still restored, and the response's `restored` is false. If that was the old primary, another restored address that's verified takes its place.
 
 ## Admin changes
 
 - Admins can change the primary (`PATCH /admin/users/{id}/`) or remove another address. An address already on the account is switched to. Any other replaces the primary and starts unverified.
-- Nobody is emailed. Changing the primary closes every open link, undo links included, and removing an address closes the ones sent to it, so an old link can't reverse the admin's change.
+- Nobody is emailed. Changing the primary closes every open link, undo links included, and removing an address closes the ones sent to it and every undo link, so an old link can't reverse the admin's change.
 - Sessions stay signed in. To sign the user out too, lock or deactivate the account.
 - Taking Google's address off disconnects Google even without a password, since Forgot password can set one.
 

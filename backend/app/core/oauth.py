@@ -198,18 +198,17 @@ def connect_google(db: Session, user: User, sub: str, email: str, *, proven: boo
         if _find_identity(db, OAuthProvider.google, sub) is not None:
             raise IdentityLinkError("google_already_linked")
         row = _google_email_row(db, user, email, proven=proven)
-        added = row is None
+        if row is None and len(user.emails) >= MAX_EMAILS:
+            raise IdentityLinkError("google_email_limit")
+        token = create_undo_token(db, user, "google_connected", email)
+        queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
         if row is None:
-            if len(user.emails) >= MAX_EMAILS:
-                raise IdentityLinkError("google_email_limit")
             row = UserEmail(email=email, label=clear_label(email))
             user.emails.append(row)
+            # Here, so a conflict isn't taken for one on the Google account.
+            db.flush()
         if proven and row.verified_at is None:
             row.verified_at = utcnow()
-        token = create_undo_token(
-            db, user, "google_connected", email, google_sub=sub, address_added=added
-        )
-        queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
         link_identity(db, user, OAuthProvider.google, sub, email=email)
     except IntegrityError:
         # Another account took the address since the check.
@@ -247,7 +246,13 @@ def refresh_google_email(db: Session, user: User, email: str, *, proven: bool) -
         row.email = email
         row.label = clear_label(email) or row.label
         row.verified_at = utcnow() if proven else None
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another account took the address since the check, so the rows stay as they were.
+        db.rollback()
+        identity.email_at_provider = email
+        db.commit()
 
 
 def google_sign_up_target(db: Session, email: str) -> User | None:

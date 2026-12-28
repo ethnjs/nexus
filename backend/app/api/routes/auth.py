@@ -20,6 +20,7 @@ from app.core.auth import (
     create_session,
     create_undo_token,
     create_verification_token,
+    find_undo_token,
     get_active_session,
     get_client_ip,
     get_current_session,
@@ -47,6 +48,7 @@ from app.core.user_emails import (
     close_codes_and_links,
     lock_emails,
     mark_email_verified,
+    plan_undo,
     undo_email_change,
     users_by_email,
 )
@@ -68,6 +70,8 @@ from app.schemas.auth import (
     CodeResendRequest,
     CodeVerifyRequest,
     EmailChangeRevertConfirm,
+    EmailChangeRevertLookup,
+    EmailChangeRevertPreview,
     EmailChangeRevertResponse,
     LoginRequest,
     LoginResponse,
@@ -244,9 +248,7 @@ def verify_code(
         except IdentityLinkError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, GOOGLE_SIGN_UP_ERRORS[exc.code]) from None
         if took_over:
-            token = create_undo_token(
-                db, user, "google_connected", row.email, google_sub=row.google_sub
-            )
+            token = create_undo_token(db, user, "google_connected", row.email)
             queue_email(db, user.email, identity_linked_notice(row.email, token), link_token=token)
             revoke_all_sessions(db, user.id)
     elif row.purpose == "sign_up":
@@ -431,6 +433,28 @@ def verify_step_up(
 
 
 @router.post(
+    "/auth/email/revert/lookup/",
+    response_model=EmailChangeRevertPreview,
+    responses={400: {"description": "Invalid or expired token"}},
+)
+def look_up_email_change_revert(
+    body: EmailChangeRevertLookup, db: Session = Depends(get_db)
+) -> EmailChangeRevertPreview:
+    """What POST /auth/email/revert/ would change on the account now. Doesn't use up the link."""
+    token_row = find_undo_token(db, body.token)
+    if token_row is None or token_row.undo is None:
+        raise HTTPException(400, "Invalid or expired token")
+    plan = plan_undo(db, token_row.user, token_row)
+    return EmailChangeRevertPreview(
+        primary=plan.primary,
+        removed=plan.removed,
+        put_back=[saved["email"] for saved in plan.put_back],
+        google_disconnected=plan.google_disconnected is not None,
+        google_reconnected=plan.google_reconnected is not None,
+    )
+
+
+@router.post(
     "/auth/email/revert/",
     status_code=status.HTTP_200_OK,
     response_model=EmailChangeRevertResponse,
@@ -438,11 +462,11 @@ def verify_step_up(
 )
 def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(get_db)):
     """
-    Undoes the one change its link was sent for: removes an added address, puts back a removed
-    one, switches the primary back, or connects or disconnects Google. Also sets a new password
-    and signs out every session, since someone else may have made the change. restored is false
-    when another account now has the address or Google account to put back; the password and
-    sessions are still reset.
+    Restores the account's emails and Google connection to how they were before the change its
+    link was sent for, leaving out anything added in the 7 days before that. Also sets a new
+    password, signs out every session, and closes every later link, since someone else may have
+    made the change. restored is false when another account now has an address or Google account
+    to put back; everything else is still restored.
     """
     token_row = consume_verification_token(db, body.token, "email_change_revert")
     if token_row is None or token_row.undo is None:
