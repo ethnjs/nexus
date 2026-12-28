@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
+import { TournamentName } from "@/components/tournament/TournamentName";
 import { Button } from "@/components/ui/Button";
 import { Combobox } from "@/components/ui/Combobox";
 import {
@@ -1151,16 +1151,6 @@ export interface VolunteerMembershipRow {
   role: string;
 }
 
-function MembershipName({ row }: { row: VolunteerMembershipRow }) {
-  if (!row.is_verified) return row.tournament_name;
-  return (
-    <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-      {row.tournament_name}
-      <TournamentVerifiedIcon />
-    </span>
-  );
-}
-
 type VolunteerEntry =
   | { membership: VolunteerMembershipRow }
   | { row: VolunteerExperienceDraft; i: number };
@@ -1469,7 +1459,11 @@ export function VolunteerExperienceSpreadsheet({
 
   function renderMembershipCard(row: VolunteerMembershipRow) {
     return (
-      <ExperienceCard key={row.key} title={<MembershipName row={row} />} controls={<NexusPill />}>
+      <ExperienceCard
+        key={row.key}
+        title={<TournamentName name={row.tournament_name} verified={row.is_verified} />}
+        controls={<NexusPill />}
+      >
         <CardField label="Year" value={row.year || "—"} />
         <CardField label="Event" value={row.event_name || "—"} />
         <CardField label="Role" value={row.role || "—"} />
@@ -1485,7 +1479,7 @@ export function VolunteerExperienceSpreadsheet({
       <tr key={row.key} className="spreadsheet-row-bg-hover">
         <td style={cs}>{row.year || "—"}</td>
         <td style={cs}>
-          <MembershipName row={row} />
+          <TournamentName name={row.tournament_name} verified={row.is_verified} />
         </td>
         <td style={cs}>{row.event_name || "—"}</td>
         <td style={cs}>{row.role || "—"}</td>

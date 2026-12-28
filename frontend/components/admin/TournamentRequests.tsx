@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ownerName } from "@/components/admin/AdminOwnerCell";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import { ReviewRequestModal } from "@/components/admin/ReviewRequestModal";
-import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
+import { TournamentName } from "@/components/tournament/TournamentName";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ButtonGroup } from "@/components/ui/ButtonGroup";
@@ -139,23 +139,25 @@ function RequestCard({
         }}
       >
         <div style={{ flex: "1 1 260px", display: "flex", flexDirection: "column", gap: "4px" }}>
-          <span style={{ display: "flex", alignItems: "center", gap: "7px" }}>
-            <a
-              href={`/dashboard/tournaments/${tournament.id}/overview`}
-              target="_blank"
-              rel="noopener"
-              title="Open in a new tab"
-              style={{
-                fontFamily: "var(--font-serif)",
-                fontSize: "19px",
-                color: "var(--color-text-primary)",
-                textDecoration: "none",
-              }}
-            >
-              {tournamentDisplayName(tournament)}
-            </a>
-            {tournament.is_verified && <TournamentVerifiedIcon size={16} />}
-          </span>
+          <a
+            href={`/dashboard/tournaments/${tournament.id}/overview`}
+            target="_blank"
+            rel="noopener"
+            title="Open in a new tab"
+            style={{
+              alignSelf: "flex-start",
+              fontFamily: "var(--font-serif)",
+              fontSize: "19px",
+              color: "var(--color-text-primary)",
+              textDecoration: "none",
+            }}
+          >
+            <TournamentName
+              name={tournamentDisplayName(tournament)}
+              verified={tournament.is_verified}
+              iconSize={16}
+            />
+          </a>
           <span style={textStyle}>
             {verifying
               ? "Asked to be verified"

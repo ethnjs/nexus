@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 export const OVERVIEW_CARD_PADDING = 16;
 
 interface OverviewCardProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
-  title: string;
+  title: ReactNode;
   /** Overrides the standard title — for the one card that isn't standard. */
   titleStyle?: CSSProperties;
   /** Muted beside the title — a count, say. */

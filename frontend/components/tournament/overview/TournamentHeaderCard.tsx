@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
+import { TournamentName } from "@/components/tournament/TournamentName";
 import { Badge } from "@/components/ui/Badge";
 import { IconCalendar, IconLocation } from "@/components/ui/Icons";
 import type { TournamentTrack } from "@/lib/api";
@@ -44,7 +44,13 @@ export function TournamentHeaderCard() {
 
   return (
     <OverviewCard
-      title={[year, tournament.name].filter(Boolean).join(" ")}
+      title={
+        <TournamentName
+          name={[year, tournament.name].filter(Boolean).join(" ")}
+          verified={tournament.is_verified}
+          iconSize={18}
+        />
+      }
       // The page's title, so it reads as one: larger, serif, and wrapping
       // rather than truncating a long name.
       titleStyle={{
@@ -54,7 +60,6 @@ export function TournamentHeaderCard() {
         lineHeight: 1.2,
         whiteSpace: "normal",
       }}
-      meta={tournament.is_verified ? <TournamentVerifiedIcon size={18} /> : undefined}
       data-min-width={across > 1 ? minWidth : undefined}
     >
       {tags.length > 0 && (

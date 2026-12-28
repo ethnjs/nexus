@@ -6,7 +6,7 @@ import { AdminOwnerCell, ownerName } from "@/components/admin/AdminOwnerCell";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import { ManageTournamentModal } from "@/components/admin/ManageTournamentModal";
 import { TournamentRequests } from "@/components/admin/TournamentRequests";
-import { TournamentVerifiedIcon } from "@/components/tournament/TournamentVerifiedIcon";
+import { TournamentName } from "@/components/tournament/TournamentName";
 import { seasonsOf, tournamentFilterFields } from "@/components/tournament/tournamentFilterFields";
 import { Badge } from "@/components/ui/Badge";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
@@ -74,7 +74,7 @@ import { useStepUp } from "@/lib/useStepUp";
 // of each minmax is what stops a narrow window from squeezing a cell until it
 // wraps; an `fr` track alone shrinks to nothing.
 const COLUMNS = [
-  "minmax(180px, 1.3fr)", // name
+  "max-content", // name — fits the longest, which wraps past MAX_NAME_WIDTH
   "minmax(170px, 0.9fr)", // owner — avatar + gap eat ~32px before the name
   "minmax(180px, 1fr)", // venue — wraps rather than cutting off a long one
   "minmax(190px, 0.9fr)", // dates — wraps like venue
@@ -90,10 +90,7 @@ const COLUMNS = [
   "108px", // actions
 ].join(" ");
 
-// Sum of the track floors. The card scrolls horizontally rather than letting
-// fourteen columns crush each other — every cell here has a legible minimum
-// and none of them truncate usefully.
-const MIN_TABLE_WIDTH = 1610;
+const MAX_NAME_WIDTH = 320;
 
 // Mono is for data you compare down a column — the counts. Everything that
 // reads as prose (owner, venue, dates) is sans, per the app's font split.
@@ -261,22 +258,19 @@ function TournamentRow({
       title="Open in a new tab"
       style={{ cursor: "pointer" }}
     >
-      <span style={{ display: "flex", alignItems: "center", gap: "5px", minWidth: 0 }}>
-        <span
-          style={{
-            fontFamily: "var(--font-sans)",
-            fontSize: "13px",
-            fontWeight: 500,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            minWidth: 0,
-          }}
-          title={tournament.name}
-        >
-          {tournamentDisplayName(tournament)}
-        </span>
-        {tournament.is_verified && <TournamentVerifiedIcon />}
+      <span
+        style={{
+          fontFamily: "var(--font-sans)",
+          fontSize: "13px",
+          fontWeight: 500,
+          maxWidth: `${MAX_NAME_WIDTH}px`,
+          overflowWrap: "break-word",
+        }}
+      >
+        <TournamentName
+          name={tournamentDisplayName(tournament)}
+          verified={tournament.is_verified}
+        />
       </span>
 
       <AdminOwnerCell owner={tournament.owner} onOpen={onOpenOwner} />
@@ -589,7 +583,7 @@ function AllTournaments({ onReviewed }: { onReviewed: () => void }) {
           {/* One grid owns the tracks; header and rows are subgrids of it. */}
           <div
             className={table.table}
-            style={{ gridTemplateColumns: COLUMNS, minWidth: `${MIN_TABLE_WIDTH}px` }}
+            style={{ gridTemplateColumns: COLUMNS, minWidth: "min-content" }}
           >
             <div ref={stickyHeader} className={table.header}>
               <span>Name</span>
