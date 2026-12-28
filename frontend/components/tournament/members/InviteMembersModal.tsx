@@ -75,9 +75,10 @@ export function InviteMembersModal({
   const guests = chosen.filter((m) => m.is_guest && !m.is_declined);
   const accepted = chosen.length - pending.length - declined.length - guests.length;
 
-  // One person was picked on purpose, so there's nothing more to ask.
-  const [withGuests, setWithGuests] = useState(!!only);
-  const [withDeclined, setWithDeclined] = useState(!!only);
+  // One person was picked on purpose, so there's nothing more to ask. Only the status shown is
+  // included, so someone who has since declined isn't invited again.
+  const [withGuests, setWithGuests] = useState(!!only && guests.length > 0);
+  const [withDeclined, setWithDeclined] = useState(!!only && declined.length > 0);
   const { usage } = useEmailUsage(tournamentId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();

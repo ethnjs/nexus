@@ -31,7 +31,14 @@ from app.models.models import (
     User,
 )
 from app.services.google_import import GoogleForm, GoogleQuestion, SheetTab
-from tests.conftest import add_email, emailed_code, grant_role, login, primary_track_id
+from tests.conftest import (
+    add_email,
+    deliver_emails,
+    emailed_code,
+    grant_role,
+    login,
+    primary_track_id,
+)
 
 CSV = (
     b"Timestamp,Email Address,Name,Shirt,Avail [Sat],Avail [Sun]\n"
@@ -660,6 +667,27 @@ def test_reimport_emails_only_new_and_never_invited_people(
     assert set(latest.extra_data["emailed"]) == emailed
 
 
+def test_reimport_reports_pending_people_who_cant_sign_in(
+    client, db, td_user, td_tournament, other_user, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    rows = ["11/20/2025 9:00:00,other@test.com,Zed Q,M,,\n"]
+    _run(client, form, rows)
+    # As if that import had been run without emailing anyone.
+    db.query(AuditLogEntry).filter_by(action="member_invite_sent").delete()
+    db.query(User).filter_by(id=other_user.id).update({"status": "deactivated"})
+    db.commit()
+    mock_send_email.reset_mock()
+
+    report = _run(client, form, rows).json()
+    assert (report["imported"], report["people"][0]["invited"]) == (1, False)
+    assert [(p["message"], p["skipped"]) for p in report["problems"]] == [
+        ("this email can't be invited", False)
+    ]
+    mock_send_email.assert_not_called()
+
+
 def test_import_skips_people_who_left(client, db, td_user, td_tournament, other_user):
     grant_role(db, td_tournament, other_user, "Volunteer")
     db.commit()
@@ -814,6 +842,24 @@ def test_import_matches_any_verified_email(client, db, td_user, td_tournament, o
     # Staff see, and the invitation goes to, the address in the source.
     assert member.person is not None and member.person.email == "other@school.edu"
     assert db.query(User).filter(User.status == "invited").count() == 0
+
+
+def test_reimport_by_another_email_keeps_a_queued_invitation(
+    client, db, td_user, td_tournament, other_user, hold_emails, mock_send_email
+):
+    add_email(db, other_user, "zed@school.edu")
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    hold_emails()
+    mock_send_email.reset_mock()
+    _run(client, form, [",other@test.com,Zed Q,M,,\n"])
+    # The entered email follows the sheet, but nobody is invited twice.
+    report = _run(client, form, [",zed@school.edu,Zed Q,M,,\n"]).json()
+    assert [(p["new_member"], p["invited"]) for p in report["people"]] == [(False, False)]
+
+    deliver_emails(db)
+    assert [call.args[0] for call in mock_send_email.call_args_list] == ["other@test.com"]
 
 
 def test_guest_import_never_joins_two_emails(client, db, td_user, td_tournament, other_user):
