@@ -25,6 +25,13 @@ def blocking_suppression(
     return None
 
 
+def suppressed_emails(db: Session, emails: list[str]) -> set[str]:
+    """Which of `emails`, lowercased, unsolicited email can't go to."""
+    wanted = {email.lower() for email in emails}
+    rows = db.query(EmailSuppression.email).filter(EmailSuppression.email.in_(wanted))
+    return {email for (email,) in rows}
+
+
 def _recipients(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["emailAddress"].lower() for entry in entries if entry.get("emailAddress")]
 

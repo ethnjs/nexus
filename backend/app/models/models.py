@@ -884,8 +884,11 @@ class TournamentMembership(Base):
         Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
     )
     source: Mapped[str] = mapped_column(String(32))  # "join_code" | "public" | "manual" | "import"
-    # Added by staff on purpose and never asked to make an account, unlike a pending member.
+    # Added by staff on purpose and never asked to make an account, unlike a pending member, or
+    # declined an invitation.
     is_guest: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When a guest declined their last invitation; cleared when they're invited again.
+    declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Join code redeemed, if source=="join_code". SET NULL on code delete so
     # history survives.
@@ -902,8 +905,8 @@ class TournamentMembership(Base):
     # always for a guest. See backend/docs/guests-and-pending-members.md.
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    # Consent covers both is_over_18 and is_over_21. Null is unanswered: declining deletes the
-    # membership. Separate from accepted_at because a TD can start collecting age after members
+    # Consent covers both is_over_18 and is_over_21. Null is unanswered: refusing consent deletes
+    # the membership. Separate from accepted_at because a TD can start collecting age after members
     # have accepted, and they're asked then.
     age_consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -947,6 +950,10 @@ class TournamentMembership(Base):
     @property
     def is_pending(self) -> bool:
         return self.accepted_at is None and not self.is_guest
+
+    @property
+    def is_declined(self) -> bool:
+        return self.declined_at is not None
 
     @property
     def member_user(self) -> "User | PersonAsUser | None":
@@ -1100,6 +1107,7 @@ class TournamentMembership(Base):
             name="ck_membership_guest_unlinked",
         ),
         CheckConstraint("is_guest OR user_id IS NOT NULL", name="ck_membership_linked"),
+        CheckConstraint("is_guest OR declined_at IS NULL", name="ck_membership_declined_guest"),
     )
 
 

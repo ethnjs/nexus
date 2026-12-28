@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { STATUS_VARIANT } from "@/components/admin/AccountBadges";
 import { Badge } from "@/components/ui/Badge";
 
-type MemberStatus = "is_invited" | "is_pending" | "is_guest" | "also_member";
+type MemberStatus = "is_invited" | "is_pending" | "is_guest" | "is_declined" | "also_member";
 
 const BADGES: Record<
   MemberStatus,
@@ -24,6 +24,11 @@ const BADGES: Record<
     title: "Added without a NEXUS account, and never asked to make one.",
     variant: "default",
   },
+  is_declined: {
+    label: "Declined",
+    title: "Turned down the invitation, so they're a guest now. Staff-entered details are kept.",
+    variant: "declined",
+  },
   also_member: {
     label: "Also a member",
     title:
@@ -37,7 +42,10 @@ const BADGES: Record<
 export function memberStatusBadges(
   membership: Partial<Record<MemberStatus, boolean>>,
 ): ReactNode | undefined {
-  const shown = (Object.keys(BADGES) as MemberStatus[]).filter((status) => membership[status]);
+  const shown = (Object.keys(BADGES) as MemberStatus[]).filter(
+    // Declined replaces Guest, whose title says they were never asked.
+    (status) => membership[status] && !(status === "is_guest" && membership.is_declined),
+  );
   if (shown.length === 0) return undefined;
   return shown.map((status) => (
     <span

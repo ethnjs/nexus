@@ -9,7 +9,17 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.models.models import MembershipPerson, TournamentMembership, University, User
+from app.core.tournament.audit import MEMBER_LEFT, MEMBER_REMOVED
+from app.models.models import (
+    AuditLogEntry,
+    Form,
+    FormResponse,
+    MembershipPerson,
+    TournamentMembership,
+    University,
+    User,
+    utcnow,
+)
 
 # The entered columns, in the order changes are reported.
 PERSON_COLUMNS = (
@@ -29,6 +39,10 @@ PERSON_COLUMNS = (
     "competition_experience",
     "volunteer_experience",
 )
+
+# An email whose account is in these states can be invited; its owner couldn't sign in to accept
+# in any other.
+INVITABLE_STATUSES = ("active", "invited")
 
 # The ones a new invited account copies; experience is free text here but rows on an account.
 _ACCOUNT_COLUMNS = tuple(c for c in PERSON_COLUMNS if not c.endswith("_experience"))
@@ -85,6 +99,20 @@ def make_guest(membership: TournamentMembership) -> None:
     membership.is_guest = True
 
 
+def make_declined(db: Session, membership: TournamentMembership) -> None:
+    """Turns a pending member who declined into a guest marked as declined. What staff entered,
+    imported and assigned stays; any response they submitted themselves is deleted."""
+    submitted = (
+        db.query(FormResponse)
+        .join(Form, Form.id == FormResponse.form_id)
+        .filter(FormResponse.membership_id == membership.id, Form.kind != "import")
+    )
+    for response in submitted:
+        db.delete(response)
+    make_guest(membership)
+    membership.declined_at = utcnow()
+
+
 def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign_up", "sign_in"]:
     """Turns a guest into a pending member linked to the account with their entered email, or,
     with none, to an invited account made from the entered details, as an import does. Returns
@@ -108,7 +136,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             status_code=status.HTTP_409_CONFLICT,
             detail="Someone with this email is already a member. Remove the guest instead.",
         )
-    if user is not None and user.status not in ("active", "invited"):
+    if user is not None and user.status not in INVITABLE_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This email can't be added.",
@@ -121,7 +149,30 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
         db.flush()
     membership.user_id = user.id
     membership.is_guest = False
+    membership.declined_at = None
     return "sign_up" if user.status == "invited" else "sign_in"
+
+
+def departed_people(
+    db: Session, tournament_id: int
+) -> list[tuple[str | None, str, Literal["removed", "left"]]]:
+    """The (email, name, reason) of everyone staff ever removed from the tournament or who left it,
+    oldest first. Either deletes the membership, so only the audit log remembers."""
+    entries = (
+        db.query(AuditLogEntry)
+        .filter(
+            AuditLogEntry.tournament_id == tournament_id,
+            AuditLogEntry.action.in_([MEMBER_REMOVED, MEMBER_LEFT]),
+        )
+        .order_by(AuditLogEntry.id)
+    )
+    people: list[tuple[str | None, str, Literal["removed", "left"]]] = []
+    for entry in entries:
+        if entry.action == MEMBER_LEFT:
+            people.append((entry.actor_email, entry.actor_name or "", "left"))
+        elif entry.extra_data is not None:
+            people.append((entry.extra_data["email"], entry.extra_data["name"], "removed"))
+    return people
 
 
 def guests_also_members(db: Session, tournament_id: int, memberships: list) -> set[int]:

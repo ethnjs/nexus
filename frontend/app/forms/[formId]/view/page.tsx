@@ -96,8 +96,7 @@ export default function FormViewPage() {
   const { user, loading: authLoading } = useAuth();
   const [missing, setMissing] = useState(false);
   const [noAccess, setNoAccess] = useState(false);
-  // The tournament, while an import has added the viewer and they haven't accepted. The import
-  // email links here, so this is where most people first meet the prompt.
+  // The tournament, while an import has added the viewer and they haven't accepted.
   const [pendingTournament, setPendingTournament] = useState<Tournament | null>(null);
   const tournamentId = form?.tournament_id ?? null;
 

@@ -23,12 +23,13 @@ const ONBOARDING_OPTIONS: FilterOptionItem[] = [
   { value: "complete", label: "Complete" },
 ];
 
-// Overlapping on purpose: an invited member is also pending until they accept.
+// Overlapping on purpose: an invited member is also pending, and a declined one also a guest.
 const STATUS_OPTIONS: FilterOptionItem[] = [
   { value: "member", label: "Member" },
   { value: "invited", label: "Invited" },
   { value: "pending", label: "Pending" },
   { value: "guest", label: "Guest" },
+  { value: "declined", label: "Declined" },
 ];
 
 const DISCORD_OPTIONS: FilterOptionItem[] = [

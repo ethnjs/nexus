@@ -13,6 +13,9 @@ from app.schemas.tournament.role import MemberRoleRead
 from app.schemas.tournament.track import MembershipTrackStatusRead
 from app.schemas.user import STUDENT_STATUS, MemberUserRead, UserFullResponse
 
+# What became of an invitation: in the outbox, or not sent because the address bounced or complained.
+type InviteResult = Literal["queued", "undeliverable"]
+
 
 class AgeDisclosureRequest(BaseModel):
     """POST .../members/me/age-disclosure/ — one answer covers both
@@ -85,8 +88,23 @@ class MembershipCoordinatorUpdate(BaseModel):
     notes: str | None = None
     person: MembershipPersonWrite | None = None
     is_guest: bool | None = None
-    # With is_guest false on a guest: email them to sign up or sign in and accept.
-    send_email: bool = False
+
+
+class MemberInvitesCreate(BaseModel):
+    membership_ids: list[int] = Field(min_length=1, max_length=1000)
+    # Who besides pending members to invite, making them pending. `guest` leaves out the declined.
+    include: list[Literal["guest", "declined"]] = []
+
+
+class MemberInviteRead(BaseModel):
+    membership_id: int
+    # `recently_invited` is an invitation in the last 24 hours, or one still queued.
+    result: (
+        InviteResult
+        | Literal["recently_invited", "not_pending", "cannot_invite", "outranked", "not_found"]
+    )
+    # Why, for `cannot_invite`: a guest without an email, say, or one who's also a member.
+    detail: str | None = None
 
 
 class MembersQuery(BaseModel):
@@ -382,6 +400,8 @@ class MembershipFullResponse(MembershipBaseResponse):
     # Invited and not yet accepted: `user` is the details entered for them.
     is_pending: bool = False
     is_guest: bool = False
+    # A guest who declined their last invitation.
+    is_declined: bool = False
     # A guest whose entered email is a member's account email here: likely one person twice.
     also_member: bool = False
     # Resolved server-side — see MembershipJoinCodeInfo. None when source
@@ -419,6 +439,11 @@ class MembershipFullResponse(MembershipBaseResponse):
         return [
             row if isinstance(row, AssignmentRead) else AssignmentRead.from_row(row) for row in v
         ]
+
+
+class MembershipUpdateResponse(MembershipFullResponse):
+    # Null unless the edit made a guest pending, which emails them an invitation.
+    invite_result: InviteResult | None = None
 
 
 class MembershipMeResponse(MembershipBaseResponse):
