@@ -40,6 +40,10 @@ PERSON_COLUMNS = (
     "volunteer_experience",
 )
 
+# An email whose account is in these states can be invited; its owner couldn't sign in to accept
+# in any other.
+INVITABLE_STATUSES = ("active", "invited")
+
 # The ones a new invited account copies; experience is free text here but rows on an account.
 _ACCOUNT_COLUMNS = tuple(c for c in PERSON_COLUMNS if not c.endswith("_experience"))
 
@@ -132,7 +136,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             status_code=status.HTTP_409_CONFLICT,
             detail="Someone with this email is already a member. Remove the guest instead.",
         )
-    if user is not None and user.status not in ("active", "invited"):
+    if user is not None and user.status not in INVITABLE_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="This email can't be added.",

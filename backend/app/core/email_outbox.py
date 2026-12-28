@@ -27,8 +27,14 @@ from app.core.auth import _hash_token
 from app.core.config import get_settings
 from app.core.email_suppression import blocking_suppression
 from app.core.join_codes import is_join_code_expired
-from app.core.tournament.audit import INVITE_EMAIL_SENT, log_action
-from app.models.models import EmailCode, JoinCode, OutboxEmail, VerificationToken
+from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT, log_action
+from app.models.models import (
+    EmailCode,
+    JoinCode,
+    OutboxEmail,
+    TournamentMembership,
+    VerificationToken,
+)
 from app.services import email_service
 from app.services.email_service import Email
 
@@ -254,6 +260,13 @@ def _dead(
         join_code = db.get(JoinCode, row.audit["target_id"])
         if join_code is None or not join_code.is_active or is_join_code_expired(join_code):
             return "skipped", "The invite was turned off before the email was sent"
+    if row.audit is not None and row.audit["action"] == MEMBER_INVITE_SENT:
+        membership = db.get(TournamentMembership, row.audit["target_id"])
+        if membership is None or not membership.is_pending:
+            return "skipped", "They were no longer pending when the email was due"
+        person = membership.member_user
+        if person is None or (person.email or "").lower() != row.to_email.lower():
+            return "skipped", "Their email changed before the invitation was sent"
     return None
 
 
