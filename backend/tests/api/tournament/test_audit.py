@@ -412,6 +412,65 @@ def test_list_audit_log_search(client, td_user, td_tournament, db, q, expected):
     assert [i["id"] for i in items] == [entries[key].id for key in expected]
 
 
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("9f3c", []),
+        ("2031", []),
+        ("signup", ["import"]),
+        ("morning", ["shift"]),
+        ("vips", ["invite"]),
+        # A date someone typed as an answer is shown as they typed it.
+        ("2032-05-06", ["response"]),
+    ],
+)
+def test_list_audit_log_search_skips_ids_and_stored_dates(
+    client, td_user, td_tournament, db, q, expected
+):
+    extras = {
+        "import": {
+            "form_name": "Signup",
+            "response_ids": ["9f3c-a"],
+            "overwritten_response_ids": ["9f3c-b"],
+        },
+        "invite": {
+            "code": "ABC",
+            "changes": {"label": {"old": None, "new": "VIPs"}},
+            "expires_at": {"old": None, "new": "2031-03-06T07:00:00+00:00"},
+        },
+        "shift": {
+            "label": "Setup",
+            "changes": [
+                {"field": "label", "old": "Morning", "new": "Setup"},
+                {
+                    "field": "start",
+                    "old": "2031-03-06T07:00:00+00:00",
+                    "new": "2031-03-06T08:00:00+00:00",
+                },
+            ],
+        },
+        "track": {
+            "name": "Main",
+            "changes": [{"field": "start_date", "old": None, "new": "2031-03-06"}],
+        },
+        "response": {
+            "form_name": "Availability",
+            "changes": [{"question": "Arrival", "old": None, "new": "2032-05-06"}],
+        },
+    }
+    entries = {
+        key: _log(db, td_tournament.id, td_user.id, extra_data=extra)
+        for key, extra in extras.items()
+    }
+    login(client, "td@test.com", "tdpass")
+
+    items = client.get(f"/tournaments/{td_tournament.id}/audit-log/", params={"q": q}).json()[
+        "items"
+    ]
+
+    assert [i["id"] for i in items] == [entries[key].id for key in expected]
+
+
 def test_list_audit_log_search_keeps_a_matching_batch_whole(client, td_user, td_tournament, db):
     invites = [
         _log(

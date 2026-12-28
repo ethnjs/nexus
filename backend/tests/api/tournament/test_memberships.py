@@ -6,6 +6,7 @@ from functools import partial
 import pytest
 from sqlalchemy import delete, null
 
+from app.core.tournament.audit import log_action
 from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.invitations import recently_invited
@@ -3287,6 +3288,37 @@ def test_leaving_after_accepting_is_logged_as_leaving(client, db, td_tournament,
         membership_id,
     )
     assert db.get(TournamentMembership, membership_id) is None
+
+
+@pytest.mark.parametrize("removed_by_staff", [False, True])
+def test_leaving_or_being_removed_deletes_only_your_answer_edits_here(
+    client, db, td_user, td_tournament, other_user, other_tournament, removed_by_staff
+):
+    membership_id = grant_role(db, td_tournament, other_user, "Volunteer").id
+    for tournament, user, action in (
+        (td_tournament, other_user, "form_response_updated"),
+        (td_tournament, other_user, "form_response_submitted"),
+        (td_tournament, td_user, "form_response_updated"),
+        (other_tournament, other_user, "form_response_updated"),
+    ):
+        log_action(db, tournament.id, user.id, action)
+    db.commit()
+    if removed_by_staff:
+        login(client, "td@test.com", "tdpass")
+        target = membership_id
+    else:
+        login(client, "other@test.com", "otherpass")
+        target = "me"
+    assert client.delete(f"/tournaments/{td_tournament.id}/members/{target}/").status_code == 204
+    entries = db.query(AuditLogEntry).order_by(AuditLogEntry.id)
+    assert [(e.tournament_id, e.actor_id, e.action) for e in entries] == [
+        (td_tournament.id, other_user.id, "form_response_submitted"),
+        (td_tournament.id, td_user.id, "form_response_updated"),
+        (other_tournament.id, other_user.id, "form_response_updated"),
+        (td_tournament.id, td_user.id, "member_removed")
+        if removed_by_staff
+        else (td_tournament.id, other_user.id, "member_left"),
+    ]
 
 
 def test_staff_add_edit_and_switch_a_guest(

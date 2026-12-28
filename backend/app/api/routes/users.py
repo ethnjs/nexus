@@ -40,6 +40,7 @@ from app.core.saved_filters import (
     list_saved_filters,
     update_saved_filter,
 )
+from app.core.tournament.audit import delete_answer_edits
 from app.core.users import (
     check_if_email_exists,
     find_user_by_id,
@@ -303,6 +304,7 @@ def admin_delete_user(
 
     # Before the cascade removes the Discord link that names their account.
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
 
@@ -559,6 +561,7 @@ def update_user_me(
 def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
     require_not_last_admin(db, user)
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
     return _under_minimum_age_response("We can't create an account for you.")
@@ -644,6 +647,7 @@ def delete_me(
     require_not_last_admin(db, user)
 
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
 

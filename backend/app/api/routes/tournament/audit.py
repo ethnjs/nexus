@@ -224,10 +224,15 @@ def list_audit_log(
 
 # Every string in an entry's extra_data but ids, dates, and codes the log words its own way.
 _SEARCHED_EXTRA = """
-$.** ? (@.type() == "object").keyvalue() ? (
+$.** ? (
+    @.type() == "object" && !(@.field like_regex "^(start|end|start_date|end_date)$")
+).keyvalue() ? (
     !(@.key like_regex "^(field|kind|source|status|report|to|match|start|end|output|fields)$")
     && !(@.key like_regex "^(batch|message_id|form_id|guild_id)$")
-).value[*] ? (@.type() == "string")
+    && !(@.key like_regex "^(response_ids|overwritten_response_ids)$")
+).value[*] ? (
+    @.type() == "string" && !(@ like_regex "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:")
+)
 """
 
 
