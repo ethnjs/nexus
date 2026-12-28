@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ProgressRing } from "@/components/ui/ProgressRing";
 import { SortButton } from "@/components/ui/SortButton";
 import { SortModal } from "@/components/ui/SortModal";
 import table from "@/components/ui/Table.module.css";
@@ -40,6 +41,7 @@ import {
   type FilterGroup,
   tournamentsApi,
 } from "@/lib/api";
+import { emailUsageColor } from "@/lib/emailLimit";
 import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
 import { rowActivation } from "@/lib/rowActivation";
@@ -84,7 +86,7 @@ const COLUMNS = [
   "88px", // division
   "76px", // members
   "68px", // events
-  "96px", // emails
+  "minmax(116px, max-content)", // emails
   "128px", // status
   "88px", // created
   "108px", // actions
@@ -315,10 +317,31 @@ function TournamentRow({
 
       <span style={NUM_CELL}>{tournament.volunteer_count}</span>
       <span style={NUM_CELL}>{tournament.event_count}</span>
-      <span style={NUM_CELL} title="Used in the last 24 hours, of its limit">
-        {tournament.is_verified
-          ? `${tournament.emails_used.toLocaleString()}/${tournament.daily_email_limit.toLocaleString()}`
-          : "—"}
+      <span
+        style={{
+          ...NUM_CELL,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "6px",
+        }}
+        title="Used in the last 24 hours, of its limit"
+      >
+        {tournament.is_verified ? (
+          <>
+            <ProgressRing
+              completed={tournament.emails_used}
+              total={tournament.daily_email_limit}
+              size={13}
+              strokeWidth={16}
+              color={emailUsageColor(tournament.emails_used, tournament.daily_email_limit)}
+            />
+            {tournament.emails_used.toLocaleString()}/
+            {tournament.daily_email_limit.toLocaleString()}
+          </>
+        ) : (
+          "—"
+        )}
       </span>
 
       {/* Active was previously implied by the absence of an Archived badge,

@@ -1,4 +1,5 @@
 import type { EmailUsageCount } from "@/lib/api";
+import { emailUsageColor } from "@/lib/emailLimit";
 import { formatDateTime } from "@/lib/timeFormat";
 
 export function EmailUsageBar({ usage }: { usage: EmailUsageCount }) {
@@ -23,12 +24,7 @@ export function EmailUsageBar({ usage }: { usage: EmailUsageCount }) {
             width: `${share * 100}%`,
             height: "100%",
             borderRadius: "3px",
-            background:
-              share >= 1
-                ? "var(--color-danger)"
-                : share >= 0.8
-                  ? "var(--color-warning)"
-                  : "var(--color-accent)",
+            background: emailUsageColor(usage.used, usage.limit),
             transition: "width 200ms ease",
           }}
         />
