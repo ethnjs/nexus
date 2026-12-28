@@ -38,6 +38,17 @@ class AdminEmailRead(BaseModel):
     form_name: str | None = None
 
 
+class AdminEmailUsageRead(BaseModel):
+    """How much of the Amazon SES account's daily quota NEXUS has used."""
+
+    limit: int
+    # Sent in the last 24 hours, or waiting to be.
+    used: int
+    # When the oldest of those stop counting, and how many do.
+    next_freed_at: datetime | None
+    next_freed_count: int
+
+
 class BlockedEmailAccount(BaseModel):
     id: int
     name: str | None

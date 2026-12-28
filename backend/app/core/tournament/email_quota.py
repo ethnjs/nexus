@@ -1,13 +1,14 @@
 """How much email a tournament can send. Only verified tournaments can send any, up to their limit
-every 24 hours, counted from their rows in the email outbox. Account email isn't a tournament's."""
+every 24 hours, counted from their rows in the email outbox. Account email isn't a tournament's,
+but counts toward the SES account's own quota."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
-from sqlalchemy.orm import Query, Session
+from sqlalchemy import ColumnElement, func
+from sqlalchemy.orm import InstrumentedAttribute, Query, Session
 
 from app.models.models import OutboxEmail, Tournament, utcnow
 
@@ -100,16 +101,33 @@ def require_quota(db: Session, quota: EmailQuota, queued: int) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=shortfall)
 
 
-def next_freed(db: Session, tournament_id: int) -> tuple[datetime, int] | None:
-    """When the oldest counted emails stop counting, and how many do. Emails queued within a
-    minute of each other, as one request's are, count as freed together."""
-    counted = _counted(db, [tournament_id])
-    oldest = counted.with_entities(func.min(OutboxEmail.created_at)).scalar()
+def _next_freed(
+    counted: Query[OutboxEmail],
+    counted_from: InstrumentedAttribute[datetime] | ColumnElement[datetime],
+) -> tuple[datetime, int] | None:
+    oldest = counted.with_entities(func.min(counted_from)).scalar()
     if oldest is None:
         return None
     last, count = (
-        counted.filter(OutboxEmail.created_at <= oldest + timedelta(minutes=1))
-        .with_entities(func.max(OutboxEmail.created_at), func.count())
+        counted.filter(counted_from <= oldest + timedelta(minutes=1))
+        .with_entities(func.max(counted_from), func.count())
         .one()
     )
     return last + WINDOW, count
+
+
+def next_freed(db: Session, tournament_id: int) -> tuple[datetime, int] | None:
+    """When the oldest counted emails stop counting, and how many do. Emails queued within a
+    minute of each other, as one request's are, count as freed together."""
+    return _next_freed(_counted(db, [tournament_id]), OutboxEmail.created_at)
+
+
+def account_usage(db: Session) -> tuple[int, tuple[datetime, int] | None]:
+    """How much of the SES account's quota is taken, and what `next_freed` says of it. SES counts
+    an email from when it's sent, not queued, and one still waiting is about to count."""
+    now = utcnow()
+    sent_at = func.coalesce(OutboxEmail.finished_at, now)
+    counted = db.query(OutboxEmail).filter(
+        OutboxEmail.status.in_(("queued", "sent")), sent_at > now - WINDOW
+    )
+    return counted.count(), _next_freed(counted, sent_at)

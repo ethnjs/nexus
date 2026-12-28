@@ -929,16 +929,19 @@ export interface TournamentRequestCreate {
   requested_limit?: number;
 }
 
-export interface EmailUsage {
-  is_verified: boolean;
+export interface EmailUsageCount {
   limit: number;
   /** Queued or sent in the last 24 hours. */
   used: number;
-  /** 0 while unverified. */
-  left: number;
   /** When the oldest of those stop counting, and how many do. */
   next_freed_at: string | null;
   next_freed_count: number;
+}
+
+export interface EmailUsage extends EmailUsageCount {
+  is_verified: boolean;
+  /** 0 while unverified. */
+  left: number;
 }
 
 export const tournamentsApi = {
@@ -2296,6 +2299,8 @@ export const adminEmailsApi = {
     api.get<{ items: AdminEmail[]; next_before_id: number | null }>(
       `/admin/emails/?${logQuery(params).toString()}`,
     ),
+  /** Across every tournament and account, out of the SES account's quota. */
+  usage: () => api.get<EmailUsageCount>("/admin/emails/usage/"),
   listBlocked: (params: Omit<LogParams, "filter">) =>
     api.get<{ items: BlockedEmail[]; next_before_id: number | null }>(
       `/admin/emails/blocked/?${logQuery(params).toString()}`,
