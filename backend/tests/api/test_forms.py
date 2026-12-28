@@ -4,6 +4,7 @@ covered directly in tests/core/test_forms.py — this file exercises the HTTP
 layer on top."""
 
 from datetime import UTC, datetime, timedelta
+from functools import partial
 
 import pytest
 from sqlalchemy.orm.attributes import flag_modified
@@ -2739,6 +2740,45 @@ class TestSubmitResponse:
             json={"answers": [{"field_id": field.id, "value": ["opt_1"]}]},
         )
         assert res.status_code == 409
+
+
+def test_pending_member_cant_respond_until_they_accept(
+    client, db, td_user, td_tournament, other_user
+):
+    grant_role(db, td_tournament, other_user, "Runner").accepted_at = None
+    form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
+    field = _make_field(db, form, question_type="short_text", config={"required": False})
+    answered = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
+    answered_field = _make_field(
+        db, answered, question_type="short_text", config={"required": False}
+    )
+    db.add_all(
+        TournamentForm(form_id=f.id, tournament_id=td_tournament.id) for f in (form, answered)
+    )
+    db.add(form_response(db, answered, other_user.id))
+    db.commit()
+    login(client, "other@test.com", "otherpass")
+
+    submit = partial(
+        client.post,
+        f"/forms/{form.id}/responses/",
+        json={"answers": [{"field_id": field.id, "value": "blue"}]},
+    )
+    edit = partial(
+        client.patch,
+        f"/forms/{answered.id}/responses/me/",
+        json={"answers": [{"field_id": answered_field.id, "value": "blue"}]},
+    )
+    for write in (submit, edit):
+        res = write()
+        assert res.status_code == 403
+        assert res.json()["detail"].startswith("Accept your invitation")
+    # What they already have stays readable.
+    assert client.get(f"/forms/{answered.id}/responses/me/").status_code == 200
+
+    accept = client.post(f"/tournaments/{td_tournament.id}/members/me/accept/", json={})
+    assert accept.status_code == 200
+    assert (submit().status_code, edit().status_code) == (200, 200)
 
 
 class TestAnswerSnapshotting:

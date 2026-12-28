@@ -17,7 +17,7 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 
 - `EmailDrain` runs in the leader (`app/core/discord/leader.py`), whether or not Discord is on. It wakes on `LISTEN email_outbox`, or every 5 seconds, so a lost notification only delays an email.
 - `claim_next` takes the next due row with `FOR UPDATE SKIP LOCKED` and leases it for 2 minutes (`LEASE`, longer than botocore's 4 attempts with their timeouts). Every time is database time (`clock_timestamp()`), never a replica's clock.
-- Before sending, it re-checks the row: expired, the address bounced or complained since it was queued, the code or link is dead, or the invite was turned off. Such a row finishes as `failed` (expired) or `skipped` without being sent.
+- Before sending, it re-checks the row: expired, the address bounced or complained since it was queued, the code or link is dead, the invite was turned off, or the member an invitation is for is gone, no longer pending, or has a different email. Such a row finishes as `failed` (expired) or `skipped` without being sent.
 - Sends are paced `1 / SES_MAX_SEND_RATE` seconds apart. Set the rate to the account's quota; it isn't divided by replicas.
 - On success the row becomes `sent` with SES's message id. `mark_sent` and the other finishers act only on a row still `queued`, so a row another leader finished writes nothing twice.
 - A leader stopped mid-send (a deploy) makes the row due again at once. A leader that dies leaves the row to its lease.

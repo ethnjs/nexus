@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import null
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.auth import get_current_user
@@ -51,6 +51,7 @@ from app.core.tournament.field_groups import (
     wants,
 )
 from app.core.tournament.guests import (
+    INVITABLE_STATUSES,
     audit_person,
     guests_also_members,
     make_declined,
@@ -653,11 +654,15 @@ def _invite(
     include: set[Literal["guest", "declined"]],
 ) -> MemberInviteRead:
     # Locked until the commit, so of two requests at once, the second sees what the first did.
-    db.refresh(
-        m,
-        ["user_id", "is_guest", "declined_at", "accepted_at"],
-        with_for_update={"key_share": True},
-    )
+    try:
+        db.refresh(
+            m,
+            ["user_id", "is_guest", "declined_at", "accepted_at"],
+            with_for_update={"key_share": True},
+        )
+    except InvalidRequestError:
+        # Removed since the members were loaded.
+        return MemberInviteRead(membership_id=m.id, result="not_found")
     included = m.is_guest and ("declined" if m.is_declined else "guest") in include
     if not (m.is_pending or included):
         return MemberInviteRead(membership_id=m.id, result="not_pending")
@@ -675,6 +680,10 @@ def _invite(
         except HTTPException as exc:
             return MemberInviteRead(membership_id=m.id, result="cannot_invite", detail=exc.detail)
         return MemberInviteRead(membership_id=m.id, result=result)
+    if m.user is not None and m.user.status not in INVITABLE_STATUSES:
+        return MemberInviteRead(
+            membership_id=m.id, result="cannot_invite", detail="This email can't be invited."
+        )
     # Whatever makes someone pending requires an email.
     assert email is not None
     if recently_invited(db, tournament.id, email):
