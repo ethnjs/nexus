@@ -2499,6 +2499,28 @@ class TestPatchResponse:
             (td_user.id, "membership", membership_id)
         }
 
+    def test_an_edit_postgres_cant_cast_keeps_the_log_searchable(
+        self, client, db, td_user, td_tournament
+    ):
+        form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
+        text = {"question_type": "short_text", "config": {"required": False, "max_length": 50}}
+        color = _make_field(db, form, field_key="color", label="Color", **text)
+        db.commit()
+        login(client, "td@test.com", "tdpass")
+        self._submit(client, db, form, color, "red")
+        res = client.patch(
+            f"/forms/{form.id}/responses/me/",
+            json={"answers": [{"field_id": color.id, "value": "bl\x00ue"}]},
+        )
+        assert res.status_code == 200
+
+        res = client.get(f"/tournaments/{td_tournament.id}/audit-log/", params={"q": "blue"})
+        assert res.status_code == 200
+        [entry] = res.json()["items"]
+        assert entry["extra_data"]["changes"] == [
+            {"question": "Color", "old": "red", "new": "blue"}
+        ]
+
     def test_patch_without_a_response_is_404(self, client, db, td_user, td_tournament):
         form = _make_form(db, td_user, td_tournament, status="published", allow_response_edits=True)
         field = _make_field(db, form, field_key="color")
