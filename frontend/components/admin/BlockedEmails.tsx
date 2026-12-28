@@ -56,6 +56,7 @@ export function BlockedEmails() {
 
   useEffect(() => {
     const id = ++loadId.current;
+    setNextBeforeId(null);
     setError(null);
     adminEmailsApi
       .listBlocked({ limit: PAGE_SIZE, q: query })

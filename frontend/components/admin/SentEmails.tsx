@@ -201,6 +201,7 @@ export function SentEmails() {
 
   useEffect(() => {
     const id = ++loadId.current;
+    setNextBeforeId(null);
     setError(null);
     loadMoreRows(
       { items: [], next_before_id: null },

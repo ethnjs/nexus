@@ -27,6 +27,7 @@ from app.core.tournament.audit import (
     MEMBER_SWITCHED,
     MEMBERSHIP_ACCEPTED,
     MEMBERSHIP_DECLINED,
+    delete_answer_edits,
     log_action,
 )
 from app.core.tournament.display_config import (
@@ -785,7 +786,7 @@ def leave_tournament(
 
 def _leave(db: Session, m: TournamentMembership, user: User) -> None:
     """Takes `user` out of the tournament at their own request: a pending member declines and
-    becomes a guest, and a member's membership is deleted."""
+    becomes a guest, and a member's membership is deleted, along with the log of their answers."""
     mark_users(db, m.tournament_id, [user.id], [None])
     if m.is_pending:
         # Staff never saw this account, so the entry names the person as entered.
@@ -800,6 +801,7 @@ def _leave(db: Session, m: TournamentMembership, user: User) -> None:
         log_action(
             db, m.tournament_id, user.id, MEMBER_LEFT, target_type="membership", target_id=m.id
         )
+        delete_answer_edits(db, user.id, m.tournament_id)
         db.delete(m)
 
 
@@ -840,5 +842,7 @@ def delete_membership(
             "email": person.email if person else None,
         },
     )
+    if m.user_id is not None:
+        delete_answer_edits(db, m.user_id, tournament_id)
     db.delete(m)
     db.commit()
