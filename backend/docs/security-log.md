@@ -30,7 +30,7 @@
 | `primary_email_changed` | `{"old": str, "new": str}` |
 | `google_connected`, `google_disconnected` | `{"email": str \| null}`. When it also adds or removes the address, that's its own entry. |
 | `discord_connected`, `discord_disconnected` | `{"username": str \| null}` |
-| `change_undone` | `{"change": str, "email": str, "restored": bool}`, with `change` as in `UndoChange`. An undo link also sets a new password and signs out every session. |
+| `change_undone` | `{"change": str, "email": str, "restored": bool, "primary": str, "removed": [str], "put_back": [str], "google_disconnected": str \| null, "google_reconnected": str \| null}`. `change` (as in `UndoChange`) and `email` are what the link was sent for. The keys from `primary` on are what it changed, each only there when it applies. `restored` is false when another account has something it would have put back. An undo link also sets a new password and signs out every session. |
 | `account_deactivated`, `account_deleted` | `None` |
 | `account_locked` | `None`. The user changed their date of birth to one under 13. |
 | `role_updated`, `status_updated` (admin) | `{"old": str, "new": str}` |

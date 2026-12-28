@@ -1,4 +1,4 @@
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, Fragment, type ReactNode } from "react";
 import {
   IconBan,
   IconCheck,
@@ -64,6 +64,57 @@ const UNDONE: Record<string, (email: ReactNode, w: OwnerWords) => ReactNode> = {
   google_connected: (email) => <>connecting Google ({email})</>,
   google_disconnected: (email) => <>disconnecting Google ({email})</>,
 };
+
+/** "a", "a and b", or "a, b, and c". */
+function listed(items: ReactNode[]): ReactNode {
+  return items.map((item, i) => {
+    const last = i === items.length - 1;
+    const before = i === 0 ? "" : last ? (items.length > 2 ? ", and " : " and ") : ", ";
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: an entry's items never change
+      <Fragment key={i}>
+        {before}
+        {item}
+      </Fragment>
+    );
+  });
+}
+
+function emailValues(emails: unknown): ReactNode {
+  // biome-ignore lint/correctness/useJsxKeyInIterable: listed() keys them
+  return listed((emails as string[]).map((email) => <Value>{email}</Value>));
+}
+
+function googleValue(email: unknown): ReactNode {
+  return email ? (
+    <>
+      Google (<Value>{email}</Value>)
+    </>
+  ) : (
+    "Google"
+  );
+}
+
+/** What an undo link changed, as phrases that follow "It". */
+function undoChanges(e: Extra, w: OwnerWords): ReactNode[] {
+  const changes: ReactNode[] = [];
+  if (e.removed) changes.push(<>removed {emailValues(e.removed)}</>);
+  if (e.put_back) changes.push(<>added back {emailValues(e.put_back)}</>);
+  if (e.primary) {
+    changes.push(
+      <>
+        made <Value>{e.primary}</Value> {w.their} primary email
+      </>,
+    );
+  }
+  if ("google_disconnected" in e) {
+    changes.push(<>disconnected {googleValue(e.google_disconnected)}</>);
+  }
+  if ("google_reconnected" in e) {
+    changes.push(<>reconnected {googleValue(e.google_reconnected)}</>);
+  }
+  return changes;
+}
 
 // Keyed by the actions in the backend's app/core/security_log.py.
 const ACTIONS: Record<string, SecurityAction> = {
@@ -239,13 +290,19 @@ const ACTIONS: Record<string, SecurityAction> = {
   change_undone: {
     label: "Change undone",
     icon: [IconRestore, "neutral"],
-    describe: (e, w) => (
-      <>
-        {w.actor} {e.restored ? "undid" : "tried to undo"}{" "}
-        {UNDONE[String(e.change)]?.(<Value>{e.email}</Value>, w) ?? "a change"} with an emailed
-        link, which also set a new password and signed out every session
-      </>
-    ),
+    describe: (e, w) => {
+      const changes = undoChanges(e, w);
+      return (
+        <>
+          {w.actor} used an emailed link to undo{" "}
+          {UNDONE[String(e.change)]?.(<Value>{e.email}</Value>, w) ?? "a change"}, which also set a
+          new password and signed out every session.
+          {changes.length > 0 && <> It {listed(changes)}.</>}
+          {!e.restored &&
+            " Not everything could be restored, because another account now has an email or Google account it would have put back."}
+        </>
+      );
+    },
   },
   account_deactivated: {
     label: "Account deactivated",

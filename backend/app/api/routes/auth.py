@@ -487,12 +487,17 @@ def revert_email_change(
 
     user = find_user_by_id(db, token_row.user_id)
     lock_emails(db, user)
-    restored = undo_email_change(db, user, token_row)
+    plan = undo_email_change(db, user, token_row)
+    restored = not plan.blocked
     close_codes_and_links(db, user)
     user.hashed_password = hash_password(body.new_password)
     undone = {key: token_row.undo[key] for key in ("change", "email")}
     log_security_action(
-        db, user, CHANGE_UNDONE, client=client, extra_data={**undone, "restored": restored}
+        db,
+        user,
+        CHANGE_UNDONE,
+        client=client,
+        extra_data={**undone, "restored": restored, **plan.log_details()},
     )
     db.commit()
 

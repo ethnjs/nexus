@@ -173,6 +173,21 @@ class UndoPlan:
     # Whether another account now has an address or the Google account to put back.
     blocked: bool
 
+    def log_details(self) -> dict[str, Any]:
+        """What it changes, for the security log. Only what applies has a key."""
+        details: dict[str, Any] = {}
+        if self.primary is not None:
+            details["primary"] = self.primary
+        if self.removed:
+            details["removed"] = self.removed
+        if self.put_back:
+            details["put_back"] = [saved["email"] for saved in self.put_back]
+        if self.google_disconnected is not None:
+            details["google_disconnected"] = self.google_disconnected.email_at_provider
+        if self.google_reconnected is not None:
+            details["google_reconnected"] = self.google_reconnected["email"]
+        return details
+
 
 def plan_undo(db: Session, user: User, token: VerificationToken) -> UndoPlan:
     assert token.undo is not None and token.new_email is not None
@@ -227,12 +242,11 @@ def plan_undo(db: Session, user: User, token: VerificationToken) -> UndoPlan:
     )
 
 
-def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool:
+def undo_email_change(db: Session, user: User, token: VerificationToken) -> UndoPlan:
     """
     Restores the emails and Google connection an undo link recorded, without committing, and
-    closes every later undo link, any of which may be an attacker's. Returns False when some
-    couldn't be put back because another account now has them. The account must be locked
-    (`lock_emails`).
+    closes every later undo link, any of which may be an attacker's. Returns what it changed. The
+    account must be locked (`lock_emails`).
     """
     db.query(VerificationToken).filter(
         VerificationToken.user_id == user.id,
@@ -273,4 +287,4 @@ def undo_email_change(db: Session, user: User, token: VerificationToken) -> bool
     mark_email_verified(user, token.new_email)
     for row in [row for row in user.emails if row.email in plan.removed]:
         user.emails.remove(row)
-    return not plan.blocked
+    return plan
