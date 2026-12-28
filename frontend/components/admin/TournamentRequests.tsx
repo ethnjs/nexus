@@ -1,19 +1,25 @@
 "use client";
 
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { ownerName } from "@/components/admin/AdminOwnerCell";
 import { ADMIN_USER_PANEL_WIDTH, AdminUserPanel } from "@/components/admin/AdminUserPanel";
 import { ReviewRequestModal } from "@/components/admin/ReviewRequestModal";
+import { requestFilterFields } from "@/components/admin/requestFilterFields";
 import { TournamentName } from "@/components/tournament/TournamentName";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ButtonGroup } from "@/components/ui/ButtonGroup";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { IconTrophy } from "@/components/ui/Icons";
+import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
+import { FilterButton } from "@/components/ui/FilterButton";
+import { IconSearch, IconTrophy } from "@/components/ui/Icons";
+import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { LogPerson } from "@/components/ui/LogRow";
-import type { AdminTournamentRequest, UserSlim } from "@/lib/api";
+import type { AdminTournamentRequest, FilterGroup, UserSlim } from "@/lib/api";
+import { matchesFilter } from "@/lib/filters/match";
+import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
 import { formatDateTime, formatDuration } from "@/lib/timeFormat";
 import { formatDates, placeOf, tournamentDisplayName } from "@/lib/tournamentDisplay";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
@@ -35,6 +41,22 @@ const textStyle = {
 
 function plural(count: number, noun: string): string {
   return `${count.toLocaleString()} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function searchText({
+  tournament,
+  requested_by,
+  reviewed_by,
+  note,
+  decline_reason,
+}: AdminTournamentRequest): string {
+  const people = [tournament.owner, requested_by, reviewed_by].flatMap((user) =>
+    user ? [ownerName(user), user.email] : [],
+  );
+  return [tournamentDisplayName(tournament), tournament.name, ...people, note, decline_reason]
+    .filter(Boolean)
+    .join("\n")
+    .toLowerCase();
 }
 
 function Detail({ label, children }: { label: string; children: ReactNode }) {
@@ -255,10 +277,57 @@ export function TournamentRequests({
   }, [panelUserId, setPanel, clearPanel]);
   useEffect(() => clearPanel, [clearPanel]);
 
-  const visible = (requests ?? []).filter((r) => status === "all" || r.status === status);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<FilterGroup>(emptyFilter);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+  const filterFields = useMemo(() => requestFilterFields(requests ?? []), [requests]);
+  const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
+  const filterCount = countActiveConditions(filter);
+  const query = search.trim().toLowerCase();
+  const narrowed = query !== "" || filterCount > 0;
+
+  const visible = (requests ?? []).filter(
+    (r) =>
+      (status === "all" || r.status === status) &&
+      matchesFilter(r, filter, filterFieldMap) &&
+      (!query || searchText(r).includes(query)),
+  );
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Input
+            aria-label="Search requests"
+            placeholder="Search tournaments, people, and notes"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            onClear={() => setSearch("")}
+            icon={<IconSearch size={16} />}
+            size="md"
+            font="sans"
+            variant="secondary"
+            fullWidth
+          />
+        </div>
+        <FilterButton
+          count={filterCount}
+          onOpen={() => setShowFilterModal(true)}
+          onClear={() => setFilter(emptyFilter())}
+          hotkey
+        />
+      </div>
+
+      {showFilterModal && (
+        <FilterBuilderModal
+          title="Filter requests"
+          fields={filterFields}
+          filter={filter}
+          onApply={setFilter}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
+
       <ButtonGroup
         options={[
           { value: "pending", label: "Pending" },
@@ -278,11 +347,19 @@ export function TournamentRequests({
         <EmptyState
           card
           icon={<IconTrophy size={26} />}
-          title={status === "pending" ? "Nothing to review" : "No requests"}
+          title={
+            narrowed
+              ? "No matching requests"
+              : status === "pending"
+                ? "Nothing to review"
+                : "No requests"
+          }
           description={
-            status === "pending"
-              ? "New requests show up here, and every admin is emailed."
-              : "No requests match this status."
+            narrowed
+              ? "Try another status, or adjust your search or filters."
+              : status === "pending"
+                ? "New requests show up here, and every admin is emailed."
+                : "No requests match this status."
           }
         />
       ) : (
