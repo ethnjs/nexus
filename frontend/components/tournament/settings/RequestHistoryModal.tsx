@@ -21,7 +21,7 @@ const textStyle = {
 function answerOf(request: SentTournamentRequest): string | null {
   if (!request.reviewed_at) return null;
   const at = formatDateTime(request.reviewed_at);
-  if (request.status === "declined") return `Declined ${at}: ${request.decline_reason}`;
+  if (request.status === "declined") return `Declined ${at}:`;
   if (request.approved_limit === null) return `Verified ${at}`;
   return `Approved for ${request.approved_limit.toLocaleString()} emails every 24 hours, ${at}`;
 }
@@ -55,7 +55,14 @@ function RequestEntry({ request }: { request: SentTournamentRequest }) {
       <div style={{ ...textStyle, color: "var(--color-text-primary)", whiteSpace: "pre-wrap" }}>
         <FormattedText markdown={request.note} variant="rich" />
       </div>
-      {answer && <p style={{ ...textStyle, whiteSpace: "pre-wrap" }}>{answer}</p>}
+      {answer && (
+        <div style={{ ...textStyle, whiteSpace: "pre-wrap" }}>
+          {answer}
+          {request.decline_reason && (
+            <FormattedText markdown={request.decline_reason} variant="rich" />
+          )}
+        </div>
+      )}
     </li>
   );
 }

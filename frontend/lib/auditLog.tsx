@@ -676,7 +676,13 @@ const DESCRIBERS: Record<string, Describer> = {
     summary: `declined the request ${
       e.kind === "verification" ? "to verify the tournament" : "for more email"
     }`,
-    details: <FactTable facts={[["Reason", e.reason as string]]} />,
+    details: (
+      <FactTable
+        facts={[
+          ["Reason", <FormattedText key="reason" markdown={e.reason as string} variant="rich" />],
+        ]}
+      />
+    ),
   }),
 
   email_limit_updated: (e) => ({

@@ -60,7 +60,7 @@ function searchText({
     tournament.name,
     ...people,
     toPlainText(note, "rich"),
-    decline_reason,
+    decline_reason && toPlainText(decline_reason, "rich"),
   ]
     .filter(Boolean)
     .join("\n")
@@ -224,7 +224,9 @@ function RequestCard({
               at={request.reviewed_at}
               onOpenUser={onOpenUser}
             >
-              {request.decline_reason}
+              {request.decline_reason && (
+                <FormattedText markdown={request.decline_reason} variant="rich" />
+              )}
             </Message>
           )}
         </div>

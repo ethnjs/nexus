@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { EmailUsageBar } from "@/components/tournament/EmailUsageBar";
 import { RequestHistoryModal } from "@/components/tournament/settings/RequestHistoryModal";
 import { TournamentRequestModal } from "@/components/tournament/settings/TournamentRequestModal";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { FormattedText } from "@/components/ui/FormattedText";
 import {
   type SentTournamentRequest,
   type TournamentRequest,
@@ -18,11 +19,16 @@ import { useEmailUsage } from "@/lib/useEmailUsage";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
 
 /** What became of the last request of a kind, for its row's helper. */
-function requestStatus(request: TournamentRequest | undefined): string | null {
+function requestStatus(request: TournamentRequest | undefined): ReactNode {
   if (request?.status === "pending")
     return `Requested ${formatDate(request.created_at)}. We'll email whoever asked once it's reviewed.`;
   if (request?.status === "declined")
-    return `Your last request was declined: ${request.decline_reason}`;
+    return (
+      <>
+        Your last request was declined:
+        <FormattedText markdown={request.decline_reason ?? ""} variant="rich" />
+      </>
+    );
   return null;
 }
 

@@ -11,6 +11,7 @@ from app.schemas.user import UserSlimResponse
 
 type RequestKind = Literal["verification", "email_limit"]
 type RequestStatus = Literal["pending", "approved", "declined"]
+# Markdown, in the subset form descriptions use.
 type Explanation = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
 ]
@@ -19,7 +20,6 @@ type EmailLimit = Annotated[int, Field(ge=1, le=MAX_DAILY_EMAIL_LIMIT)]
 
 class TournamentRequestCreate(BaseModel):
     kind: RequestKind
-    # Markdown, in the subset form descriptions use.
     note: Explanation
     # Emails per 24 hours. Only for email_limit.
     requested_limit: EmailLimit | None = None

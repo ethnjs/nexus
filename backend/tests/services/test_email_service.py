@@ -454,3 +454,14 @@ def test_a_request_note_cant_inject_html(note):
     assert "<script>" not in html
     assert 'href="javascript:' not in html
     assert '"onclick="' not in html
+
+
+def test_a_decline_reason_keeps_its_formatting():
+    _, text, html = email_service.render(
+        email_service.tournament_request_decision(
+            "2027 Regional", 1, "verification", decline_reason="**No website**\n- Send a link"
+        )
+    )
+
+    assert "<b>No website</b>" in html and "Send a link</li>" in html
+    assert "No website\n- Send a link" in text

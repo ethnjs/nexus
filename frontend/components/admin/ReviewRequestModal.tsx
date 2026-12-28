@@ -4,9 +4,10 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { Textarea } from "@/components/ui/Textarea";
+import { RichTextInput } from "@/components/ui/RichTextInput";
 import { type AdminTournamentRequest, ApiError, adminTournamentsApi } from "@/lib/api";
 import { emailLimitError } from "@/lib/emailLimit";
+import { toPlainText } from "@/lib/markdown";
 import { tournamentDisplayName } from "@/lib/tournamentDisplay";
 import { useToast } from "@/lib/useToast";
 
@@ -46,9 +47,11 @@ export function ReviewRequestModal({
       ? verifying
         ? undefined
         : emailLimitError(Number(amount), tournament.daily_email_limit + 1)
-      : reason.trim()
-        ? undefined
-        : "Cannot be empty.";
+      : !toPlainText(reason, "rich").trim()
+        ? "Cannot be empty."
+        : reason.trim().length > MAX_REASON
+          ? `Shorten this to ${MAX_REASON.toLocaleString()} characters. Formatting and links count.`
+          : undefined;
     setFieldError(problem);
     setError(undefined);
     if (problem) return;
@@ -109,15 +112,14 @@ export function ReviewRequestModal({
           />
         )}
         {!approving && (
-          <Textarea
+          <RichTextInput
             label="Reason"
-            font="sans"
+            variant="rich"
             fullWidth
-            maxLength={MAX_REASON}
+            style={{ minHeight: "112px" }}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={setReason}
             error={fieldError}
-            autoFocus
           />
         )}
         {error && <p style={{ ...textStyle, color: "var(--color-danger)" }}>{error}</p>}

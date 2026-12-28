@@ -634,7 +634,8 @@ def tournament_request_decision(
     if decline_reason is not None:
         heading = f"Your {subject_line} request for {tournament_name} was declined"
         paragraphs = [
-            (_Bold("Reason:"), decline_reason),
+            (_Bold("Reason:"),),
+            _Markdown(decline_reason),
             "You can send another request from the tournament's settings.",
         ]
     else:
