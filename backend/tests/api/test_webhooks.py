@@ -8,6 +8,7 @@ import app.api.routes.webhooks as webhooks
 from app.core.config import Settings
 from app.core.sns import InvalidSNSMessage
 from app.models.models import EmailSuppression, User
+from tests.conftest import login
 
 TOPIC = "arn:aws:sns:us-west-2:123:ses-events"
 
@@ -198,3 +199,42 @@ def test_message_that_is_not_an_object_is_rejected(client, db, message):
 
     assert res.status_code == 400
     assert _suppressions(db) == {}
+
+
+def test_reports_are_noted_on_the_tournament_email_they_are_about(
+    client, db, td_user, td_tournament, mock_send_email
+):
+    login(client, "td@test.com", "tdpass")
+    base = f"/tournaments/{td_tournament.id}"
+    code = client.post(f"{base}/join-codes/", json={}).json()
+    # The message ids _complaint and _bounce report on, then one nobody reports.
+    mock_send_email.side_effect = ["ses-2", "ses-1", "ses-3"]
+    client.post(
+        f"{base}/join-codes/{code['id']}/emails/",
+        json={"emails": ["a@example.com", "b@example.com", "c@example.com"]},
+    )
+
+    def statuses() -> dict[str, str]:
+        rows = client.get(f"{base}/audit-log/emails/").json()["items"]
+        return {row["email"]: row["status"] for row in rows}
+
+    _post(client, _complaint("a@example.com"))
+    _post(client, _bounce("b@example.com"))
+    assert statuses() == {
+        "a@example.com": "complained",
+        "b@example.com": "bounced",
+        "c@example.com": "sent",
+    }
+
+    # A bounce outranks a complaint about the same email, whichever comes first.
+    complaint = _complaint("b@example.com")
+    complaint["mail"]["messageId"] = "ses-1"
+    _post(client, complaint)
+    bounce = _bounce("a@example.com")
+    bounce["mail"]["messageId"] = "ses-2"
+    _post(client, bounce)
+    assert statuses() == {
+        "a@example.com": "bounced",
+        "b@example.com": "bounced",
+        "c@example.com": "sent",
+    }

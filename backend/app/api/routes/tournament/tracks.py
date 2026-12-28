@@ -12,10 +12,13 @@ from app.core.tournament import (
     require_not_archived,
     tournament_local_date,
 )
-from app.core.tournament.assignments import reassign_track_role
+from app.core.tournament.assignments import log_assignment, places_by_member, reassign_track_role
 from app.core.tournament.audit import (
+    TRACK_CREATED,
     TRACK_DELETE_CANCELLED,
     TRACK_DELETE_PENDING,
+    TRACK_UPDATED,
+    changed_fields,
     log_action,
 )
 from app.core.tournament.permissions import (
@@ -43,6 +46,7 @@ from app.models.models import (
     TournamentShift,
     TournamentTrack,
     TournamentTrackAssignment,
+    University,
     User,
 )
 from app.schemas.tournament.track import (
@@ -101,6 +105,27 @@ def _reassign_default_role(
     return reassign_track_role(db, tournament, track.id, old_role_id, new_role, actor)
 
 
+def _log_reassigned(
+    db: Session, tournament_id: int, moved: list[TournamentTrackAssignment], actor: User
+) -> None:
+    """One entry per member for the rows `_reassign_default_role` moved. Flushes."""
+    # `role` still holds the old role until the row is flushed and reloaded.
+    removed = places_by_member(moved)
+    db.flush()
+    for row in moved:
+        db.expire(row, ["role"])
+    added = places_by_member(moved)
+    for membership in {row.membership_id: row.membership for row in moved}.values():
+        log_assignment(
+            db,
+            tournament_id,
+            actor,
+            membership,
+            removed=removed[membership.id],
+            added=added[membership.id],
+        )
+
+
 def _require_events_within(
     db: Session, tournament: Tournament, track: TournamentTrack, division_after: list[str] | None
 ) -> None:
@@ -131,6 +156,28 @@ def _require_events_within(
                 "Change their division or delete them first"
             ),
         )
+
+
+def _audit_fields(db: Session, track: TournamentTrack) -> dict:
+    """The track's editable fields as an audit entry records them, with names for ids."""
+    university = db.get(University, track.university_id) if track.university_id else None
+    roles = {
+        field: db.get(TournamentRole, role_id) if role_id else None
+        for field, role_id in (
+            ("default_role", track.default_role_id),
+            ("zone_default_role", track.zone_default_role_id),
+        )
+    }
+    return {
+        "name": track.name,
+        "is_primary": track.is_primary,
+        "start_date": track.start_date.isoformat() if track.start_date else None,
+        "end_date": track.end_date.isoformat() if track.end_date else None,
+        "university": university.name if university else None,
+        "location": track.location,
+        "division": track.division,
+        **{field: role.label if role else None for field, role in roles.items()},
+    }
 
 
 def _validate_state(track: TournamentTrack) -> None:
@@ -191,6 +238,16 @@ def create_track(
     track = TournamentTrack(tournament_id=tournament_id, **payload.model_dump())
     try:
         db.add(track)
+        db.flush()
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            TRACK_CREATED,
+            target_type="track",
+            target_id=track.id,
+            extra_data={"name": track.name},
+        )
         db.commit()
         db.refresh(track)
     except IntegrityError:
@@ -225,6 +282,7 @@ def update_track(
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
     track = get_scoped_or_404(db, TournamentTrack, track_id, tournament_id, "Track")
+    before = _audit_fields(db, track)
 
     updates = payload.model_dump(exclude_unset=True, exclude={"reassign_assignments"})
     if "name" in updates and _name_taken(db, tournament_id, updates["name"], excluding_id=track.id):
@@ -294,6 +352,7 @@ def update_track(
     if payload.reassign_assignments:
         moved = _reassign_default_role(db, tournament, track, updates, current_user)
         scopes += [row_scope(row) for row in moved]
+        _log_reassigned(db, tournament_id, moved, current_user)
 
     # Buildings and zones exist only on competition days.
     if demoting:
@@ -315,6 +374,18 @@ def update_track(
     sync_sole_track_name(db, tournament)
 
     try:
+        db.flush()
+        changes = changed_fields(before, _audit_fields(db, track))
+        if changes:
+            log_action(
+                db,
+                tournament_id,
+                current_user.id,
+                TRACK_UPDATED,
+                target_type="track",
+                target_id=track.id,
+                extra_data={"name": track.name, "changes": changes},
+            )
         db.commit()
         db.refresh(track)
     except IntegrityError:

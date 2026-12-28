@@ -1,6 +1,7 @@
 """API coverage for tournament onboarding configuration and member progress."""
 
 from app.models.models import (
+    AuditLogEntry,
     Form,
     FormField,
     TournamentForm,
@@ -416,3 +417,35 @@ def test_changing_a_steps_prerequisites_unonboards_members_it_now_applies_to(
 
     assert response.status_code == 200
     assert _membership(db, td_tournament.id, other_user.id).onboarded_at is None
+
+
+def test_onboarding_changes_are_logged(client, db, td_user, td_tournament):
+    first, second = (
+        _make_form(db, td_user, td_tournament, name=name) for name in ("Waiver", "Survey")
+    )
+    ids = [first.id, second.id]
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    url = f"/tournaments/{td_tournament.id}/onboarding-forms/"
+    for form_id in ids:
+        client.post(url, json={"form_id": form_id})
+    swapped = {"forms": [{"form_id": ids[0], "order": 2}, {"form_id": ids[1], "order": 1}]}
+    client.patch(f"{url}reorder/", json=swapped)
+    client.patch(f"{url}reorder/", json=swapped)
+    client.delete(f"{url}{ids[0]}/")
+
+    waiver, survey = (
+        {"form_id": form_id, "form_name": name}
+        for form_id, name in zip(ids, ("Waiver", "Survey"), strict=True)
+    )
+    rows = (
+        db.query(AuditLogEntry)
+        .filter(AuditLogEntry.action.like("onboarding_%"))
+        .order_by(AuditLogEntry.id)
+    )
+    assert [(row.action, row.extra_data) for row in rows] == [
+        ("onboarding_form_added", waiver),
+        ("onboarding_form_added", survey),
+        ("onboarding_reordered", {"before": ["Waiver", "Survey"], "after": ["Survey", "Waiver"]}),
+        ("onboarding_form_removed", waiver),
+    ]

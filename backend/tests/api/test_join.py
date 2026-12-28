@@ -9,6 +9,7 @@ from sqlalchemy import null
 from sqlalchemy.exc import IntegrityError
 
 from app.models.models import (
+    AuditLogEntry,
     ChapterMembership,
     JoinCode,
     MembershipPerson,
@@ -149,6 +150,13 @@ def test_join_tournament_grants_invite_roles_tournament_wide(
     assert [(a.role_id, a.is_tournament_wide) for a in assignments] == [
         (roles["Volunteer"].id, True)
     ]
+    [entry] = db.query(AuditLogEntry).filter_by(action="member_joined")
+    assert (entry.actor_id, entry.target_id) == (other_user.id, membership_id)
+    assert entry.extra_data == {
+        "join_code": "ROLES123",
+        "label": "Join code",
+        "roles": ["Volunteer"],
+    }
 
 
 def test_joining_accepts_the_invitation_waiting_for_you(
@@ -180,6 +188,8 @@ def test_joining_accepts_the_invitation_waiting_for_you(
     )
     assert [r.label for r in linked.held_roles] == ["Volunteer"]
     assert db.query(TournamentMembership).filter_by(tournament_id=td_tournament.id).count() == 2
+    [entry] = db.query(AuditLogEntry)
+    assert (entry.action, entry.extra_data["join_code"]) == ("membership_accepted", "WAITING1")
     # Now accepted, joining again is refused like any member.
     assert client.post("/join/?code=WAITING1").status_code == 409
 

@@ -103,6 +103,7 @@ export function LayoutPanelSlot() {
             bottom: 0,
             right: "100%",
             width: floating.width,
+            maxWidth: "100vw",
             opacity: floating.expanded ? 1 : 0,
             overflow: "hidden",
             boxShadow: "var(--shadow-lg)",
@@ -119,6 +120,7 @@ export function LayoutPanelSlot() {
               top: 0,
               left: 0,
               width: floating.mounted.width,
+              maxWidth: "100vw",
               height: "100%",
             }}
           >

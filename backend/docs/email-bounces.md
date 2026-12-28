@@ -10,6 +10,7 @@ SES reports permanent bounces and spam complaints to NEXUS, which stops emailing
   - A **permanent bounce** blocks every email to the address, and sets `email_verified = False` on its user.
   - A **complaint** blocks only invites: invite emails and the invitations staff or an import send, the emails the recipient didn't ask for. Codes, resets, email-change confirmations, and security notices still go out.
   - A transient bounce is ignored, since SES retries it.
+  - Either report on a tournament's invite or invitation is also noted as `report` on that email's audit entry, found by its `message_id`, so `GET /tournaments/{id}/audit-log/emails/` shows it as `bounced` or `complained`.
 - `queue_email()` skips a suppressed address and returns `False`, and the outbox drain checks again before sending, since an address can bounce while its email waits ([email-outbox.md](email-outbox.md)). The code routes then answer with `email_undeliverable: true`, and the sign-in page tells the user to contact support.
 - A bounced user can still sign in with a one-time code from the admin users page. An admin code doesn't mark the email verified, since it proves nothing about the mailbox.
 - Admins see a badge on the user and can choose **Allow email again** (`DELETE /admin/users/{id}/email-suppression/`). That deletes the NEXUS row and the address's entry in the SES account suppression list.

@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.core.discord.marks import mark_memberships, mark_role_holders, mark_servers
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
+from app.core.tournament.assignments import audit_person
 from app.core.tournament.audit import (
+    MEMBER_ROLES_UPDATED,
     ROLE_CREATED,
     ROLE_DELETED,
     ROLE_UPDATED,
@@ -449,8 +451,9 @@ def update_membership_roles(
     for role_id in set(payload.add) - held_anywhere:
         validate_permission_bound(current_user, tournament, roles_by_id[role_id].permissions, db)
 
+    track = None
     if payload.track_id is not None:
-        get_scoped_or_404(db, TournamentTrack, payload.track_id, tournament_id, "Track")
+        track = get_scoped_or_404(db, TournamentTrack, payload.track_id, tournament_id, "Track")
 
     # Scoped to the grant rows for *this* scope, not every row carrying the
     # role. A member staffed on an event in a role holds it through that row
@@ -492,6 +495,20 @@ def update_membership_roles(
     if to_add or to_remove:
         track_id = None if payload.is_tournament_wide else payload.track_id
         mark_memberships(db, tournament_id, [(m.id, track_id)])
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            MEMBER_ROLES_UPDATED,
+            target_type="membership",
+            target_id=m.id,
+            extra_data={
+                **audit_person(m),
+                "track": track.name if track else None,
+                "added": sorted(roles_by_id[role_id].label for role_id in to_add),
+                "removed": sorted(roles_by_id[role_id].label for role_id in to_remove),
+            },
+        )
 
     db.commit()
     db.refresh(m)

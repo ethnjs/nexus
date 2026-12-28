@@ -28,6 +28,16 @@ export function userName(
   return `${user.first_name ?? ""} ${user.last_name ?? ""}`.trim() || (user.email ?? "");
 }
 
+/** A name saved as one string, split so an avatar can take its initials from the first and last
+ *  words. */
+export function nameParts(name: string | null | undefined): {
+  first_name?: string;
+  last_name?: string;
+} {
+  const words = name?.trim().split(/\s+/).filter(Boolean) ?? [];
+  return { first_name: words[0], last_name: words.length > 1 ? words.at(-1) : undefined };
+}
+
 type EducationFields = Pick<UserFull, "student_status" | "university" | "year_level" | "employer">;
 
 // The profile's year dropdown tops out at 5, which stands for fifth or later.

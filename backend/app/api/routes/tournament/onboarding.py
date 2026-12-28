@@ -7,6 +7,12 @@ from sqlalchemy.orm import Session
 from app.api.routes.forms import _to_list_read
 from app.core.auth import get_current_user
 from app.core.tournament import get_tournament, require_not_archived
+from app.core.tournament.audit import (
+    ONBOARDING_FORM_ADDED,
+    ONBOARDING_FORM_REMOVED,
+    ONBOARDING_REORDERED,
+    log_action,
+)
 from app.core.tournament.memberships import get_membership_by_user, resolve_person_refs
 from app.core.tournament.onboarding import (
     advance_onboarding_progress,
@@ -134,6 +140,14 @@ def add_onboarding_form(
     )
     tf.is_onboarding = True
     tf.order = (max_order or 0) + 1
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        ONBOARDING_FORM_ADDED,
+        target_type="form",
+        extra_data={"form_id": tf.form_id, "form_name": tf.form.name},
+    )
     recompute_onboarding(db, tournament_id)
 
     db.commit()
@@ -182,8 +196,19 @@ def reorder_onboarding_forms(
             detail="orders must be a unique, contiguous sequence from 1 through the number of onboarding forms",
         )
 
+    before = [r.form.name for r in sorted(rows, key=lambda r: r.order or 0)]
+    moved = any(rows_by_form_id[item.form_id].order != item.order for item in payload.forms)
     for item in payload.forms:
         rows_by_form_id[item.form_id].order = item.order
+    if moved:
+        after = [r.form.name for r in sorted(rows, key=lambda r: r.order or 0)]
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            ONBOARDING_REORDERED,
+            extra_data={"before": before, "after": after},
+        )
 
     db.commit()
     creators = resolve_person_refs(db, tournament_id, {r.form.created_by for r in rows})
@@ -224,6 +249,14 @@ def remove_onboarding_form(
 
     tf.is_onboarding = False
     tf.order = None
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        ONBOARDING_FORM_REMOVED,
+        target_type="form",
+        extra_data={"form_id": tf.form_id, "form_name": tf.form.name},
+    )
     db.flush()
 
     remaining = (

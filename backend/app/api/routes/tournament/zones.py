@@ -6,7 +6,14 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.core.discord.marks import mark_memberships, mark_servers, row_scope
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
-from app.core.tournament.assignments import authorize_role_grant
+from app.core.tournament.assignments import audit_place, authorize_role_grant, log_assignment
+from app.core.tournament.audit import (
+    ZONE_CREATED,
+    ZONE_DELETED,
+    ZONE_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
@@ -15,6 +22,7 @@ from app.core.tournament.permissions import (
 )
 from app.core.tournament.zones import (
     KIND_EVENT,
+    KIND_FLOOR,
     KIND_ROOM,
     events_by_zone,
     resolve_track_zones,
@@ -167,6 +175,45 @@ def _set_members(db: Session, zone: TournamentZone, members: list[ZoneMember]) -
         )
 
 
+def _rule_name(rule: TournamentZoneMember) -> str:
+    if rule.kind == KIND_EVENT:
+        event = rule.tournament_event
+        assert event is not None
+        return " ".join(filter(None, [event.display_name, event.division]))
+    assert rule.building is not None
+    if rule.kind == KIND_FLOOR:
+        return f"{rule.building.name} floor {rule.floor}"
+    if rule.kind == KIND_ROOM:
+        assert rule.room is not None
+        return f"{rule.building.name} {rule.room.name}"
+    return rule.building.name
+
+
+def _audit_fields(zone: TournamentZone) -> dict:
+    """The zone's name and rules as an audit entry records them. Its rules must be flushed."""
+    return {"name": zone.name, "contents": sorted(_rule_name(rule) for rule in zone.members)}
+
+
+def _log_zone(
+    db: Session, actor: User, action: str, zone: TournamentZone, before: dict | None = None
+) -> None:
+    """Given the zone's `_audit_fields` from before an edit, logs only if one changed."""
+    extra: dict = {"name": zone.name, "track": zone.track.name}
+    if before is not None:
+        extra["changes"] = changed_fields(before, _audit_fields(zone))
+        if not extra["changes"]:
+            return
+    log_action(
+        db,
+        zone.tournament_id,
+        actor.id,
+        action,
+        target_type="zone",
+        target_id=zone.id,
+        extra_data=extra,
+    )
+
+
 def _claimed_conflict(db: Session) -> None:
     """Turn the partial unique indexes into a 409 a TD can act on."""
     raise HTTPException(
@@ -240,6 +287,8 @@ def create_zone(
     _set_members(db, zone, payload.members)
 
     try:
+        db.flush()
+        _log_zone(db, current_user, ZONE_CREATED, zone)
         mark_servers(db, tournament_id, "structure", track_id=zone.track_id)
         db.commit()
     except IntegrityError as error:
@@ -273,6 +322,7 @@ def update_zone(
     require_not_archived(tournament)
     zone = get_scoped_or_404(db, TournamentZone, zone_id, tournament_id, "Zone")
 
+    before = _audit_fields(zone)
     # Rules before the name: their queries and flush would write a pending
     # rename outside the try below, turning a duplicate name into a 500.
     if payload.members is not None:
@@ -282,6 +332,8 @@ def update_zone(
         zone.name = payload.name
 
     try:
+        db.flush()
+        _log_zone(db, current_user, ZONE_UPDATED, zone, before)
         mark_servers(db, tournament_id, "structure", track_id=zone.track_id)
         db.commit()
     except IntegrityError as error:
@@ -337,9 +389,14 @@ def add_zone_rule(
 
     claim = _claim_of(db, zone.track_id, payload)
     if claim is None or claim.zone_id != zone.id:
+        before = _audit_fields(zone)
         if claim is not None:
+            previous = claim.zone
+            previous_before = _audit_fields(previous)
             db.delete(claim)
             db.flush()
+            db.expire(previous, ["members"])
+            _log_zone(db, current_user, ZONE_UPDATED, previous, previous_before)
         zone.members.append(
             TournamentZoneMember(
                 track_id=zone.track_id,
@@ -351,6 +408,8 @@ def add_zone_rule(
             )
         )
         try:
+            db.flush()
+            _log_zone(db, current_user, ZONE_UPDATED, zone, before)
             mark_servers(db, tournament_id, "structure", track_id=zone.track_id)
             db.commit()
         except IntegrityError:
@@ -381,6 +440,7 @@ def delete_zone(
     )
     mark_memberships(db, tournament_id, [row_scope(row) for row in covering])
     mark_servers(db, tournament_id, "structure", track_id=zone.track_id)
+    _log_zone(db, current_user, ZONE_DELETED, zone)
     db.delete(zone)
     db.commit()
 
@@ -464,6 +524,15 @@ def create_zone_assignment(
     db.add(assignment)
     try:
         # A duplicate fails at the first flush, which may come before the commit.
+        db.flush()
+        log_assignment(
+            db,
+            tournament_id,
+            current_user,
+            membership,
+            removed=[],
+            added=[audit_place(assignment)],
+        )
         mark_memberships(db, tournament_id, [(membership.id, zone.track_id)])
         db.commit()
     except IntegrityError:
@@ -505,6 +574,14 @@ def delete_zone_assignment(
             detail="Zone assignment not found",
         )
 
+    log_assignment(
+        db,
+        tournament_id,
+        current_user,
+        assignment.membership,
+        removed=[audit_place(assignment)],
+        added=[],
+    )
     mark_memberships(db, tournament_id, [row_scope(assignment)])
     db.delete(assignment)
     db.commit()

@@ -15,6 +15,7 @@ from app.core.tournament.memberships import get_membership_by_user
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
+    MANAGE_TOURNAMENT,
     require_any_permission,
 )
 from app.db.session import get_db
@@ -22,7 +23,7 @@ from app.models.models import User
 from app.schemas.saved_filter import SavedFilterCreate, SavedFilterRead, SavedFilterUpdate
 
 # The caller's own named filters on this tournament's tables. Same gate as
-# display config, and likewise no archive check: a filter is a way of reading
+# display config plus manage_tournament for the audit log, and likewise no archive check: a filter is a way of reading
 # the data, not the data.
 router = APIRouter(prefix="/tournaments/{tournament_id}/saved-filters", tags=["tournaments"])
 
@@ -52,7 +53,9 @@ def list_my_saved_filters(
     tournament_id: int,
     surface: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS)),
+    current_user: User = Depends(
+        require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS, MANAGE_TOURNAMENT)
+    ),
 ):
     get_tournament(tournament_id, db)
     return list_saved_filters(db, current_user.id, tournament_id, surface)
@@ -63,7 +66,9 @@ def create_my_saved_filter(
     tournament_id: int,
     payload: SavedFilterCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS)),
+    current_user: User = Depends(
+        require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS, MANAGE_TOURNAMENT)
+    ),
 ):
     get_tournament(tournament_id, db)
     _require_membership(db, tournament_id, current_user)
@@ -79,7 +84,9 @@ def update_my_saved_filter(
     saved_id: int,
     payload: SavedFilterUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS)),
+    current_user: User = Depends(
+        require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS, MANAGE_TOURNAMENT)
+    ),
 ):
     get_tournament(tournament_id, db)
     saved = get_saved_filter_or_404(db, saved_id, current_user.id, tournament_id)
@@ -93,7 +100,9 @@ def delete_my_saved_filter(
     tournament_id: int,
     saved_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS)),
+    current_user: User = Depends(
+        require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS, MANAGE_TOURNAMENT)
+    ),
 ):
     get_tournament(tournament_id, db)
     db.delete(get_saved_filter_or_404(db, saved_id, current_user.id, tournament_id))

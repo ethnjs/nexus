@@ -9,6 +9,13 @@ from app.core.field_selection import validate_requested
 from app.core.form import remove_event_from_options
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
 from app.core.tournament.assignments import detach_shifts_from_assignments
+from app.core.tournament.audit import (
+    EVENT_CREATED,
+    EVENT_DELETED,
+    EVENT_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.event_fields import dump_exclude, field_selection, loader_options
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
@@ -34,6 +41,7 @@ from app.models.models import (
     TournamentTrackAssignment,
     User,
 )
+from app.schemas.tournament.building import sorted_rooms
 from app.schemas.tournament.event import (
     EventCreate,
     EventLoadDefaultsResponse,
@@ -321,6 +329,52 @@ def _validate_need_roles(
         )
 
 
+def _audit_fields(event: TournamentEvent) -> tuple[dict, dict[str, dict]]:
+    """The event's editable fields as an audit entry records them, with names for ids, and the
+    same for each track it runs on, by track name. The event must be flushed."""
+    fields = {
+        "name": event.display_name,
+        "division": event.division,
+        "event_type": event.event_type,
+        "format": event.format,
+        "has_impound": event.has_impound,
+        "has_self_schedule": event.has_self_schedule,
+        "catalog_event": event.event.name if event.event else None,
+        "tracks": sorted(detail.track.name for detail in event.track_details),
+        "shifts": [{"label": shift.label, "track": shift.track.name} for shift in event.shifts],
+    }
+    by_track = {
+        detail.track.name: {
+            "building": detail.building.name if detail.building else None,
+            "rooms": [room.name for room in sorted_rooms(detail.rooms)],
+            "floor": detail.floor,
+            "needs": sorted(f"{need.count} {need.role.label}" for need in detail.needs),
+            "over_18_needed": detail.over_18_needed,
+            "over_21_needed": detail.over_21_needed,
+        }
+        for detail in event.track_details
+    }
+    return fields, by_track
+
+
+# What an event has on a track it isn't on, or was only just added to.
+_UNPLACED = {"rooms": [], "needs": []}
+
+
+def _log_event(
+    db: Session, tournament_id: int, actor: User, action: str, event: TournamentEvent, **extra
+) -> None:
+    log_action(
+        db,
+        tournament_id,
+        actor.id,
+        action,
+        target_type="event",
+        target_id=event.id,
+        extra_data={"name": event.display_name, "division": event.division, **extra},
+    )
+
+
 # ---------------------------------------------------------------------------
 # GET /tournaments/{tournament_id}/events/ — manage_events, or any member
 # with ?public=true
@@ -442,6 +496,8 @@ def create_event(
         _keep_on_sole_track(db, event, tournament_id)
         if event.track_details:
             mark_servers(db, tournament_id, "structure")
+        db.flush()
+        _log_event(db, tournament_id, current_user, EVENT_CREATED, event, source="manual")
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -468,6 +524,7 @@ def update_event(
     require_not_archived(tournament)
 
     event = get_scoped_or_404(db, TournamentEvent, event_id, tournament_id, "Event")
+    before, before_by_track = _audit_fields(event)
     # Read before any change: dropping a track cascades its assignments on flush.
     tracks_before = {detail.track_id for detail in event.track_details}
     staff_before = [
@@ -509,6 +566,18 @@ def update_event(
         # Shifts can add tracks too, so compare the sets rather than check for track_details.
         if relaid or payload.track_details is not None or tracks_after != tracks_before:
             mark_servers(db, tournament_id, "structure")
+        db.flush()
+        # Still the old catalog event when event_id changed.
+        db.expire(event, ["event"])
+        after, after_by_track = _audit_fields(event)
+        changes = changed_fields(before, after)
+        for track_name, fields in after_by_track.items():
+            changes += [
+                {**change, "track": track_name}
+                for change in changed_fields(before_by_track.get(track_name, _UNPLACED), fields)
+            ]
+        if changes:
+            _log_event(db, tournament_id, current_user, EVENT_UPDATED, event, changes=changes)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -538,6 +607,7 @@ def delete_event(
     mark_event_staff(db, tournament_id, event.id)
     mark_servers(db, tournament_id, "structure")
     remove_event_from_options(db, tournament_id, event.id)
+    _log_event(db, tournament_id, current_user, EVENT_DELETED, event)
     db.delete(event)
     db.commit()
 
@@ -615,6 +685,9 @@ def load_default_events(
 
     if sole_track is not None and created:
         mark_servers(db, tournament_id, "structure", track_id=sole_track.id)
+    db.flush()
+    for event in created:
+        _log_event(db, tournament_id, current_user, EVENT_CREATED, event, source="season")
     db.commit()
     for event in created:
         db.refresh(event)

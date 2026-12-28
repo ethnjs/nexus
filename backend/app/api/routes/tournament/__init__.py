@@ -12,7 +12,13 @@ from app.core.email_codes import require_recent_code
 from app.core.tournament import get_tournament as fetch_tournament
 from app.core.tournament import require_not_archived, tournament_counts
 from app.core.tournament.archive import archive_tournament as apply_archive
-from app.core.tournament.audit import OWNERSHIP_TRANSFERRED, TOURNAMENT_UNARCHIVED, log_action
+from app.core.tournament.audit import (
+    OWNERSHIP_TRANSFERRED,
+    TOURNAMENT_UNARCHIVED,
+    TOURNAMENT_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.memberships import has_any_membership
 from app.core.tournament.permissions import (
     MANAGE_TOURNAMENT,
@@ -168,11 +174,22 @@ def update_tournament(
     # rather than being silently dropped as "not sent".
     update_data = payload.model_dump(exclude_unset=True)
 
+    changes = changed_fields({f: getattr(tournament, f) for f in update_data}, update_data)
     for field, value in update_data.items():
         setattr(tournament, field, value)
     # A renamed simple tournament renames its one track with it.
     if "name" in update_data or "short_name" in update_data:
         sync_sole_track_name(db, tournament)
+    if changes:
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            TOURNAMENT_UPDATED,
+            target_type="tournament",
+            target_id=tournament_id,
+            extra_data={"changes": changes},
+        )
 
     try:
         db.commit()

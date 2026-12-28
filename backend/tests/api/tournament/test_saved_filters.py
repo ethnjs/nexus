@@ -1,7 +1,7 @@
 """Tests for /tournaments/{tournament_id}/saved-filters/
 (app/api/routes/tournament/saved_filters.py)."""
 
-from app.models.models import SavedFilter
+from app.models.models import SavedFilter, TournamentRole
 from tests.conftest import grant_role, login
 
 FILTER = {
@@ -185,7 +185,34 @@ def test_filter_from_another_tournament_is_404(
     assert client.delete(_url(td_tournament.id, saved["id"])).status_code == 404
 
 
-def test_requires_manage_members_or_events(client, td_user, other_tournament, db):
+def test_requires_a_permission_that_shows_a_filtered_table(client, td_user, other_tournament, db):
     grant_role(db, other_tournament, td_user, "Volunteer")
     login(client, "td@test.com", "tdpass")
     assert client.get(_url(other_tournament.id)).status_code == 403
+
+
+def test_manage_tournament_alone_can_save_an_audit_log_filter(
+    client, td_user, other_tournament, db
+):
+    role = TournamentRole(
+        tournament_id=other_tournament.id,
+        label="Auditor",
+        rank=900,
+        permissions=["manage_tournament"],
+    )
+    db.add(role)
+    db.commit()
+    grant_role(db, other_tournament, td_user, "Auditor")
+    login(client, "td@test.com", "tdpass")
+    failed = {
+        "op": "and",
+        "conditions": [{"field": "status", "op": "any_of", "values": ["failed"]}],
+    }
+
+    _create(client, other_tournament.id, surface="audit_log_emails", filter=failed)
+
+    # The Activity tab has no status.
+    response = client.post(
+        _url(other_tournament.id), json={"surface": "audit_log", "name": "x", "filter": failed}
+    )
+    assert response.status_code == 422

@@ -7,6 +7,16 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.discord.marks import mark_servers
 from app.core.tournament import get_scoped_or_404, get_tournament, require_not_archived
+from app.core.tournament.audit import (
+    BUILDING_CREATED,
+    BUILDING_DELETED,
+    BUILDING_UPDATED,
+    ROOM_CREATED,
+    ROOM_DELETED,
+    ROOM_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
@@ -33,6 +43,14 @@ from app.schemas.tournament.building import (
 )
 
 router = APIRouter(prefix="/tournaments/{tournament_id}/buildings", tags=["tournaments"])
+
+
+def _audit_fields(building: TournamentBuilding) -> dict:
+    return {
+        "name": building.name,
+        "short_name": building.short_name,
+        "tracks": sorted(track.name for track in building.tracks),
+    }
 
 
 def _name_taken(
@@ -160,6 +178,16 @@ def create_building(
     building.tracks = _resolve_tracks(db, tournament_id, payload.track_ids)
     try:
         db.add(building)
+        db.flush()
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            BUILDING_CREATED,
+            target_type="building",
+            target_id=building.id,
+            extra_data={"name": building.name, "tracks": _audit_fields(building)["tracks"]},
+        )
         mark_servers(db, tournament_id, "structure")
         db.commit()
         db.refresh(building)
@@ -189,6 +217,7 @@ def update_building(
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
     building = get_scoped_or_404(db, TournamentBuilding, building_id, tournament_id, "Building")
+    before = _audit_fields(building)
 
     updates = payload.model_dump(exclude_unset=True)
     if "name" in updates and _name_taken(
@@ -220,6 +249,17 @@ def update_building(
             )
         building.tracks = resolved
 
+    changes = changed_fields(before, _audit_fields(building))
+    if changes:
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            BUILDING_UPDATED,
+            target_type="building",
+            target_id=building.id,
+            extra_data={"name": building.name, "changes": changes},
+        )
     try:
         mark_servers(db, tournament_id, "structure")
         db.commit()
@@ -259,6 +299,19 @@ def delete_building(
     for placement in placements:
         placement.floor = None
     cleared = len(placements)
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        BUILDING_DELETED,
+        target_type="building",
+        target_id=building.id,
+        extra_data={
+            "name": building.name,
+            "rooms": len(building.rooms),
+            "locations_cleared": cleared,
+        },
+    )
     db.delete(building)
     mark_servers(db, tournament_id, "structure")
     db.commit()
@@ -304,10 +357,20 @@ def create_rooms(
     building = get_scoped_or_404(db, TournamentBuilding, building_id, tournament_id, "Building")
 
     existing = {room.name.lower() for room in building.rooms}
-    for name in payload.names:
-        if name.lower() not in existing:
-            building.rooms.append(TournamentRoom(name=name))
+    added = [TournamentRoom(name=name) for name in payload.names if name.lower() not in existing]
+    building.rooms.extend(added)
     try:
+        db.flush()
+        for room in added:
+            log_action(
+                db,
+                tournament_id,
+                current_user.id,
+                ROOM_CREATED,
+                target_type="room",
+                target_id=room.id,
+                extra_data={"name": room.name, "building": building.name},
+            )
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -345,9 +408,21 @@ def update_room(
             status_code=status.HTTP_409_CONFLICT,
             detail="This building already has a room with this name",
         )
+    before = {"name": room.name, "floor": room.floor}
     for field, value in updates.items():
         setattr(room, field, value)
 
+    changes = changed_fields(before, {"name": room.name, "floor": room.floor})
+    if changes:
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            ROOM_UPDATED,
+            target_type="room",
+            target_id=room.id,
+            extra_data={"name": room.name, "building": building.name, "changes": changes},
+        )
     try:
         mark_servers(db, tournament_id, "structure")
         db.commit()
@@ -386,6 +461,15 @@ def delete_room(
     for placement in placements:
         if len(placement.rooms) == 1:
             placement.floor = None
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        ROOM_DELETED,
+        target_type="room",
+        target_id=room.id,
+        extra_data={"name": room.name, "building": building.name},
+    )
     db.delete(room)
     mark_servers(db, tournament_id, "structure")
     db.commit()

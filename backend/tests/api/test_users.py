@@ -376,7 +376,12 @@ class TestAdminDeleteUser:
     def test_deletes_form_responses(self, client, admin_user, td_tournament, db):
         """Used to 500: the ORM nulled the response's owner instead of letting
         the DB cascade it."""
-        from app.models.models import Form, FormResponse
+        from app.core.tournament.audit import (
+            FORM_RESPONSE_SUBMITTED,
+            FORM_RESPONSE_UPDATED,
+            log_action,
+        )
+        from app.models.models import AuditLogEntry, Form, FormResponse
 
         alice = _db_user(db)
         grant_role(db, td_tournament, alice, "Volunteer")
@@ -390,11 +395,15 @@ class TestAdminDeleteUser:
         db.add(form)
         db.flush()
         db.add(form_response(db, form, alice.id))
+        log_action(db, td_tournament.id, alice.id, FORM_RESPONSE_SUBMITTED)
+        log_action(db, td_tournament.id, alice.id, FORM_RESPONSE_UPDATED)
         db.commit()
 
         login(client, "admin@test.com", "adminpass")
         assert client.delete(f"/admin/users/{alice.id}/").status_code == 204
         db.expire_all()
+        # The entry holding their answers goes with the response.
+        assert [e.action for e in db.query(AuditLogEntry)] == [FORM_RESPONSE_SUBMITTED]
         assert db.query(FormResponse).filter(FormResponse.form_id == form.id).count() == 0
         assert db.query(Form).filter(Form.id == form.id).first() is not None
 

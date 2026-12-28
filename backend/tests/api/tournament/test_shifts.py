@@ -4,6 +4,7 @@ and event/shift attach-detach."""
 from datetime import UTC, date, datetime, timedelta
 
 from app.models.models import (
+    AuditLogEntry,
     Form,
     FormField,
     TournamentMembership,
@@ -869,3 +870,41 @@ def test_track_with_events_cannot_be_deleted(client, td_user, td_tournament):
     response = client.delete(f"/tournaments/{td_tournament.id}/tracks/{track['id']}/")
     assert response.json()["purged"] is False
     assert response.json()["blocked_by"] == ["1 event(s)"]
+
+
+def test_shift_changes_are_logged(client, td_user, td_tournament, db):
+    login(client, "td@test.com", "tdpass")
+    shift = _make_shift(client, td_tournament.id).json()
+    url = f"/tournaments/{td_tournament.id}/shifts/{shift['id']}/"
+    # Unchanged, though the end is written in another offset.
+    client.patch(url, json={"label": "Shift 1", "end": EVENT_DATE + "T05:00:00-07:00"})
+    client.patch(url, json={"label": "Morning", "end": EVENT_DATE + "T13:00:00Z"})
+    client.delete(url)
+
+    entries = db.query(AuditLogEntry).order_by(AuditLogEntry.id).all()
+    start, end = f"{EVENT_DATE}T08:00:00+00:00", f"{EVENT_DATE}T12:00:00+00:00"
+    later = f"{EVENT_DATE}T13:00:00+00:00"
+    assert [(e.action, e.target_id, e.extra_data) for e in entries] == [
+        (
+            "shift_created",
+            shift["id"],
+            {"label": "Shift 1", "track": "Main", "start": start, "end": end},
+        ),
+        (
+            "shift_updated",
+            shift["id"],
+            {
+                "label": "Morning",
+                "track": "Main",
+                "changes": [
+                    {"field": "label", "old": "Shift 1", "new": "Morning"},
+                    {"field": "end", "old": end, "new": later},
+                ],
+            },
+        ),
+        (
+            "shift_deleted",
+            shift["id"],
+            {"label": "Morning", "track": "Main", "start": start, "end": later},
+        ),
+    ]

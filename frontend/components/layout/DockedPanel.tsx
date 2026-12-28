@@ -62,6 +62,7 @@ export function DockedPanel({
         // Fixed px (not 100%) so the content doesn't reflow while the slot
         // animates its width open/closed around it.
         width,
+        maxWidth: "100%",
         flexShrink: 0,
         height: "100%",
         display: "flex",

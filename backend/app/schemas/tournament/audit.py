@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -45,6 +46,38 @@ class AuditLogActor(BaseModel):
     # Total entries this actor has in this tournament's log — lets the
     # "Filter by User" dropdown sort most-active first.
     count: int
+
+
+class TournamentEmailRead(BaseModel):
+    """An email the tournament sent someone: an invite code, or an invitation to a pending member."""
+
+    # None on some older invitations, which didn't record it.
+    email: str | None
+    # The recipient's name as entered; None for an invite code, which is sent to a bare address.
+    name: str | None = None
+    # What it was for: an invite code, or an invitation from an import, from the members page, or
+    # from switching a guest to pending.
+    purpose: Literal["join_code", "import", "members", "switch"]
+    # "sent" means the email provider accepted it. Emails sent before reports were linked to them
+    # stay "sent" even if they bounced.
+    status: Literal["queued", "sent", "failed", "bounced", "complained"]
+    sender: PersonRefResponse
+    # Copied when the email was sent, so it survives the sender's account being deleted.
+    sender_name: str | None = None
+    # When it was sent or failed, or queued if it's still waiting.
+    at: datetime
+    # For an invite code.
+    join_code: str | None = None
+    join_code_label: str | None = None
+    # For an import.
+    form_name: str | None = None
+
+
+class TournamentEmailPage(BaseModel):
+    # May run past the limit: an older entry can hold several recipients.
+    items: list[TournamentEmailRead]
+    # Pass back as ?before= to fetch the next page. None means no more results.
+    next_before: str | None = None
 
 
 class DataExportLog(BaseModel):

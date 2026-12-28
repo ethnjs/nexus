@@ -5,17 +5,18 @@ interface AvatarCircleUser {
   last_name?: string | null;
 }
 
-export type AvatarCircleSize = "xs" | "sm" | "md" | "lg";
+export type AvatarCircleSize = "2xs" | "xs" | "sm" | "md" | "lg";
 
 interface AvatarCircleProps {
   user: AvatarCircleUser;
-  /** Named size (matches the app's xs/sm/md/lg height scale) or a raw pixel value. */
+  /** Named size (the app's xs/sm/md/lg height scale, plus 2xs to sit in a line of text) or a raw pixel value. */
   size?: AvatarCircleSize | number;
 }
 
 // Matches Button/Input/Dropdown's height scale — box size in px, plus a font
 // size tuned per box (not a flat multiplier, which reads too large at xs/sm).
 const SIZE_MAP: Record<AvatarCircleSize, { box: number; font: number }> = {
+  "2xs": { box: 20, font: 8 },
   xs: { box: 26, font: 10 },
   sm: { box: 28, font: 11 },
   md: { box: 36, font: 13 },

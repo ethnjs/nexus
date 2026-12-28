@@ -1,3 +1,5 @@
+import { deviceTimeZone } from "@/lib/timeFormat";
+
 const VIA_PROXY = !process.env.NEXT_PUBLIC_API_URL;
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api/proxy";
 
@@ -1837,19 +1839,6 @@ export interface InviteEmailResponse {
   failed: string[];
 }
 
-export interface InviteEmailRecipient {
-  email: string;
-  // "sent" means the email provider accepted it, not that it was delivered.
-  status: "queued" | "sent" | "failed";
-  join_code_id: number | null;
-  join_code: string | null;
-  label: string | null;
-  invite_creator: PersonRef | null;
-  sender: PersonRef;
-  sender_name: string | null;
-  sent_at: string;
-}
-
 // -------------------------------------------------------------------------
 // Discord — per-track server links, under /tournaments/{id}/tracks/{track_id}/discord/
 // -------------------------------------------------------------------------
@@ -1934,8 +1923,6 @@ export const invitesApi = {
     api.post<InviteEmailResponse>(`/tournaments/${tournamentId}/join-codes/${id}/emails/`, {
       emails,
     }),
-  listEmails: (tournamentId: number) =>
-    api.get<InviteEmailRecipient[]>(`/tournaments/${tournamentId}/join-codes/emails/`),
 };
 
 // -------------------------------------------------------------------------
@@ -1983,8 +1970,32 @@ export interface AuditLogParams {
   target_type?: string;
   target_id?: number;
   actor_id?: number;
+  q?: string;
+  filter?: FilterGroup;
   since?: string;
   until?: string;
+}
+
+// Matches TournamentEmailRead: an invite code or a member invitation the tournament emailed.
+export interface TournamentEmail {
+  // Null on some older invitations, which didn't record it.
+  email: string | null;
+  name: string | null;
+  purpose: "join_code" | "import" | "members" | "switch";
+  // "sent" means the email provider accepted it, not that it was delivered.
+  status: "queued" | "sent" | "failed" | "bounced" | "complained";
+  sender: PersonRef;
+  sender_name: string | null;
+  // When it was sent or failed, or queued if it's still waiting.
+  at: string;
+  join_code: string | null;
+  join_code_label: string | null;
+  form_name: string | null;
+}
+
+export interface TournamentEmailPage {
+  items: TournamentEmail[];
+  next_before: string | null;
 }
 
 // Matches DataExportLog: an export the browser just copied or downloaded.
@@ -1998,6 +2009,13 @@ export interface DataExportLog {
   columns?: string[];
 }
 
+/** Adds an audit log filter, whose days are the viewer's, as the log's times are. */
+function setAuditFilter(qs: URLSearchParams, filter: FilterGroup | undefined) {
+  if (!filter || filter.conditions.length === 0) return;
+  qs.set("filter", JSON.stringify(filter));
+  qs.set("time_zone", deviceTimeZone());
+}
+
 export const auditLogApi = {
   list: (tournamentId: number, params: AuditLogParams = {}) => {
     const qs = new URLSearchParams();
@@ -2007,12 +2025,26 @@ export const auditLogApi = {
     if (params.target_type) qs.set("target_type", params.target_type);
     if (params.target_id !== undefined) qs.set("target_id", String(params.target_id));
     if (params.actor_id !== undefined) qs.set("actor_id", String(params.actor_id));
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
     if (params.since) qs.set("since", params.since);
     if (params.until) qs.set("until", params.until);
     return api.get<AuditLogPage>(`/tournaments/${tournamentId}/audit-log/?${qs.toString()}`);
   },
   actors: (tournamentId: number) =>
     api.get<AuditLogActor[]>(`/tournaments/${tournamentId}/audit-log/actors/`),
+  emails: (
+    tournamentId: number,
+    params: { limit: number; before?: string; q?: string; filter?: FilterGroup },
+  ) => {
+    const qs = new URLSearchParams({ limit: String(params.limit) });
+    if (params.before) qs.set("before", params.before);
+    if (params.q) qs.set("q", params.q);
+    setAuditFilter(qs, params.filter);
+    return api.get<TournamentEmailPage>(
+      `/tournaments/${tournamentId}/audit-log/emails/?${qs.toString()}`,
+    );
+  },
   logExport: (tournamentId: number, data: DataExportLog) =>
     api.post<void>(`/tournaments/${tournamentId}/audit-log/exports/`, data),
 };

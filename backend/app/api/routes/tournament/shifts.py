@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,13 @@ from app.core.tournament import (
     tournament_local_date,
 )
 from app.core.tournament.assignments import detach_shifts_from_assignments
+from app.core.tournament.audit import (
+    SHIFT_CREATED,
+    SHIFT_DELETED,
+    SHIFT_UPDATED,
+    changed_fields,
+    log_action,
+)
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     require_membership,
@@ -192,6 +201,15 @@ def _validate_track_bounds(shift: TournamentShift, track: TournamentTrack, tourn
         )
 
 
+def _audit_fields(shift: TournamentShift, track: TournamentTrack) -> dict:
+    return {
+        "label": shift.label,
+        "track": track.name,
+        "start": shift.start.astimezone(UTC).isoformat(),
+        "end": shift.end.astimezone(UTC).isoformat(),
+    }
+
+
 # ---------------------------------------------------------------------------
 # POST /tournaments/{tournament_id}/shifts/ — manage_events
 # ---------------------------------------------------------------------------
@@ -215,6 +233,16 @@ def create_shift(
     _validate_track_bounds(shift, track, tournament)
     db.add(shift)
     try:
+        db.flush()
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            SHIFT_CREATED,
+            target_type="shift",
+            target_id=shift.id,
+            extra_data=_audit_fields(shift, track),
+        )
         db.commit()
         db.refresh(shift)
     except IntegrityError:
@@ -242,6 +270,7 @@ def update_shift(
 
     shift = get_scoped_or_404(db, TournamentShift, shift_id, tournament_id, "Shift")
     previous_track_id = shift.track_id
+    before = _audit_fields(shift, shift.track)
 
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(shift, field, value)
@@ -265,6 +294,18 @@ def update_shift(
     lock_events(db, [event.id for event in events])
     for event in events:
         require_no_overlap(event.shifts, event)
+
+    changes = changed_fields(before, _audit_fields(shift, track))
+    if changes:
+        log_action(
+            db,
+            tournament_id,
+            current_user.id,
+            SHIFT_UPDATED,
+            target_type="shift",
+            target_id=shift.id,
+            extra_data={"label": shift.label, "track": track.name, "changes": changes},
+        )
 
     # Moving the shift off a track may have cleared the last reference
     # keeping a pending-delete track alive. Same transaction as the move, so a
@@ -306,6 +347,15 @@ def delete_shift(
         detach_shifts_from_assignments(db, event.id, {shift.id})
     remove_shift_from_options(db, tournament_id, shift.id)
 
+    log_action(
+        db,
+        tournament_id,
+        current_user.id,
+        SHIFT_DELETED,
+        target_type="shift",
+        target_id=shift.id,
+        extra_data=_audit_fields(shift, shift.track),
+    )
     db.delete(shift)
     db.flush()
     # That may have been the track's last shift — see the PATCH above.
