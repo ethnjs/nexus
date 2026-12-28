@@ -4,6 +4,7 @@ interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   locked?: boolean;
+  ariaLabel?: string;
 }
 
 // Geometry as constants so the knob stays centred by construction rather
@@ -22,12 +23,13 @@ const TRACK_H = 20;
 const KNOB = 16;
 const INSET = (TRACK_H - KNOB) / 2;
 
-export function Switch({ checked, onChange, locked = false }: SwitchProps) {
+export function Switch({ checked, onChange, locked = false, ariaLabel }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
       disabled={locked}
       onClick={() => onChange(!checked)}
       style={{

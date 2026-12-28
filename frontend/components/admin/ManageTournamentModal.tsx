@@ -88,7 +88,7 @@ export function ManageTournamentModal({
                   : "Only verified tournaments can send email or invite people from imports."}
             </span>
           </div>
-          <Switch checked={verified} onChange={setVerified} locked={saving} />
+          <Switch checked={verified} onChange={setVerified} locked={saving} ariaLabel="Verified" />
         </div>
 
         <Input
