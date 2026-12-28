@@ -21,13 +21,19 @@ export function AllowEmailModal({
       variant="primary"
       confirmLabel="Allow email"
       description={
-        <>
-          {reason === "complaint"
-            ? "This address marked a NEXUS email as spam, so invites to it are skipped."
-            : "Email to this address bounced, so NEXUS stopped sending to it."}{" "}
-          Only allow it again once <strong>{email}</strong> is confirmed to work. If it bounces
-          again, it&apos;s blocked again.
-        </>
+        reason === "complaint" ? (
+          <>
+            This address marked a NEXUS email as spam, so invites to it are skipped. Only allow it
+            again if <strong>{email}</strong> wants email from NEXUS. If it&apos;s reported as spam
+            again, it&apos;s blocked again.
+          </>
+        ) : (
+          <>
+            Email to this address bounced, so NEXUS stopped sending to it. Only allow it again once{" "}
+            <strong>{email}</strong> is confirmed to work. If it bounces again, it&apos;s blocked
+            again.
+          </>
+        )
       }
       onConfirm={() => run(`Email allowed for ${email}`, onAllow)}
       onClose={onClose}
