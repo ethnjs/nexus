@@ -88,11 +88,17 @@
 /* The rail carries the wordmark, except where it's a closed drawer (Sidebar.module.css). */
 .wordmarkMobileOnly {
   display: none;
+  opacity: 0;
+  /* Fades out when the dashboard's rail arrives and takes the wordmark over. */
+  transition:
+    opacity 150ms ease,
+    display 150ms allow-discrete;
 }
 
 @media (max-width: 640px), (hover: none) {
   .wordmarkMobileOnly {
     display: inline;
+    opacity: 1;
   }
 }
 

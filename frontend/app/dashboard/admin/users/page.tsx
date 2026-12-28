@@ -627,7 +627,9 @@ export default function AdminUsersPage() {
             style={{ gridTemplateColumns: COLUMNS, minWidth: `${MIN_TABLE_WIDTH}px` }}
           >
             <div ref={stickyHeader} className={table.header}>
-              <span>Name</span>
+              <span>
+                Users — {isFiltered ? `${visible.length} of ${users.length}` : users.length}
+              </span>
               <span>Email</span>
               <span>Phone</span>
               <span>Discord</span>

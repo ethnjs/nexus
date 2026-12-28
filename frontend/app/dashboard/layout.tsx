@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { LayoutPanelSlot } from "@/components/layout/LayoutPanelSlot";
 import styles from "@/components/layout/Shell.module.css";
@@ -24,6 +24,15 @@ import { NavDrawerProvider } from "@/lib/useNavDrawer";
  */
 export default function DashboardLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+
+  if (pathname.startsWith("/dashboard/tournaments/")) {
+    return <>{children}</>;
+  }
+
+  return <DashboardShell>{children}</DashboardShell>;
+}
+
+function DashboardShell({ children }: { children: ReactNode }) {
   const { user } = useAuth();
 
   // AdminSidebar's only non-admin entry is Home, which on /dashboard is the
@@ -31,21 +40,18 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
   // (or a drawer) holding one dead link. Drop it entirely and let the Topbar
   // wordmark be the way back. Admins still get the platform areas.
   //
-  // `user` is null until useAuth's fetch lands, so this starts false and an
-  // admin sees the rail appear a beat late. That's the right way round: the
-  // common case renders correctly straight away.
+  // `user` is null until useAuth's fetch lands, so on a fresh load this starts
+  // false and the rail slides in for an admin once it's known.
   const showRail = user?.role === "admin";
-
-  if (pathname.startsWith("/dashboard/tournaments/")) {
-    return <>{children}</>;
-  }
+  // False when the user was already known, as when coming back from a tournament.
+  const [railEntering] = useState(!showRail);
 
   return (
     // Above the shell so the Topbar's drawer toggle and the rail it opens
     // share one state — they're siblings inside it.
     <NavDrawerProvider>
       <LayoutPanelProvider>
-        <div className={styles.shell}>
+        <div className={railEntering ? `${styles.shell} ${styles.railEntering}` : styles.shell}>
           {showRail && <AdminSidebar />}
           <div className={showRail ? styles.column : `${styles.column} ${styles.columnBare}`}>
             {/* With no rail, the bar is the only thing carrying the wordmark. */}

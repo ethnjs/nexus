@@ -34,6 +34,23 @@
   --sidebar-offset: calc(192px - 52px);
 }
 
+/* The rail arrived after the page, once the user turned out to be an admin. */
+@media (min-width: 641px) and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .railEntering > aside {
+    animation: rail-enter 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  .railEntering > .column {
+    transition: margin-left 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+}
+
+@keyframes rail-enter {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
 /* No rail rendered at all — see the dashboard layout's admin check. */
 .columnBare {
   margin-left: 0;
