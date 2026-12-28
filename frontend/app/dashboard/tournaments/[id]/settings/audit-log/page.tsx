@@ -185,6 +185,7 @@ export default function AuditLogSettingsPage() {
   useEffect(() => {
     if (!canViewAuditLog) return;
     const id = ++loadId.current;
+    setNextBeforeId(null);
     setLoadError(null);
     loadMoreRows(
       { items: [], next_before_id: null },

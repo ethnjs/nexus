@@ -60,6 +60,7 @@ from app.core.security_log import (
     log_admin_action,
     log_security_action,
 )
+from app.core.tournament.audit import delete_answer_edits
 from app.core.universities import suggest_university
 from app.core.user_emails import (
     close_codes_and_links,
@@ -371,6 +372,7 @@ def admin_delete_user(
         log_admin_action(db, user, ACCOUNT_DELETED, client=client, session=session)
     # Before the cascade removes the Discord link that names their account.
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
 
@@ -712,6 +714,7 @@ def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
     erase_security_log(db, user)
     erase_emails_to(db, user)
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
     return _under_minimum_age_response("We can't create an account for you.")
@@ -806,6 +809,7 @@ def delete_me(
 
     log_security_action(db, user, ACCOUNT_DELETED, client=client)
     mark_user_everywhere(db, user.id)
+    delete_answer_edits(db, user.id)
     db.delete(user)
     db.commit()
 

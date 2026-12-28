@@ -123,6 +123,7 @@ export function EmailsTab({
 
   useEffect(() => {
     const id = ++loadId.current;
+    setNextBefore(null);
     setError(null);
     auditLogApi
       .emails(tournamentId, { limit: PAGE_SIZE, q: query, filter })

@@ -5,6 +5,10 @@ cross-tournament, not chapter-wide (tournaments don't live inside chapters).
 
 from __future__ import annotations
 
+import re
+from typing import Any
+
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app.models.models import AuditLogEntry, User
@@ -154,6 +158,31 @@ def changed_fields(before: dict, after: dict) -> list[dict]:
     ]
 
 
+# `json` stores these, but casting them to `jsonb`, as searching the log does, fails.
+_NOT_JSONB = re.compile("[\x00\ud800-\udfff]")
+
+
+def _jsonb_safe(value: Any) -> Any:
+    if isinstance(value, str):
+        return _NOT_JSONB.sub("", value)
+    if isinstance(value, dict):
+        return {key: _jsonb_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_jsonb_safe(item) for item in value]
+    return value
+
+
+def delete_answer_edits(db: Session, user_id: int, tournament_id: int | None = None) -> None:
+    """Deletes the entries holding the old and new form answers `user_id` gave, in one
+    tournament or in all of them, for when their responses are deleted. Does not commit."""
+    entries = delete(AuditLogEntry).where(
+        AuditLogEntry.actor_id == user_id, AuditLogEntry.action == FORM_RESPONSE_UPDATED
+    )
+    if tournament_id is not None:
+        entries = entries.where(AuditLogEntry.tournament_id == tournament_id)
+    db.execute(entries)
+
+
 def log_action(
     db: Session,
     tournament_id: int,
@@ -175,7 +204,7 @@ def log_action(
         action=action,
         target_type=target_type,
         target_id=target_id,
-        extra_data=extra_data,
+        extra_data=_jsonb_safe(extra_data),
     )
     db.add(entry)
     return entry
