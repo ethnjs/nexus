@@ -24,10 +24,12 @@ from sqlalchemy import (
     event,
     func,
     or_,
+    select,
     text,
 )
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship, selectinload, validates
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from app.core.age import meets_age_requirement
 from app.core.rooms import derived_floor, room_sort_key
@@ -74,9 +76,13 @@ class UserSession(Base):
     last_active_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Last time this session proved inbox access with a code. Null for sessions
-    # created before codes existed, so those need step-up for a sensitive action.
+    # Last time this session entered a step-up code, which only the primary address is sent.
+    # Signing in leaves it null.
     code_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The invitation link this sign-in came from, set only when its code went to the primary.
+    invitation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("verification_tokens.id", ondelete="SET NULL")
+    )
 
     user: Mapped["User"] = relationship("User")
 
@@ -91,7 +97,9 @@ class EmailCode(Base):
     __tablename__ = "email_codes"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    purpose: Mapped[str] = mapped_column(String(16))  # sign_in, sign_up, step_up, admin_sign_in
+    purpose: Mapped[str] = mapped_column(
+        String(16)
+    )  # sign_in, sign_up, step_up, add_email, invitation, admin_sign_in
     user_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
@@ -110,6 +118,10 @@ class EmailCode(Base):
     issued_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id", ondelete="SET NULL")
     )
+    # sign_in and invitation: the invitation link it was started from.
+    invitation_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("verification_tokens.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -117,10 +129,9 @@ class EmailCode(Base):
 
 
 # ---------------------------------------------------------------------------
-# VerificationToken — backs email change and revert, and password reset.
+# VerificationToken — backs undoing an email change, password reset, and invitation links.
 # Only the SHA-256 hash is stored (see
-# app/core/auth.py _hash_token); raw token is emailed. new_email is set for
-# email_change* purposes only (for revert, it's the address to revert TO).
+# app/core/auth.py _hash_token); raw token is emailed.
 # ---------------------------------------------------------------------------
 class VerificationToken(Base):
     __tablename__ = "verification_tokens"
@@ -129,12 +140,18 @@ class VerificationToken(Base):
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id", ondelete="CASCADE"))
 
     token_hash: Mapped[str] = mapped_column(String(255), index=True, unique=True)
-    purpose: Mapped[str] = mapped_column(
-        String(32)
-    )  # "email_change", "password_reset", "email_change_revert"
-    new_email: Mapped[str | None] = mapped_column(
-        String(255)
-    )  # "email_change": new address. "email_change_revert": address to revert TO (old address).
+    # password_reset, email_change_revert, invitation
+    purpose: Mapped[str] = mapped_column(String(32))
+    # password_reset: the address the link was sent to, null on links from before it was stored.
+    # email_change_revert: the primary at the time of the change, where the link was sent.
+    # invitation: the invited address, on the account `user_id`.
+    new_email: Mapped[str | None] = mapped_column(String(255))
+    # email_change_revert: the change, and what the link restores (`Undo` in app/core/auth.py).
+    undo: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # invitation: what it invites them to.
+    tournament_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE")
+    )
 
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -228,6 +245,8 @@ class University(Base):
     name: Mapped[str] = mapped_column(String(255), unique=True)
     abbreviation: Mapped[str | None] = mapped_column(String(32))  # e.g. "USC", "UCLA", "UCI"
     location: Mapped[str | None] = mapped_column(String(255))  # e.g. "Los Angeles, CA"
+    # Lowercase, e.g. "ucla.edu", which covers its subdomains too. No two universities share one.
+    email_domains: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
     # Relationships — a university hosts *tracks*, not tournaments: a
     # multi-site tournament has one track per venue (see TournamentTrack).
@@ -366,7 +385,6 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
-    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(32))
     date_of_birth: Mapped[date | None] = mapped_column(Date)
     pronouns: Mapped[str | None] = mapped_column(String(100))
@@ -375,7 +393,6 @@ class User(Base):
     hashed_password: Mapped[str | None] = mapped_column(
         String(255)
     )  # null = no password; sign-in is still possible via a linked oauth identity
-    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     # TERMS_VERSION (app/core/legal.py) the user last accepted; null until they first accept.
     terms_version: Mapped[str | None] = mapped_column(String(32))
     terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -471,12 +488,43 @@ class User(Base):
     oauth_identities: Mapped[list["OAuthIdentity"]] = relationship(
         "OAuthIdentity", back_populates="user", passive_deletes=True
     )
-    email_suppression: Mapped["EmailSuppression | None"] = relationship(
-        "EmailSuppression",
-        primaryjoin="foreign(EmailSuppression.email) == func.lower(User.email)",
-        viewonly=True,
-        uselist=False,
+    # Loaded with every user, since `email` reads it.
+    emails: Mapped[list["UserEmail"]] = relationship(
+        "UserEmail",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="(UserEmail.is_primary.desc(), UserEmail.id)",
     )
+
+    @property
+    def primary_email(self) -> "UserEmail":
+        return next(row for row in self.emails if row.is_primary)
+
+    # Read-only: change it with set_primary_email (app/core/user_emails.py). A hybrid, because on
+    # a plain property `User.email == x` in a query would be False and quietly match nothing.
+    @hybrid_property
+    def email(self) -> str:
+        return self.primary_email.email
+
+    @email.inplace.expression
+    @classmethod
+    def _email_expression(cls) -> ScalarSelect[str]:
+        return (
+            select(UserEmail.email)
+            .where(UserEmail.user_id == cls.id, UserEmail.is_primary)
+            .correlate_except(UserEmail)
+            .scalar_subquery()
+        )
+
+    @property
+    def email_verified(self) -> bool:
+        return self.primary_email.verified_at is not None
+
+    @property
+    def email_suppression(self) -> "EmailSuppression | None":
+        return self.primary_email.suppression
 
     @property
     def discord_username(self) -> str | None:
@@ -492,6 +540,53 @@ class User(Base):
     @property
     def has_password(self) -> bool:
         return self.hashed_password is not None
+
+
+EmailLabel = Literal["school", "work", "personal"]
+
+
+class UserEmail(Base):
+    """One of an account's addresses. Exactly one is the primary, where NEXUS sends its email. The
+    index stops a second primary, but only the code (`new_user`) makes sure there's a first."""
+
+    __tablename__ = "user_emails"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    label: Mapped[EmailLabel | None] = mapped_column(String(16))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Null until its owner proves the inbox, and again after a permanent bounce.
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped["User"] = relationship("User", back_populates="emails")
+
+    @property
+    def verified(self) -> bool:
+        return self.verified_at is not None
+
+    @property
+    def google(self) -> bool:
+        """Whether this is the connected Google account's address."""
+        return any(
+            identity.provider == OAuthProvider.google and identity.email_at_provider == self.email
+            for identity in self.user.oauth_identities
+        )
+
+    suppression: Mapped["EmailSuppression | None"] = relationship(
+        "EmailSuppression",
+        primaryjoin="foreign(EmailSuppression.email) == UserEmail.email",
+        viewonly=True,
+        uselist=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint("email = lower(email)", name="ck_user_emails_lowercase"),
+        Index("uq_user_emails_primary", "user_id", unique=True, postgresql_where=is_primary),
+    )
 
 
 class OAuthProvider(enum.StrEnum):
@@ -857,6 +952,7 @@ class PersonAsUser(NamedTuple):
     competition_experience: tuple = ()
     volunteer_experience: tuple = ()
     memberships: tuple = ()
+    emails: tuple = ()
     discord_username: None = None
 
 

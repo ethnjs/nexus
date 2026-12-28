@@ -39,7 +39,6 @@ const ONBOARDING_EXEMPT_ROUTES = [
   "/sign-up",
   "/forgot-password",
   "/reset-password",
-  "/confirm-email-change",
   "/revert-email-change",
   "/onboarding",
   "/join",

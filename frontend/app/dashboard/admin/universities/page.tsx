@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { NewUniversityModal } from "@/components/admin/NewUniversityModal";
+import { NewUniversityModal, splitDomains } from "@/components/admin/NewUniversityModal";
 import { BulkDeleteModal } from "@/components/ui/BulkDeleteModal";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
 import table from "@/components/ui/Table.module.css";
-import { ApiError, type University, universitiesApi } from "@/lib/api";
+import { ApiError, type University, type UniversityDetail, universitiesApi } from "@/lib/api";
 import { stickyHeader } from "@/lib/stickyHeader";
 import { useActionToast } from "@/lib/useActionToast";
 
@@ -20,10 +20,11 @@ const COLUMNS = [
   "minmax(260px, 2fr)", // name
   "minmax(120px, 0.7fr)", // abbreviation
   "minmax(180px, 1.2fr)", // location
+  "minmax(180px, 1.2fr)", // email domains
   "44px", // actions — one icon button
 ].join(" ");
 
-const MIN_TABLE_WIDTH = 664;
+const MIN_TABLE_WIDTH = 860;
 
 const CELL_TEXT: React.CSSProperties = {
   fontFamily: "var(--font-sans)",
@@ -36,12 +37,13 @@ function UniversityRow({
   onSave,
   onDelete,
 }: {
-  university: University;
+  university: UniversityDetail;
   /** Rejects with the server's message, which EditableText shows under the field. */
   onSave: (patch: {
     name?: string;
     abbreviation?: string | null;
     location?: string | null;
+    email_domains?: string[];
   }) => Promise<void>;
   onDelete: () => void;
 }) {
@@ -77,6 +79,15 @@ function UniversityRow({
         onSave={(location) => onSave({ location: location || null })}
       />
 
+      <EditableText
+        value={university.email_domains.join(", ")}
+        placeholder="Add"
+        allowEmpty
+        textStyle={CELL_TEXT}
+        title="Click to edit email domains, separated by commas"
+        onSave={(domains) => onSave({ email_domains: splitDomains(domains) })}
+      />
+
       <div style={{ display: "flex", justifyContent: "center" }}>
         <Button
           type="button"
@@ -95,7 +106,7 @@ function UniversityRow({
 
 export default function AdminUniversitiesPage() {
   const run = useActionToast();
-  const [universities, setUniversities] = useState<University[] | null>(null);
+  const [universities, setUniversities] = useState<UniversityDetail[] | null>(null);
   const [loadError, setLoadError] = useState<string | undefined>(undefined);
   const [search, setSearch] = useState("");
   const [showNew, setShowNew] = useState(false);
@@ -119,7 +130,8 @@ export default function AdminUniversitiesPage() {
       (u) =>
         u.name.toLowerCase().includes(query) ||
         (u.abbreviation?.toLowerCase().includes(query) ?? false) ||
-        (u.location?.toLowerCase().includes(query) ?? false),
+        (u.location?.toLowerCase().includes(query) ?? false) ||
+        u.email_domains.some((domain) => domain.includes(query)),
     );
   }, [universities, search]);
 
@@ -131,7 +143,7 @@ export default function AdminUniversitiesPage() {
     });
   }
 
-  function handleCreated(created: University) {
+  function handleCreated(created: UniversityDetail) {
     // Inserted in name order rather than appended — the list is sorted by name
     // server-side, and a new row landing at the bottom looks like it failed.
     setUniversities((prev) =>
@@ -165,7 +177,7 @@ export default function AdminUniversitiesPage() {
       <div style={{ display: "flex", gap: "10px", alignItems: "center", marginBottom: "16px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <Input
-            placeholder="Search name, abbreviation, or location"
+            placeholder="Search name, abbreviation, location, or email domain"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onClear={() => setSearch("")}
@@ -214,6 +226,7 @@ export default function AdminUniversitiesPage() {
               <span>Name</span>
               <span>Abbreviation</span>
               <span>Location</span>
+              <span>Email Domains</span>
               <span />
             </div>
 

@@ -15,6 +15,7 @@ from pydantic import (
 
 from app.core.legal import TERMS_VERSION
 from app.core.phone import normalize_phone as _normalize_phone
+from app.models.models import EmailLabel
 from app.schemas.university import UniversityResponse
 from app.schemas.user_experience import CompetitionExperienceResponse, VolunteerExperienceResponse
 
@@ -109,7 +110,28 @@ class EmailSuppressionResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class AdminUserListResponse(AdminUserSlimResponse):
+class AdminUserEmailResponse(BaseModel):
+    id: int
+    email: str
+    label: EmailLabel | None
+    is_primary: bool
+    verified: bool
+    # It's the connected Google account's address, so removing it disconnects Google.
+    google: bool
+    suppression: EmailSuppressionResponse | None
+
+    model_config = {"from_attributes": True}
+
+
+class AdminUserEmailsResponse(AdminUserSlimResponse):
+    """An account with every address it has, the primary first. `email_suppression` is the
+    primary's."""
+
+    emails: list[AdminUserEmailResponse]
+    email_suppression: EmailSuppressionResponse | None = None
+
+
+class AdminUserListResponse(AdminUserEmailsResponse):
     """The admin users table's row: account fields plus what its affiliation,
     year level and tournament filter read."""
 
@@ -121,7 +143,6 @@ class AdminUserListResponse(AdminUserSlimResponse):
     tournament_ids: list[int] = Field(default=[], validation_alias="memberships")
     # Set by the route; the same test as the dashboard's incomplete-profile banner.
     is_profile_complete: bool = False
-    email_suppression: EmailSuppressionResponse | None = None
 
     @field_validator("tournament_ids", mode="before")
     @classmethod
@@ -218,6 +239,14 @@ def _joined(membership: Any) -> bool:
     return getattr(membership, "accepted_at", True) is not None
 
 
+class MemberEmailRead(BaseModel):
+    email: str
+    label: EmailLabel | None
+    is_primary: bool
+
+    model_config = {"from_attributes": True}
+
+
 class MemberUserRead(UserFullResponse):
     """A member's user as staff see them. For a guest or pending member it's built from what
     staff or an import entered (PersonAsUser): no account id, maybe no email, and experience as
@@ -225,9 +254,17 @@ class MemberUserRead(UserFullResponse):
 
     id: int | None  # ty: ignore[incompatible-attribute-override]
     email: EmailStr | None = None  # ty: ignore[incompatible-attribute-override]
+    # The account's addresses, the primary first, without unverified extras, which may not be
+    # theirs. Empty for a guest or pending member, who has only the entered `email`.
+    emails: list[MemberEmailRead] = []
     discord_username: str | None = None
     competition_experience_text: str | None = None
     volunteer_experience_text: str | None = None
+
+    @field_validator("emails", mode="before")
+    @classmethod
+    def _usable_emails(cls, v: Any) -> Any:
+        return [row for row in v if getattr(row, "verified", True) or row.is_primary]
 
 
 class OwnedTournamentRef(BaseModel):
@@ -239,7 +276,7 @@ class OwnedTournamentRef(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
+class AdminUserFullResponse(UserFullResponse, AdminUserEmailsResponse):
     # Read off User.tournaments. The admin delete confirmation lists these —
     # they survive the delete but are left without an owner.
     owned_tournaments: list[OwnedTournamentRef] = Field(default=[], validation_alias="tournaments")
@@ -251,9 +288,42 @@ class AdminUserFullResponse(UserFullResponse, AdminUserSlimResponse):
         """Upcoming tournaments too: admins see every tournament anyway."""
         return [m for m in v if _joined(m)]
 
-    email_suppression: EmailSuppressionResponse | None = None
-
 
 class UserMeFullResponse(UserFullResponse, UserMeSlimResponse):
     date_of_birth: date | None = None
     missing_profile_fields: list[str] = []
+    # From their verified emails, only while both university and student_status are blank.
+    suggested_university: UniversityResponse | None = None
+
+
+# ---------------------------------------------------------------------------
+# /users/me/emails/
+# ---------------------------------------------------------------------------
+
+
+class UserEmailResponse(BaseModel):
+    id: int
+    email: str
+    label: EmailLabel | None
+    is_primary: bool
+    verified: bool
+    # Mail to it has bounced, so no code can reach it.
+    undeliverable: bool
+    # It's the connected Google account's address, so removing it disconnects Google.
+    google: bool
+
+
+class UserEmailAdd(BaseModel):
+    email: EmailStr
+
+
+class UserEmailVerify(BaseModel):
+    challenge_token: str
+    code: str = Field(max_length=32)
+    # For a new address; left out, a school or personal one is recognized by its domain.
+    label: EmailLabel | None = None
+
+
+class UserEmailUpdate(BaseModel):
+    label: EmailLabel | None = None
+    is_primary: Literal[True] | None = None

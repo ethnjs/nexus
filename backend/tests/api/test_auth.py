@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import re
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,8 +12,14 @@ from sqlalchemy import event
 import app.api.routes.auth as auth_routes
 import app.core.auth as auth_core
 import app.core.email_codes as email_codes
-from app.core.auth import consume_verification_token, create_verification_token, hash_password
+from app.core.auth import (
+    consume_verification_token,
+    create_undo_token,
+    create_verification_token,
+    hash_password,
+)
 from app.core.legal import TERMS_VERSION
+from app.core.user_emails import new_user
 from app.models.models import (
     EmailCode,
     EmailSuppression,
@@ -23,12 +30,12 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import deliver_emails, emailed_code, login, sent_emails
+from tests.conftest import add_email, deliver_emails, emailed_code, login, sent_emails, step_up
 
 
 @pytest.fixture
 def inactive_user(db):
-    user = User(
+    user = new_user(
         email="inactive@test.com",
         hashed_password=hash_password("pass"),
         first_name="Inactive",
@@ -44,7 +51,7 @@ def inactive_user(db):
 
 @pytest.fixture
 def volunteer_no_password(db):
-    user = User(
+    user = new_user(
         email="vol@test.com",
         first_name="Volunteer",
         last_name="NoPassword",
@@ -60,7 +67,7 @@ def volunteer_no_password(db):
 @pytest.fixture
 def invited_user(db):
     """An account made for someone, with no password yet."""
-    user = User(
+    user = new_user(
         email="invited@test.com",
         first_name="Invited",
         last_name="User",
@@ -126,6 +133,19 @@ class TestLogin:
 
     def test_login_case_insensitive_email(self, client, td_user):
         assert login(client, "TD@TEST.COM", "tdpass").status_code == 200
+
+    def test_extra_address_signs_in_only_once_verified(self, client, db, td_user, mock_send_email):
+        add_email(db, td_user, "td@gmail.com")
+        add_email(db, td_user, "unproven@gmail.com", verified=False)
+        body = {"email": "TD@gmail.com", "password": "tdpass"}
+        res = client.post("/auth/login/", json=body)
+        assert sent_emails(mock_send_email) == [("td@gmail.com", "Your NEXUS sign-in code")]
+
+        verified = _verify(client, res.json()["challenge"]["challenge_token"], emailed_code())
+        assert verified.json()["email"] == "td@test.com"
+        # The code proved the extra address, not the primary.
+        assert verified.json()["email_verified"] is False
+        assert login(client, "unproven@gmail.com", "tdpass").status_code == 401
 
     def test_admin_login_returns_admin_role(self, client, admin_user):
         res = login(client, "admin@test.com", "adminpass")
@@ -368,9 +388,7 @@ def step_up_setup(db, td_user, other_user, td_tournament):
 
 
 GUARDED_ACTIONS = {
-    "request_email_change": lambda c, t, u: c.post(
-        "/auth/email/request-change/", json={"new_email": "fresh@test.com"}
-    ),
+    "add_email": lambda c, t, u: c.post("/users/me/emails/", json={"email": "fresh@test.com"}),
     "delete_tournament": lambda c, t, u: c.delete(f"/tournaments/{t}/"),
     "transfer_ownership": lambda c, t, u: c.post(
         f"/tournaments/{t}/transfer-ownership/", json={"new_owner_id": u}
@@ -409,19 +427,12 @@ class TestStepUpGuards:
         assert res.status_code == 403
         assert res.json()["detail"]["code"] == "step_up_required"
 
-    def test_session_from_before_codes_needs_step_up(self, client, db, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        db.query(UserSession).update({"code_verified_at": None})
-        db.commit()
+    def test_sign_in_code_does_not_count(self, client, step_up_setup, action):
+        login(client, "td@test.com", "tdpass", stepped_up=False)
         assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code == 403
 
-    def test_works_right_after_code_sign_in(self, client, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code < 300
-
     def test_works_after_step_up(self, client, db, step_up_setup, action):
-        login(client, "td@test.com", "tdpass")
-        _age_sessions(db)
+        login(client, "td@test.com", "tdpass", stepped_up=False)
         _step_up(client)
         assert GUARDED_ACTIONS[action](client, *step_up_setup).status_code < 300
 
@@ -432,8 +443,22 @@ class TestStepUp:
         assert client.post("/auth/step-up/").status_code == 200
         assert sent_emails(mock_send_email) == [("td@test.com", "Confirm it's you on NEXUS")]
 
+    def test_code_goes_to_the_primary_when_signed_in_with_another(
+        self, client, db, td_user, mock_send_email
+    ):
+        add_email(db, td_user, "td@gmail.com")
+        login(client, "td@gmail.com", "tdpass", stepped_up=False)
+        client.post("/auth/step-up/", json={"email": "td@gmail.com"})
+        assert [to for to, _ in sent_emails(mock_send_email)] == ["td@test.com"]
+
     def test_requires_sign_in(self, client):
         assert client.post("/auth/step-up/").status_code == 401
+
+    def test_check_says_whether_a_code_is_needed(self, client, td_user):
+        login(client, "td@test.com", "tdpass", stepped_up=False)
+        assert client.get("/auth/step-up/").json()["detail"]["code"] == "step_up_required"
+        _step_up(client)
+        assert client.get("/auth/step-up/").status_code == 200
 
     def test_wrong_code_rejected(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")
@@ -737,14 +762,16 @@ class TestRegister:
         assert login(client, user.email, VALID_PASSWORD).status_code == 200
 
     def test_register_deactivated_passwordless_account_rejected(self, client, db):
-        db.add(User(email="gone@test.com", role="user", status="deactivated"))
+        db.add(new_user(email="gone@test.com", role="user", status="deactivated"))
         db.commit()
         assert self._register(client, email="gone@test.com").status_code == 409
 
     def test_email_taken_before_code_entered(self, client, db):
         token = self._register(client).json()["challenge_token"]
         db.add(
-            User(email="new@test.com", hashed_password=hash_password("Taken@123"), status="active")
+            new_user(
+                email="new@test.com", hashed_password=hash_password("Taken@123"), status="active"
+            )
         )
         db.commit()
         assert _verify(client, token, emailed_code()).status_code == 409
@@ -753,7 +780,9 @@ class TestRegister:
     def test_email_taken_between_check_and_insert(self, client, db, monkeypatch):
         token = self._register(client).json()["challenge_token"]
         db.add(
-            User(email="new@test.com", hashed_password=hash_password("Taken@123"), status="active")
+            new_user(
+                email="new@test.com", hashed_password=hash_password("Taken@123"), status="active"
+            )
         )
         db.commit()
         monkeypatch.setattr(auth_routes, "check_if_email_exists", lambda *a, **k: None)
@@ -862,233 +891,6 @@ class TestRegister:
                 },
             ).status_code
             == 422
-        )
-
-
-# ---------------------------------------------------------------------------
-# POST /auth/email/request-change/
-# ---------------------------------------------------------------------------
-
-
-class TestRequestEmailChange:
-    def test_request_change_success(self, client, td_user, mock_send_email):
-        login(client, "td@test.com", "tdpass")
-        res = client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
-        assert res.status_code == 200
-        assert sent_emails(mock_send_email) == [
-            ("tdnew@test.com", "Confirm your new email on NEXUS"),
-            ("td@test.com", "Your NEXUS account email is being changed"),
-        ]
-
-    def test_request_change_returns_pending_state(self, client, td_user, mock_send_email):
-        login(client, "td@test.com", "tdpass")
-        res = client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
-        body = res.json()
-        assert body["new_email"] == "tdnew@test.com"
-        assert body["can_resend_at"] is not None
-
-    @pytest.mark.parametrize(("reason", "status_code"), [("bounce", 400), ("complaint", 200)])
-    def test_bounced_new_email_refused(
-        self, client, td_user, db, mock_send_email, reason, status_code
-    ):
-        """A bounce means the confirmation link could never arrive; a complaint doesn't block an
-        email the user asked for."""
-        db.add(EmailSuppression(email="tdnew@test.com", reason=reason))
-        db.commit()
-        login(client, "td@test.com", "tdpass")
-        mock_send_email.reset_mock()
-
-        res = client.post("/auth/email/request-change/", json={"new_email": "TDnew@test.com"})
-
-        assert res.status_code == status_code
-        if reason == "bounce":
-            assert "has bounced" in res.json()["detail"]
-            assert mock_send_email.call_count == 0
-            # Nothing was written, so another address isn't rate-limited.
-            res = client.post("/auth/email/request-change/", json={"new_email": "td2@test.com"})
-            assert res.status_code == 200
-
-    def test_duplicate_email_rejected(self, client, td_user, other_user):
-        login(client, "td@test.com", "tdpass")
-        res = client.post("/auth/email/request-change/", json={"new_email": "other@test.com"})
-        assert res.status_code == 409
-
-    def test_own_current_email_allowed(self, client, td_user):
-        # Requesting a "change" to the same email isn't a conflict with self
-        login(client, "td@test.com", "tdpass")
-        res = client.post("/auth/email/request-change/", json={"new_email": "td@test.com"})
-        assert res.status_code == 200
-
-    def test_rate_limited_on_repeat_request(self, client, td_user):
-        login(client, "td@test.com", "tdpass")
-        client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
-        res = client.post("/auth/email/request-change/", json={"new_email": "tdnew2@test.com"})
-        assert res.status_code == 429
-
-    def test_rate_limit_after_a_confirmed_change_leaves_nothing_pending(
-        self, client, td_user, db, mock_send_email
-    ):
-        # A change confirmed moments ago leaves its revert token unused.
-        create_verification_token(db, td_user.id, "email_change_revert", new_email="td@test.com")
-        login(client, "td@test.com", "tdpass")
-
-        res = client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
-
-        assert res.status_code == 429
-        assert client.get("/auth/email/pending-change/").json()["new_email"] is None
-        assert not mock_send_email.called
-
-    def test_unauthenticated_forbidden(self, client):
-        assert (
-            client.post("/auth/email/request-change/", json={"new_email": "x@test.com"}).status_code
-            == 401
-        )
-
-
-# ---------------------------------------------------------------------------
-# GET /auth/email/pending-change/
-# ---------------------------------------------------------------------------
-
-
-class TestPendingEmailChange:
-    def test_nothing_pending_returns_nulls(self, client, td_user):
-        login(client, "td@test.com", "tdpass")
-        res = client.get("/auth/email/pending-change/")
-        assert res.status_code == 200
-        assert res.json() == {"new_email": None, "can_resend_at": None}
-
-    def test_pending_change_reflects_request(self, client, td_user, mock_send_email):
-        login(client, "td@test.com", "tdpass")
-        client.post("/auth/email/request-change/", json={"new_email": "tdnew@test.com"})
-
-        res = client.get("/auth/email/pending-change/")
-        assert res.status_code == 200
-        body = res.json()
-        assert body["new_email"] == "tdnew@test.com"
-        assert body["can_resend_at"] is not None
-
-    def test_consumed_token_not_reported_as_pending(self, client, td_user, db):
-        token = create_verification_token(
-            db, td_user.id, "email_change", new_email="tdnew@test.com"
-        )
-        client.get(f"/auth/email/confirm-change/?token={token}")
-
-        login(client, "tdnew@test.com", "tdpass")
-        res = client.get("/auth/email/pending-change/")
-        assert res.json() == {"new_email": None, "can_resend_at": None}
-
-    def test_unauthenticated_forbidden(self, client):
-        assert client.get("/auth/email/pending-change/").status_code == 401
-
-
-# ---------------------------------------------------------------------------
-# GET /auth/email/confirm-change/
-# ---------------------------------------------------------------------------
-
-
-class TestConfirmEmailChange:
-    def test_valid_token_confirms_change(self, client, td_user, db):
-        token = create_verification_token(
-            db, td_user.id, "email_change", new_email="tdnew@test.com"
-        )
-        res = client.get(f"/auth/email/confirm-change/?token={token}")
-        assert res.status_code == 200
-        db.refresh(td_user)
-        assert td_user.email == "tdnew@test.com"
-        assert td_user.email_verified is True
-
-    def test_invalid_token_rejected(self, client):
-        assert client.get("/auth/email/confirm-change/?token=garbage").status_code == 400
-
-    def test_token_already_used_rejected(self, client, td_user, db):
-        token = create_verification_token(
-            db, td_user.id, "email_change", new_email="tdnew@test.com"
-        )
-        assert client.get(f"/auth/email/confirm-change/?token={token}").status_code == 200
-        assert client.get(f"/auth/email/confirm-change/?token={token}").status_code == 400
-
-    def test_wrong_purpose_token_rejected(self, client, td_user, db):
-        # A token for another purpose shouldn't be usable here
-        token = create_verification_token(db, td_user.id, "password_reset")
-        assert client.get(f"/auth/email/confirm-change/?token={token}").status_code == 400
-
-
-# ---------------------------------------------------------------------------
-# POST /auth/email/revert/
-# ---------------------------------------------------------------------------
-
-
-class TestRevertEmailChange:
-    def test_reverts_applied_change_resets_password_and_disconnects_google(
-        self, client, td_user, db
-    ):
-        # Change already confirmed: user.email holds the new address, and Google may be theirs.
-        td_user.email = "attacker@test.com"
-        db.add(
-            OAuthIdentity(
-                user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="their-sub"
-            )
-        )
-        db.commit()
-        token = create_verification_token(
-            db, td_user.id, "email_change_revert", new_email="td@test.com"
-        )
-
-        res = client.post(
-            "/auth/email/revert/", json={"token": token, "new_password": VALID_PASSWORD}
-        )
-        assert res.status_code == 200
-        db.refresh(td_user)
-        assert td_user.email == "td@test.com"
-        assert db.query(OAuthIdentity).filter_by(user_id=td_user.id).count() == 0
-        assert login(client, "td@test.com", "tdpass").status_code == 401
-        assert login(client, "td@test.com", VALID_PASSWORD).status_code == 200
-
-    def test_cancels_pending_change(self, client, td_user, db):
-        change_token = create_verification_token(
-            db, td_user.id, "email_change", new_email="attacker@test.com"
-        )
-        revert_token = create_verification_token(
-            db, td_user.id, "email_change_revert", new_email="td@test.com"
-        )
-
-        res = client.post(
-            "/auth/email/revert/", json={"token": revert_token, "new_password": VALID_PASSWORD}
-        )
-        assert res.status_code == 200
-        assert client.get(f"/auth/email/confirm-change/?token={change_token}").status_code == 400
-        db.refresh(td_user)
-        assert td_user.email == "td@test.com"
-
-    def test_revokes_existing_sessions(self, client, td_user, db):
-        login(client, "td@test.com", "tdpass")
-        token = create_verification_token(
-            db, td_user.id, "email_change_revert", new_email="td@test.com"
-        )
-        client.post("/auth/email/revert/", json={"token": token, "new_password": VALID_PASSWORD})
-        assert client.get("/users/me/").status_code == 401
-
-    def test_invalid_token_rejected(self, client):
-        res = client.post(
-            "/auth/email/revert/", json={"token": "garbage", "new_password": VALID_PASSWORD}
-        )
-        assert res.status_code == 400
-
-    def test_token_already_used_rejected(self, client, td_user, db):
-        token = create_verification_token(
-            db, td_user.id, "email_change_revert", new_email="td@test.com"
-        )
-        assert (
-            client.post(
-                "/auth/email/revert/", json={"token": token, "new_password": VALID_PASSWORD}
-            ).status_code
-            == 200
-        )
-        assert (
-            client.post(
-                "/auth/email/revert/", json={"token": token, "new_password": "Another@123"}
-            ).status_code
-            == 400
         )
 
 
@@ -1245,8 +1047,27 @@ class TestConfirmPasswordReset:
         assert (invited_user.status, invited_user.email_verified) == ("active", True)
         assert login(client, "invited@test.com", VALID_PASSWORD).status_code == 200
 
+    def test_reset_link_goes_to_the_verified_address_typed(
+        self, client, db, invited_user, mock_send_email
+    ):
+        add_email(db, invited_user, "invited@gmail.com")
+        add_email(db, invited_user, "unproven@gmail.com", verified=False)
+        for email in ("unproven@gmail.com", "Invited@gmail.com"):
+            res = client.post("/auth/password/reset/request/", json={"email": email})
+            assert res.status_code == 200
+        assert [to for to, _ in sent_emails(mock_send_email)] == ["invited@gmail.com"]
+
+        match = re.search(r"token=([\w-]+)", mock_send_email.call_args.args[2])
+        assert match is not None
+        body = {"token": match.group(1), "new_password": VALID_PASSWORD}
+        assert client.post("/auth/password/reset/confirm/", json=body).status_code == 200
+        db.refresh(invited_user)
+        # The link proved only the address it went to, and the notice goes to the primary.
+        assert (invited_user.status, invited_user.email_verified) == ("active", False)
+        assert sent_emails(mock_send_email)[-1][0] == "invited@test.com"
+
     def test_reset_leaves_deactivated_passwordless_account_deactivated(self, client, db):
-        user = User(email="gone@test.com", role="user", status="deactivated")
+        user = new_user(email="gone@test.com", role="user", status="deactivated")
         db.add(user)
         db.commit()
         token = create_verification_token(db, user.id, "password_reset")
@@ -1339,9 +1160,9 @@ class TestConsumeVerificationToken:
 
     def test_returns_row_and_marks_used(self, td_user, db):
         token = create_verification_token(
-            db, td_user.id, "email_change", new_email="tdnew@test.com"
+            db, td_user.id, "password_reset", new_email="tdnew@test.com"
         )
-        row = consume_verification_token(db, token, "email_change")
+        row = consume_verification_token(db, token, "password_reset")
         assert row is not None
         assert row.user_id == td_user.id
         assert row.new_email == "tdnew@test.com"
@@ -1354,7 +1175,7 @@ class TestConsumeVerificationToken:
 
     def test_wrong_purpose_rejected_and_token_left_usable(self, td_user, db):
         token = create_verification_token(db, td_user.id, "password_reset")
-        assert consume_verification_token(db, token, "email_change") is None
+        assert consume_verification_token(db, token, "email_change_revert") is None
         assert consume_verification_token(db, token, "password_reset") is not None
 
     def test_expired_token_rejected(self, td_user, db):
@@ -1445,9 +1266,8 @@ class TestOffEventLoop:
         assert _ran_off_loop(loop_spy, "hash_password")
 
     def test_revert_email_change(self, client, td_user, db, loop_spy):
-        token = create_verification_token(
-            db, td_user.id, "email_change_revert", new_email="td@test.com"
-        )
+        token = create_undo_token(db, td_user, "added", "tdnew@test.com")
+        db.commit()
         res = client.post(
             "/auth/email/revert/", json={"token": token, "new_password": VALID_PASSWORD}
         )
@@ -1465,7 +1285,8 @@ class TestSetPassword:
         from app.core.auth import create_session
 
         other = create_session(db, volunteer_no_password.id)
-        token = create_session(db, volunteer_no_password.id, code_verified=True)
+        token = create_session(db, volunteer_no_password.id)
+        step_up(db, token)
         client.cookies.set("access_token", token)
         assert client.get("/users/me/").json()["has_password"] is False
 

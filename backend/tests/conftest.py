@@ -16,9 +16,10 @@ from sqlalchemy import create_engine, func, text
 from sqlalchemy.orm import Session
 
 from app.core import auth
-from app.core.auth import hash_password
+from app.core.auth import _hash_token, hash_password
 from app.core.tournament import scheduler
 from app.core.tournament.permissions import DEFAULT_ROLES
+from app.core.user_emails import new_user
 from app.db.session import Base, get_db
 from app.models import models
 from app.models.models import (
@@ -32,6 +33,8 @@ from app.models.models import (
     TournamentTrack,
     TournamentTrackAssignment,
     User,
+    UserEmail,
+    UserSession,
 )
 from app.schemas import tournament as tournament_schemas
 from app.services.discord.rest import DiscordRest
@@ -130,7 +133,7 @@ def db(_schema):
 
 @pytest.fixture
 def admin_user(db):
-    user = User(
+    user = new_user(
         email="admin@test.com",
         hashed_password=hash_password("adminpass"),
         first_name="Admin",
@@ -146,7 +149,7 @@ def admin_user(db):
 
 @pytest.fixture
 def td_user(db):
-    user = User(
+    user = new_user(
         email="td@test.com",
         hashed_password=hash_password("tdpass"),
         first_name="TD",
@@ -162,7 +165,7 @@ def td_user(db):
 
 @pytest.fixture
 def other_user(db):
-    user = User(
+    user = new_user(
         email="other@test.com",
         hashed_password=hash_password("otherpass"),
         first_name="Other",
@@ -504,6 +507,22 @@ def discord_on(client, db, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def add_email(db: Session, user: User, email: str, *, verified: bool = True) -> None:
+    """Gives `user` another address besides their primary."""
+    verified_at = datetime.now(UTC) if verified else None
+    db.add(UserEmail(user_id=user.id, email=email, verified_at=verified_at))
+    db.commit()
+
+
+def age_emails(db: Session) -> None:
+    """Makes every address old enough for an undo link to restore."""
+    long_ago = datetime.now(UTC) - timedelta(days=30)
+    db.query(UserEmail).update({"created_at": long_ago})
+    verified = db.query(UserEmail).filter(UserEmail.verified_at.is_not(None))
+    verified.update({"verified_at": long_ago})
+    db.commit()
+
+
 def sent_emails(mock_send_email: AsyncMock) -> list[tuple[str, str]]:
     """(recipient, subject) for each email the autouse email mock sent."""
     return [(call.args[0], call.args[1]) for call in mock_send_email.call_args_list]
@@ -548,11 +567,21 @@ def end_on_local_day(
     db.commit()
 
 
-def login(client: TestClient, email: str, password: str):
+def step_up(db: Session, raw_token: str) -> None:
+    """Lets the session make sensitive requests, as entering a step-up code would."""
+    db.query(UserSession).filter(UserSession.token_hash == _hash_token(raw_token)).update(
+        {"code_verified_at": datetime.now(UTC)}
+    )
+    db.commit()
+
+
+def login(client: TestClient, email: str, password: str, *, stepped_up: bool = True):
     """
-    Signs in through the password and code steps, storing the cookie on the client. Returns the
-    code verify response, or the login response when it didn't ask for a code (such as a 401).
+    Signs in through the password and code steps, storing the cookie on the client, and steps up
+    unless told not to. Returns the code verify response, or the login response when it didn't
+    ask for a code (such as a 401).
     """
+    from app.main import app
     from app.services import email_service
 
     res = client.post("/auth/login/", json={"email": email, "password": password})
@@ -567,4 +596,6 @@ def login(client: TestClient, email: str, password: str):
     )
     # So tests that count sends see only their own.
     email_service._send.reset_mock()  # ty: ignore[missing-attribute]
+    if stepped_up and verify.status_code == 200:
+        step_up(next(app.dependency_overrides[get_db]()), verify.cookies["access_token"])
     return verify

@@ -17,21 +17,21 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
 
-# name -> (abbreviation, location)
+# name -> (abbreviation, location, email domain)
 UNIVERSITIES = {
-    "University of California, Irvine": ("UCI", "Irvine, CA"),
-    "University of California, Los Angeles": ("UCLA", "Los Angeles, CA"),
-    "University of Southern California": ("USC", "Los Angeles, CA"),
-    "University of California, San Diego": ("UCSD", "La Jolla, CA"),
-    "University of California, Santa Barbara": ("UCSB", "Santa Barbara, CA"),
-    "Stanford University": ("Stanford", "Stanford, CA"),
-    "University of California, Berkeley": ("UC Berkeley", "Berkeley, CA"),
-    "University of California, Davis": ("UC Davis", "Davis, CA"),
-    "California Institute of Technology": ("Caltech", "Pasadena, CA"),
-    "University of California, Riverside": ("UCR", "Riverside, CA"),
-    "University of California, Santa Cruz": ("UCSC", "Santa Cruz, CA"),
-    "University of California, Merced": ("UCM", "Merced, CA"),
-    "Harvey Mudd College": ("Harvey Mudd", "Claremont, CA"),
+    "University of California, Irvine": ("UCI", "Irvine, CA", "uci.edu"),
+    "University of California, Los Angeles": ("UCLA", "Los Angeles, CA", "ucla.edu"),
+    "University of Southern California": ("USC", "Los Angeles, CA", "usc.edu"),
+    "University of California, San Diego": ("UCSD", "La Jolla, CA", "ucsd.edu"),
+    "University of California, Santa Barbara": ("UCSB", "Santa Barbara, CA", "ucsb.edu"),
+    "Stanford University": ("Stanford", "Stanford, CA", "stanford.edu"),
+    "University of California, Berkeley": ("UC Berkeley", "Berkeley, CA", "berkeley.edu"),
+    "University of California, Davis": ("UC Davis", "Davis, CA", "ucdavis.edu"),
+    "California Institute of Technology": ("Caltech", "Pasadena, CA", "caltech.edu"),
+    "University of California, Riverside": ("UCR", "Riverside, CA", "ucr.edu"),
+    "University of California, Santa Cruz": ("UCSC", "Santa Cruz, CA", "ucsc.edu"),
+    "University of California, Merced": ("UCM", "Merced, CA", "ucmerced.edu"),
+    "Harvey Mudd College": ("Harvey Mudd", "Claremont, CA", "hmc.edu"),
 }
 
 
@@ -43,8 +43,13 @@ def seed_universities(db: Session) -> None:
     from app.models.models import University
 
     values = [
-        {"name": name, "abbreviation": abbreviation, "location": location}
-        for name, (abbreviation, location) in UNIVERSITIES.items()
+        {
+            "name": name,
+            "abbreviation": abbreviation,
+            "location": location,
+            "email_domains": [email_domain],
+        }
+        for name, (abbreviation, location, email_domain) in UNIVERSITIES.items()
     ]
     stmt = insert(University).values(values)
     stmt = stmt.on_conflict_do_nothing(index_elements=["name"])

@@ -13,10 +13,12 @@ from app.api.routes import (
     events,
     form_imports,
     forms,
+    invitations,
     join,
     oauth,
     season_event,
     universities,
+    user_emails,
     user_experience,
     users,
     webhooks,
@@ -193,6 +195,7 @@ api_key_dependency = Depends(verify_api_key)
 
 app.include_router(auth.router, dependencies=[api_key_dependency])
 app.include_router(oauth.router, dependencies=[api_key_dependency])
+app.include_router(invitations.router, dependencies=[api_key_dependency])
 app.include_router(join.router, dependencies=[api_key_dependency])
 app.include_router(events.router, dependencies=[api_key_dependency])
 app.include_router(events.admin_router, dependencies=[api_key_dependency])
@@ -219,6 +222,7 @@ app.include_router(tournament_assignments.router, dependencies=[api_key_dependen
 app.include_router(tournament_export_presets.router, dependencies=[api_key_dependency])
 app.include_router(tournament_saved_filters.router, dependencies=[api_key_dependency])
 app.include_router(users.router, dependencies=[api_key_dependency])
+app.include_router(user_emails.router, dependencies=[api_key_dependency])
 app.include_router(user_experience.router, dependencies=[api_key_dependency])
 app.include_router(universities.router, dependencies=[api_key_dependency])
 # Chapters aren't released, and the privacy policy doesn't cover them.

@@ -4,6 +4,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
 import { memberStatusBadges } from "@/components/tournament/members/MemberStatusBadges";
+import { OtherEmails } from "@/components/tournament/members/OtherEmails";
 import { MemberSections } from "@/components/tournament/members/sections/MemberSections";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -172,7 +173,11 @@ export default function MemberPage() {
       )}
 
       <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-        <ProfileHeader user={full.user} badges={memberStatusBadges(full)} />
+        <ProfileHeader
+          user={full.user}
+          badges={memberStatusBadges(full)}
+          emailExtra={<OtherEmails emails={full.user.emails} />}
+        />
         <MemberSections
           tournamentId={tournamentId}
           membership={full}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useState } from "react";
 import { AuthHeading } from "@/components/auth/AuthHeading";
 import { CodeEntry } from "@/components/auth/CodeEntry";
 import { CredentialsForm } from "@/components/auth/CredentialsForm";
@@ -9,36 +9,57 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { TermsAgreement } from "@/components/auth/TermsAgreement";
 import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, authApi, type CodeChallenge } from "@/lib/api";
-import { safeRedirectPath, takeLinkedEmail } from "@/lib/auth";
-import { useAuthEmail } from "@/lib/useAuthEmail";
+import {
+  googleAuthErrorMessage,
+  INVITATION_PATH,
+  loadInvitationLink,
+  loadInvitedEmail,
+  safeRedirectPath,
+  saveInvitedEmail,
+  takeLinkedEmail,
+} from "@/lib/auth";
+import { useAuthEmail, useInvitedEmail } from "@/lib/useAuthEmail";
+import { useGoogleStart } from "@/lib/useGoogleStart";
+import { useIsClient } from "@/lib/useIsClient";
+import { useOneTimeParams } from "@/lib/useOneTimeParams";
 
 export default function SignUpPage() {
+  // The content reads the invited email before its first paint, which the server can't.
+  const isClient = useIsClient();
   return (
     <Suspense fallback={<LoadingState context="section" />}>
-      <SignUpContent />
+      {isClient ? <SignUpContent /> : <LoadingState context="section" />}
     </Suspense>
   );
 }
 
 function SignUpContent() {
   const searchParams = useSearchParams();
-  // An invitation email links here with the address its account was created under.
-  const [linkedEmail, setLinkedEmail] = useState<string | null>(null);
-  const [email, setEmail] = useAuthEmail();
+  // Signing up with any other email would leave the invitation on an account nobody uses.
+  const [invitedEmail, setInvitedEmail] = useInvitedEmail();
+  const [typedEmail, setTypedEmail] = useAuthEmail();
+  const email = invitedEmail ?? typedEmail;
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState<string | undefined>(undefined);
   const [challenge, setChallenge] = useState<CodeChallenge | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const linked = takeLinkedEmail();
-    if (linked) {
-      setLinkedEmail(linked);
-      setEmail(linked);
-    }
-  }, [setEmail]);
+    if (linked) saveInvitedEmail(linked);
+    const invited = linked ?? loadInvitedEmail();
+    if (invited) setInvitedEmail(invited);
+  }, [setInvitedEmail]);
 
   const redirect = safeRedirectPath(searchParams.get("redirect"));
+  const invitationToken =
+    redirect === INVITATION_PATH ? (loadInvitationLink()?.token ?? null) : null;
+  const { startGoogle, googleLoading, googleStartError } = useGoogleStart(
+    redirect,
+    invitationToken,
+    true,
+  );
+  const googleError = googleAuthErrorMessage(useOneTimeParams("error").error);
   const onboardingHref = redirect
     ? `/onboarding?redirect=${encodeURIComponent(redirect)}`
     : "/onboarding";
@@ -71,6 +92,7 @@ function SignUpContent() {
             submitLabel="Create account"
             onSubmit={async (challengeToken, code) => {
               await authApi.verifyCode(challengeToken, code);
+              saveInvitedEmail(null);
               window.location.href = onboardingHref;
             }}
           />
@@ -81,7 +103,7 @@ function SignUpContent() {
               className="link-subtle"
               style={{ fontFamily: "var(--font-sans)", fontSize: "13px" }}
             >
-              Use a different email
+              {invitedEmail ? "Back" : "Use a different email"}
             </button>
           </div>
         </>
@@ -91,17 +113,28 @@ function SignUpContent() {
             title="Create your account"
             subtitle="Volunteer at tournaments, or run your own."
           />
-          <GoogleSignInButton href={authApi.googleStartUrl(redirect)} />
+          {/* Without its link, nothing would hold Google to the invited email. */}
+          {(!invitedEmail || invitationToken) && (
+            <GoogleSignInButton
+              onClick={startGoogle}
+              loading={googleLoading}
+              error={googleStartError ?? googleError ?? undefined}
+            />
+          )}
           <CredentialsForm
-            // Remounts once the linked email is read, so the password field takes focus.
-            key={linkedEmail ?? ""}
+            // Remounts once the invited email is read, so the password field takes focus.
+            key={invitedEmail ?? ""}
             email={email}
-            onEmailChange={setEmail}
+            onEmailChange={setTypedEmail}
             onSubmit={handleRegister}
             submitLabel="Sign up"
             loading={loading}
             formError={formError}
-            focusPassword={!!linkedEmail}
+            lockedEmailReason={
+              invitedEmail
+                ? "Your invitation was sent to this email. You can add others in Settings after signing up."
+                : undefined
+            }
           >
             <TermsAgreement
               checked={acceptedTerms}

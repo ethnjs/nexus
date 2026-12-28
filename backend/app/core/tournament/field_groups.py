@@ -105,7 +105,7 @@ DISCORD_SERVERS = "discord_servers"
 GROUPS: dict[str, FieldGroup] = {
     CONTACT: FieldGroup(
         name=CONTACT,
-        user_keys=frozenset({"email", "phone", "discord_username"}),
+        user_keys=frozenset({"email", "emails", "phone", "discord_username"}),
         user_relationships=("oauth_identities",),
     ),
     # The expensive one: two collections and a join off User. A role picker

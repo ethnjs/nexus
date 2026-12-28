@@ -349,32 +349,84 @@ def step_up_code_email(code: str) -> Email:
     )
 
 
-def email_change_email(token: str) -> Email:
+def add_email_code_email(code: str) -> Email:
     return Email(
-        subject="Confirm your new email on NEXUS",
-        heading="Confirm your new email",
-        paragraphs=[
-            "You requested to change the email address on your NEXUS account to this address.",
-            "Confirm the change below. Your current email stays active until you do.",
-        ],
-        cta_label="Confirm new email",
-        cta_url=_cta_url("/confirm-email-change", token),
-        footnote=f"This link expires in 24 hours. If you didn't request this change, {_CONTACT_SUPPORT}.",
+        subject="Your code to verify this email on NEXUS",
+        heading="Verify your email",
+        paragraphs=["Enter this code in NEXUS to verify this address for your account."],
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't request it, {_CONTACT_SUPPORT}.",
     )
 
 
-def email_change_requested_notice(new_email: str, revert_token: str) -> Email:
+def invitation_code_email(code: str) -> Email:
     return Email(
-        subject="Your NEXUS account email is being changed",
-        heading="Your email address is being changed",
+        subject="Confirm adding an email on NEXUS",
+        heading="Confirm it's you",
         paragraphs=[
-            f"A request was made to change the email on your NEXUS account to {new_email}.",
-            _Bold("If you made this request, no action is needed."),
-            "If this wasn't you, please secure your account below.",
+            "Enter this code in NEXUS to add the email you were invited with to your account. Anyone who can read that email will be able to sign in to your account."
         ],
-        cta_label="Secure your account",
+        code=code,
+        footnote=f"This code expires in 10 minutes. If you didn't request it, someone may be signed in to your account. Choose Log out everywhere else in Settings → Security, and {_CONTACT_SUPPORT}.",
+    )
+
+
+def _email_change_notice(subject: str, heading: str, change: str, revert_token: str) -> Email:
+    return Email(
+        subject=subject,
+        heading=heading,
+        paragraphs=[
+            change,
+            _Bold("If you made this change, no action is needed."),
+            "If this wasn't you, restore your account below. That undoes this change and any made after it. You'll also set a new password, and every device will be signed out.",
+        ],
+        cta_label="Restore and secure account",
         cta_url=_cta_url("/revert-email-change", revert_token),
-        footnote=f"This link expires in 24 hours. If you need help, {_CONTACT_SUPPORT}.",
+        footnote=f"This link expires in 7 days. If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
+def email_added_notice(added: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "An email was added to your NEXUS account",
+        "An email was added to your account",
+        f"{added} was added to your NEXUS account. It can now be used to sign in and reset your password.",
+        revert_token,
+    )
+
+
+def primary_email_changed_notice(new_primary: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Your primary email on NEXUS was changed",
+        "Your primary email was changed",
+        f"{new_primary} is now the primary email on your NEXUS account. Email from NEXUS will go there instead of here.",
+        revert_token,
+    )
+
+
+def email_removed_notice(
+    removed: str, revert_token: str, *, google_disconnected: bool = False
+) -> Email:
+    google = " Google was disconnected too." if google_disconnected else ""
+    return _email_change_notice(
+        "An email was removed from your NEXUS account",
+        "An email was removed from your account",
+        f"{removed} was removed from your NEXUS account. It can no longer be used to sign in.{google}",
+        revert_token,
+    )
+
+
+def google_address_changed_notice(old: str, new: str) -> Email:
+    return Email(
+        subject="Your Google email changed on NEXUS",
+        heading="Your Google email changed",
+        paragraphs=[
+            f"The Google account connected to your NEXUS account changed its email from {old} to {new}, so NEXUS now uses {new} too.",
+            _Bold("If you expected this, no action is needed."),
+        ],
+        cta_label="Review your emails",
+        cta_url=_cta_url("/settings/account"),
+        footnote=f"If you didn't expect this, {_CONTACT_SUPPORT}.",
     )
 
 
@@ -392,17 +444,12 @@ def password_reset_email(token: str) -> Email:
     )
 
 
-def identity_linked_notice(provider_email: str | None) -> Email:
-    return Email(
-        subject="Google was connected to your NEXUS account",
-        heading="Google was connected to your account",
-        paragraphs=[
-            f"{provider_email or 'A Google account'} can now be used to sign in to your NEXUS account.",
-            "If you didn't do this, secure your account.",
-        ],
-        cta_label="Review security settings",
-        cta_url=_cta_url("/settings/security"),
-        footnote=_CONTACT_SUPPORT,
+def identity_linked_notice(google_email: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Google was connected to your NEXUS account",
+        "Google was connected to your account",
+        f"The Google account {google_email} can now be used to sign in to your NEXUS account.",
+        revert_token,
     )
 
 
@@ -436,17 +483,12 @@ def discord_unlinked_notice(username: str | None) -> Email:
     )
 
 
-def identity_unlinked_notice(provider_email: str | None) -> Email:
-    return Email(
-        subject="Google was disconnected from your NEXUS account",
-        heading="Google was disconnected from your account",
-        paragraphs=[
-            f"{provider_email or 'Your Google account'} can no longer be used to sign in to NEXUS.",
-            "If you didn't do this, secure your account.",
-        ],
-        cta_label="Review security settings",
-        cta_url=_cta_url("/settings/security"),
-        footnote=_CONTACT_SUPPORT,
+def identity_unlinked_notice(google_email: str, revert_token: str) -> Email:
+    return _email_change_notice(
+        "Google was disconnected from your NEXUS account",
+        "Google was disconnected from your account",
+        f"The Google account {google_email} can no longer sign in to your NEXUS account. The email itself stays on your account.",
+        revert_token,
     )
 
 
@@ -505,29 +547,31 @@ def invite_email(tournament_name: str, join_url: str, role_labels: list[str]) ->
 type InvitationKind = Literal["sign_up", "sign_in"]
 
 
-def invitation_email(to: str, tournament_name: str, redirect: str, kind: InvitationKind) -> Email:
+def invitation_email(
+    to: str, tournament_name: str, redirect: str, kind: InvitationKind, token: str
+) -> Email:
     """To someone an import or staff invited to a tournament: `sign_up` for an account waiting to
-    be claimed, `sign_in` for an active one. The link fills in their email and lands them on
-    `redirect` afterwards."""
+    be claimed, `sign_in` for an active one. `token` is the link's raw token; once it no longer
+    works, the link still fills in their email and lands them on `redirect`."""
     if kind == "sign_up":
         paragraph = (
             "Create your NEXUS account with this email, then accept the invitation. NEXUS is a "
             "volunteer management system for Science Olympiad."
         )
-        cta_label, path = "Create account", "/sign-up"
+        cta_label = "Create account"
     else:
         paragraph = "Sign in to NEXUS to accept the invitation."
-        cta_label, path = "Sign in", "/sign-in"
-    # The email goes in the fragment, which browsers never send to a server, to keep it out of
-    # request logs.
+        cta_label = "Sign in"
+    # The token and email go in the fragment, which browsers never send to a server, to keep them
+    # out of request logs.
     query = urlencode({"redirect": redirect})
-    fragment = urlencode({"linked_email": to})
+    fragment = urlencode({"token": token, "linked_email": to})
     return Email(
         subject=f"You've been invited to join {tournament_name}",
         heading=f"You've been invited to join {tournament_name}",
         paragraphs=[paragraph],
         cta_label=cta_label,
-        cta_url=f"{_cta_url(path)}?{query}#{fragment}",
-        footnote=f"If you weren't expecting this, {_CONTACT_SUPPORT}.",
+        cta_url=f"{_cta_url('/invitation')}?{query}#{fragment}",
+        footnote=f"This link is only for you, so don't forward it. If you weren't expecting this, {_CONTACT_SUPPORT}.",
         unsolicited=True,
     )

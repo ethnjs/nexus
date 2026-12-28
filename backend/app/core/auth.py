@@ -12,7 +12,7 @@ Tournament-level permission checking lives in app/core/tournament/permissions.py
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, TypedDict
 
 from fastapi import Cookie, Depends, HTTPException, Request, Response, status
 from pwdlib import PasswordHash
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_db
-from app.models.models import User, UserSession, VerificationToken
+from app.models.models import OAuthProvider, User, UserSession, VerificationToken
 
 # ---------------------------------------------------------------------------
 # Password hashing
@@ -106,7 +106,7 @@ def create_session(
     user_id: int,
     user_agent: str | None = None,
     ip_address: str | None = None,
-    code_verified: bool = False,
+    invitation_id: int | None = None,
 ) -> str:
     """
     Creates a new session and returns the raw token — this is the only
@@ -120,8 +120,8 @@ def create_session(
         token_hash=_hash_token(raw_token),
         user_agent=user_agent,
         ip_address=ip_address,
+        invitation_id=invitation_id,
         expires_at=now + timedelta(days=SESSION_EXPIRE_DAYS),
-        code_verified_at=now if code_verified else None,
     )
     db.add(session_row)
     db.commit()
@@ -231,16 +231,16 @@ def clear_auth_cookie(response: Response) -> None:
 
 # ---------------------------------------------------------------------------
 # Verification tokens
-# Backs email change and revert, and password reset. Raw token is emailed to the user; only its SHA-256 hash
+# Backs undoing an email change, password reset, and invitation links. Raw token is emailed to the user; only its SHA-256 hash
 # is ever persisted (VerificationToken.token_hash, via _hash_token).
 # ---------------------------------------------------------------------------
 
-Purpose = Literal["email_change", "password_reset", "email_change_revert"]
+Purpose = Literal["password_reset", "email_change_revert", "invitation"]
 
 TOKEN_TTL: dict[Purpose, timedelta] = {
-    "email_change": timedelta(hours=24),
     "password_reset": timedelta(hours=1),
-    "email_change_revert": timedelta(hours=24),
+    "email_change_revert": timedelta(days=7),
+    "invitation": timedelta(days=7),
 }
 
 RATE_LIMIT_WINDOW = timedelta(seconds=60)
@@ -296,22 +296,96 @@ def create_verification_token(
     return raw_token
 
 
-def get_pending_email_change(db: Session, user_id: int) -> VerificationToken | None:
+UndoChange = Literal["added", "primary", "removed", "google_connected", "google_disconnected"]
+
+
+class UndoEmail(TypedDict):
+    email: str
+    label: str | None
+    created_at: str
+    verified_at: str | None
+
+
+class UndoGoogle(TypedDict):
+    sub: str
+    email: str | None
+    created_at: str
+
+
+class Undo(TypedDict):
+    """The change an undo link was sent for, and the addresses and Google account it restores: the
+    ones from just before the change, without those recent enough to be the same attacker's."""
+
+    change: UndoChange
+    email: str
+    emails: list[UndoEmail]
+    google: UndoGoogle | None
+
+
+def create_undo_token(db: Session, user: User, change: UndoChange, email: str) -> str:
     """
-    Returns the user's active (unconsumed, unexpired) email_change token, if
-    any. create_verification_token invalidates older tokens for the same
-    (user_id, purpose) on each new request, so at most one row can ever
-    match — no ordering/tiebreak needed.
+    Adds a token that restores the user's emails and Google connection to how they are now, in
+    the caller's transaction, and returns it raw. Call it before making the change to `email`.
+    Older undo links stay open, or whoever took over an account could cancel them by making
+    another change.
     """
     now = datetime.now(UTC)
+    recent = now - TOKEN_TTL["email_change_revert"]
+    google = next((i for i in user.oauth_identities if i.provider == OAuthProvider.google), None)
+    # What the change takes off goes back however recent it is.
+    taking_off = change in ("removed", "google_disconnected")
+    if google is not None:
+        goes_back = taking_off and (google.email_at_provider or "") == email
+        # A Google sign-up connects it before calling this.
+        if change == "google_connected" or (google.created_at > recent and not goes_back):
+            google = None
+    undo = Undo(
+        change=change,
+        email=email,
+        emails=[
+            UndoEmail(
+                email=row.email,
+                label=row.label,
+                created_at=row.created_at.isoformat(),
+                verified_at=row.verified_at.isoformat() if row.verified_at else None,
+            )
+            for row in user.emails
+            if row.is_primary
+            or (taking_off and row.email == email)
+            or max(row.created_at, row.verified_at or row.created_at) <= recent
+        ],
+        google=UndoGoogle(
+            sub=google.provider_account_id,
+            email=google.email_at_provider,
+            created_at=google.created_at.isoformat(),
+        )
+        if google is not None
+        else None,
+    )
+    raw_token = secrets.token_urlsafe(32)
+    db.add(
+        VerificationToken(
+            user_id=user.id,
+            token_hash=_hash_token(raw_token),
+            purpose="email_change_revert",
+            new_email=user.email,
+            undo=dict(undo),
+            expires_at=now + TOKEN_TTL["email_change_revert"],
+        )
+    )
+    db.flush()
+    return raw_token
 
+
+def find_undo_token(db: Session, raw_token: str) -> VerificationToken | None:
+    """An undo link's row while it still works, without using it up."""
     return (
         db.query(VerificationToken)
         .filter(
-            VerificationToken.user_id == user_id,
-            VerificationToken.purpose == "email_change",
+            VerificationToken.token_hash == _hash_token(raw_token),
+            VerificationToken.purpose == "email_change_revert",
             VerificationToken.used_at.is_(None),
-            VerificationToken.expires_at > now,
+            VerificationToken.expires_at > datetime.now(UTC),
         )
         .first()
     )

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import IntegrityError
 
+from app.core.user_emails import new_user
 from app.models.models import (
     AuditLogEntry,
     TournamentEvent,
@@ -22,7 +23,6 @@ from app.models.models import (
     TournamentShift,
     TournamentTrack,
     TournamentTrackAssignment,
-    User,
 )
 from app.schemas.tournament.assignment import AssignmentRead
 from tests.conftest import grant_role, login, primary_track_id
@@ -715,7 +715,7 @@ class TestCreateRoute:
         )
         runner.permissions = ["manage_tournament"]
         grant_role(db, td_tournament, other_user, "Volunteer Coordinator")
-        holder_user = User(email="holder@test.com", first_name="Ho", last_name="Lder")
+        holder_user = new_user(email="holder@test.com", first_name="Ho", last_name="Lder")
         db.add(holder_user)
         db.flush()
         holder = grant_role(db, td_tournament, holder_user, "Runner")

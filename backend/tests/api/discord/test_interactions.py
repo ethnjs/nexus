@@ -20,6 +20,7 @@ from app.core.discord.build import (
 )
 from app.core.discord.layout import HELP_KEY
 from app.core.discord.previews import NOTHING_TO_CHANGE
+from app.core.user_emails import new_user
 from app.models.discord import (
     DiscordGuildLink,
     DiscordHelpRequest,
@@ -113,7 +114,7 @@ def _link_discord(db, user: User, account_id: str) -> None:
 
 
 def _make_user(db, email: str, first: str = "Pat", last: str = "Example") -> User:
-    user = User(email=email, first_name=first, last_name=last, status="active")
+    user = new_user(email=email, first_name=first, last_name=last, status="active")
     db.add(user)
     db.commit()
     return user

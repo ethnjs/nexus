@@ -1,6 +1,7 @@
 """Tests for /admin/users and /users/me endpoints."""
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
@@ -8,6 +9,7 @@ from botocore.exceptions import ClientError, ReadTimeoutError
 import app.api.routes.users as users_routes
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.core.legal import TERMS_VERSION
+from app.core.user_emails import new_user
 from app.models.models import (
     EmailCode,
     EmailSuppression,
@@ -20,7 +22,7 @@ from app.models.models import (
     UserCompetitionExperience,
     UserVolunteerExperience,
 )
-from tests.conftest import end_tournament, form_response, grant_role, login
+from tests.conftest import add_email, end_tournament, form_response, grant_role, login
 
 VALID_PHONE = "9495551234"
 
@@ -32,7 +34,7 @@ def _born_years_ago(years: int) -> date:
 
 def _db_user(db, email="alice@example.com", **kwargs):
     """Create a user directly in the DB for test setup."""
-    defaults = {
+    defaults: dict[str, Any] = {
         "first_name": "Alice",
         "last_name": "Smith",
         "email": email,
@@ -41,7 +43,7 @@ def _db_user(db, email="alice@example.com", **kwargs):
         "status": "active",
     }
     defaults.update(kwargs)
-    user = User(**defaults)
+    user = new_user(**defaults)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -770,6 +772,95 @@ class TestAdminEditEmail:
         assert res.status_code == 200
         assert res.json()["email_verified"] is True
 
+    def test_entering_another_of_their_emails_switches_to_it(self, client, admin_user, db):
+        alice = _db_user(db, email_verified=True)
+        add_email(db, alice, "alice@school.edu")
+        _connect_google(db, alice, "alice@example.com")
+        undo = create_verification_token(
+            db, alice.id, "email_change_revert", new_email="alice@example.com"
+        )
+        login(client, "admin@test.com", "adminpass")
+
+        res = client.patch(f"/admin/users/{alice.id}/", json={"email": "Alice@School.edu"})
+
+        assert res.status_code == 200
+        assert [(e["email"], e["is_primary"], e["verified"]) for e in res.json()["emails"]] == [
+            ("alice@school.edu", True, True),
+            ("alice@example.com", False, True),
+        ]
+        assert db.query(OAuthIdentity).filter_by(user_id=alice.id).count() == 1
+        assert consume_verification_token(db, undo, "email_change_revert") is None
+
+    @pytest.mark.parametrize("google_email, kept", [("alice@example.com", 0), ("a@gmail.com", 1)])
+    def test_replacing_googles_address_disconnects_google(
+        self, client, admin_user, db, google_email, kept
+    ):
+        alice = _db_user(db)
+        _connect_google(db, alice, google_email)
+        login(client, "admin@test.com", "adminpass")
+        client.patch(f"/admin/users/{alice.id}/", json={"email": "alice.new@example.com"})
+        assert db.query(OAuthIdentity).filter_by(user_id=alice.id).count() == kept
+
+
+# ---------------------------------------------------------------------------
+# DELETE /admin/users/{id}/emails/{email_id}/ — admin only
+# ---------------------------------------------------------------------------
+
+
+def _connect_google(db, user: User, email: str) -> None:
+    db.add(
+        OAuthIdentity(
+            user_id=user.id,
+            provider=OAuthProvider.google,
+            provider_account_id=f"sub-{user.id}",
+            email_at_provider=email,
+        )
+    )
+    db.commit()
+
+
+class TestAdminRemoveEmail:
+    def _url(self, user: User, index: int) -> str:
+        return f"/admin/users/{user.id}/emails/{user.emails[index].id}/"
+
+    def test_removes_it_with_google_even_without_a_password(self, client, admin_user, db):
+        alice = _db_user(db, hashed_password=None)
+        add_email(db, alice, "alice@gmail.com")
+        _connect_google(db, alice, "alice@gmail.com")
+        undo = create_verification_token(
+            db, alice.id, "email_change_revert", new_email="alice@example.com"
+        )
+        login(client, "admin@test.com", "adminpass")
+        listed = next(u for u in client.get("/admin/users/").json() if u["id"] == alice.id)
+        assert [e["google"] for e in listed["emails"]] == [False, True]
+
+        db.refresh(alice)
+        res = client.delete(self._url(alice, 1))
+
+        assert res.status_code == 200
+        assert [e["email"] for e in res.json()["emails"]] == ["alice@example.com"]
+        assert db.query(OAuthIdentity).filter_by(user_id=alice.id).count() == 0
+        assert consume_verification_token(db, undo, "email_change_revert") is None
+
+    def test_primary_refused(self, client, admin_user, db):
+        alice = _db_user(db)
+        login(client, "admin@test.com", "adminpass")
+        assert client.delete(self._url(alice, 0)).status_code == 400
+
+    def test_needs_a_recent_code(self, client, admin_user, db):
+        alice = _db_user(db)
+        add_email(db, alice, "alice@school.edu")
+        db.refresh(alice)
+        login(client, "admin@test.com", "adminpass", stepped_up=False)
+        res = client.delete(self._url(alice, 1))
+        assert res.status_code == 403
+        assert res.json()["detail"]["code"] == "step_up_required"
+
+    def test_requires_admin(self, client, td_user, db):
+        alice = _db_user(db)
+        login(client, "td@test.com", "tdpass")
+        assert client.delete(self._url(alice, 0)).status_code == 403
+
 
 # ---------------------------------------------------------------------------
 # POST /admin/users/{id}/sign-in-code/ — admin only
@@ -884,8 +975,12 @@ class TestAdminSignInCode:
 
 
 # ---------------------------------------------------------------------------
-# DELETE /admin/users/{id}/email-suppression/ — admin only
+# DELETE /admin/users/{id}/emails/{email_id}/suppression/ — admin only
 # ---------------------------------------------------------------------------
+
+
+def _suppression_url(user: User, email_id: int | None = None) -> str:
+    return f"/admin/users/{user.id}/emails/{email_id or user.emails[0].id}/suppression/"
 
 
 class TestClearEmailSuppression:
@@ -895,9 +990,7 @@ class TestClearEmailSuppression:
 
     def test_list_and_detail_show_suppression(self, client, admin_user, db):
         alice = _db_user(db)
-        # An email change can store a mixed-case address; suppressions are lowercase.
-        alice.email = alice.email.capitalize()
-        self._suppress(db, alice.email.lower())
+        self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
 
         listed = next(u for u in client.get("/admin/users/").json() if u["id"] == alice.id)
@@ -907,6 +1000,29 @@ class TestClearEmailSuppression:
         assert detail["email_suppression"]["detail"] == "General"
         assert client.get(f"/admin/users/{admin_user.id}/").json()["email_suppression"] is None
 
+    def test_clears_only_the_chosen_address(self, client, admin_user, db, monkeypatch):
+        removed = []
+        monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", removed.append)
+        alice = _db_user(db)
+        add_email(db, alice, "alice@school.edu", verified=False)
+        self._suppress(db, alice.email)
+        self._suppress(db, "alice@school.edu")
+        login(client, "admin@test.com", "adminpass")
+
+        detail = client.get(f"/admin/users/{alice.id}/").json()
+        assert [e["suppression"]["reason"] for e in detail["emails"]] == ["bounce", "bounce"]
+        extra = detail["emails"][1]
+        assert client.delete(_suppression_url(alice, extra["id"])).status_code == 204
+
+        assert removed == ["alice@school.edu"]
+        assert [row.email for row in db.query(EmailSuppression)] == ["alice@example.com"]
+
+    def test_address_of_another_user_not_found(self, client, admin_user, db):
+        alice = _db_user(db)
+        login(client, "admin@test.com", "adminpass")
+        res = client.delete(_suppression_url(alice, admin_user.emails[0].id))
+        assert res.status_code == 404
+
     def test_clears_row_and_ses_entry(self, client, admin_user, db, monkeypatch):
         removed = []
         monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", removed.append)
@@ -914,7 +1030,7 @@ class TestClearEmailSuppression:
         self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
 
-        res = client.delete(f"/admin/users/{alice.id}/email-suppression/")
+        res = client.delete(_suppression_url(alice))
 
         assert res.status_code == 204
         assert removed == ["alice@example.com"]
@@ -936,7 +1052,7 @@ class TestClearEmailSuppression:
         self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
 
-        res = client.delete(f"/admin/users/{alice.id}/email-suppression/")
+        res = client.delete(_suppression_url(alice))
 
         assert res.status_code == 502
         assert db.query(EmailSuppression).count() == 1
@@ -946,13 +1062,13 @@ class TestClearEmailSuppression:
         alice = _db_user(db)
         login(client, "admin@test.com", "adminpass")
 
-        assert client.delete(f"/admin/users/{alice.id}/email-suppression/").status_code == 204
+        assert client.delete(_suppression_url(alice)).status_code == 204
 
     def test_requires_admin(self, client, td_user, db):
         alice = _db_user(db)
         login(client, "td@test.com", "tdpass")
 
-        assert client.delete(f"/admin/users/{alice.id}/email-suppression/").status_code == 403
+        assert client.delete(_suppression_url(alice)).status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -1308,10 +1424,7 @@ class TestUpdateMe:
         assert client.get("/users/me/").json()["last_name"] == "User"
 
     def test_email_field_ignored(self, client, td_user):
-        # Email changes must go through the verify-before-apply flow
-        # (POST /auth/email/request-change/ + GET /auth/email/confirm-change/),
-        # not this generic partial-update route. `email` isn't a declared
-        # field on UserUpdate, so pydantic silently drops it.
+        # Emails change only at /users/me/emails/, which proves each one first.
         login(client, "td@test.com", "tdpass")
         res = client.patch(
             "/users/me/", json={"email": "newemail@test.com", "first_name": "Updated"}

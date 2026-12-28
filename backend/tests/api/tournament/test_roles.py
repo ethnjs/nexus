@@ -11,6 +11,7 @@ from app.core.tournament.permissions import (
     MANAGE_TOURNAMENT,
 )
 from app.core.tournament.roles import DUOSMIUM_ROLES, TORUS_ROLES
+from app.core.user_emails import new_user
 from app.models.models import (
     AuditLogEntry,
     Tournament,
@@ -44,7 +45,7 @@ def make_role(
 def make_plain_user(db, email: str) -> User:
     """A user with no tournament ties — unlike other_user, who is other_tournament's
     owner/TD by fixture, this one only ends up with whatever role a test grants it."""
-    user = User(email=email, first_name="Plain", last_name="User", role="user", status="active")
+    user = new_user(email=email, first_name="Plain", last_name="User", role="user", status="active")
     db.add(user)
     db.commit()
     db.refresh(user)

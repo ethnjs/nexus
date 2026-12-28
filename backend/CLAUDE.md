@@ -34,7 +34,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 
 - Sessions are opaque random tokens, not JWTs. The raw token is in the httpOnly `access_token` cookie; only its SHA-256 hash is stored on a `UserSession` row, with a fixed 7-day expiry.
 - A session is created only after an emailed code is entered at `/auth/code/verify/`; `/auth/login/` and `/auth/register/` just start the challenge (`app/core/email_codes.py`). A new sign-in method calls `start_challenge(db, "sign_in", ...)` the same way. `LOGIN_CODES_REQUIRED=false` is the outage switch that skips codes.
-- Sensitive routes depend on `require_recent_code`, which returns 403 `step_up_required` unless the session entered a code in the last 10 minutes.
+- Sensitive routes depend on `require_recent_code`, which returns 403 `step_up_required` unless the session entered a step-up code in the last 10 minutes. Step-up codes go only to the primary address, and a sign-in code doesn't count: it can go to any verified address, so someone who got one address onto an account could otherwise take over the primary. The one exception is adding an invited address from its link (`approved_by_sign_in`).
 - Use `get_current_user` / `get_current_session` as dependencies. `require_admin` is for site-wide admin routes only.
 - Every path also requires the `X-API-Key` header, which the frontend proxy attaches. `RequestGate` (`app/core/request_gate.py`) checks it, and caps the body at `MAX_REQUEST_BYTES`, before any route reads the body, except on `PUBLIC_PATHS`. `CORSMiddleware` wraps it, so it answers preflights first and adds its headers to the gate's refusals. The check is skipped in `development` and `test` when `API_KEY` is empty; `preview` and `production` refuse to start without one.
 
@@ -58,6 +58,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 - A tournament's dates are its own wall-clock days in `Tournament.timezone`, which can't change after creation because shifts are stored as instants. Judge "today" and "ended" with `Tournament.local_today` and `has_ended`, never `date.today()`.
 - A zone's event list is derived on every read from its rules (a building, a floor of one, a room, or an event added by hand, most specific winning); it's never stored. See the module docstring in `core/tournament/zones.py`.
 - A `TournamentMembership` is an accepted member, a pending invite, or a guest with no account, and the last two carry their details on a `MembershipPerson`. Read `backend/docs/guests-and-pending-members.md` before changing memberships.
+- An account has several `user_emails`, one of them the primary (`User.email`, read-only). Create accounts with `new_user()` and look them up with `users_by_email()`, which skips unverified extras. Read `backend/docs/user-emails.md` before changing how addresses are added, matched, or used.
 - Forms are the most intricate area. `.claude/rules/forms.md` loads when you touch them.
 
 ## Config and startup
@@ -66,7 +67,7 @@ Annotate new functions' parameters and return types. Narrow an optional value wi
 - A setting a deploy can't run without gets a check in `require_deployed_settings` (`core/config.py`), not in `main.py`, so the Procfile's migrate step and scripts refuse it too. Invalid settings make `get_settings()` log one `ERROR` line per problem and exit, never echoing a value.
 - A blank variable (`X=`) counts as unset and takes the default (`env_ignore_empty`), so never give blank its own meaning.
 - Log with `logging.getLogger(__name__)`, not `print()`. The root logger goes through `core/log_handler.py`, uvicorn's format; `app`, `discord`, and alembic's migration steps log at INFO, and other libraries at WARNING.
-- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` hourly at :05, `purge_finished` for the email outbox at :35), the email outbox drain, and the Discord gateway. Production migrates in the `Procfile` before starting.
+- Startup (skipped under pytest) always seeds canonical events, categories, and universities. In `development` and `preview` it also runs `alembic upgrade head` and seeds the dev accounts. Then every process competes for a Postgres advisory lock (`core/discord/leader.py`), and only the holder runs APScheduler (`archive_ended_tournaments` hourly at :05, `purge_finished` for the email outbox and `purge_expired` for codes and links at :35), the email outbox drain, and the Discord gateway. Production migrates in the `Procfile` before starting.
 
 ## Tests
 

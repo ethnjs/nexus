@@ -6,10 +6,10 @@ backend/docs/guests-and-pending-members.md."""
 from typing import Any, Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.tournament.audit import MEMBER_LEFT, MEMBER_REMOVED
+from app.core.tournament.audit import MEMBER_LEFT, MEMBER_REMOVED, MEMBER_SWITCHED, log_action
+from app.core.user_emails import USABLE_EMAIL, new_user, users_by_email
 from app.models.models import (
     AuditLogEntry,
     Form,
@@ -18,6 +18,7 @@ from app.models.models import (
     TournamentMembership,
     University,
     User,
+    UserEmail,
     utcnow,
 )
 
@@ -99,6 +100,55 @@ def make_guest(membership: TournamentMembership) -> None:
     membership.is_guest = True
 
 
+def absorb_invited_account(db: Session, user: User, email: str) -> None:
+    """
+    Deletes the unclaimed invited account with `email`, if there is one, after moving its pending
+    memberships and their answers to `user`, so the address can go on that account. Where `user`
+    is already in the tournament, the invited membership becomes a guest instead. Doesn't commit.
+    Only call it once the inbox is proven.
+    """
+    held = db.query(UserEmail.user_id).filter(UserEmail.email == email).scalar()
+    if held is None or held == user.id:
+        return
+    # Locked, so its owner can't claim it by signing up partway through.
+    invited = (
+        db.query(User).filter(User.id == held).populate_existing().with_for_update().one_or_none()
+    )
+    if invited is None or invited.status != "invited":
+        return
+    joined = {
+        tournament_id
+        for (tournament_id,) in db.query(TournamentMembership.tournament_id).filter(
+            TournamentMembership.user_id == user.id
+        )
+    }
+    for membership in (
+        db.query(TournamentMembership).filter(TournamentMembership.user_id == invited.id).all()
+    ):
+        if membership.tournament_id not in joined:
+            membership.user_id = user.id
+            continue
+        make_guest(membership)
+        # Staff may not know whose address this is, so the entry names the person as entered.
+        person = audit_person(membership)
+        entry = log_action(
+            db,
+            membership.tournament_id,
+            None,
+            MEMBER_SWITCHED,
+            target_type="membership",
+            target_id=membership.id,
+            extra_data={**person, "to": "guest"},
+        )
+        entry.actor_name = person["name"] or person["email"]
+        entry.actor_email = person["email"]
+    db.flush()
+    # Reloaded without the memberships that moved, or deleting it would delete them too.
+    db.expire(invited)
+    db.delete(invited)
+    db.flush()
+
+
 def make_declined(db: Session, membership: TournamentMembership) -> None:
     """Turns a pending member who declined into a guest marked as declined. What staff entered,
     imported and assigned stays; any response they submitted themselves is deleted."""
@@ -123,7 +173,7 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Add an email before inviting them to accept.",
         )
-    user = db.query(User).filter(func.lower(User.email) == person.email.lower()).first()
+    user = users_by_email(db, person.email).first()
     if user is not None and (
         db.query(TournamentMembership)
         .filter(
@@ -142,7 +192,13 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
             detail="This email can't be added.",
         )
     if user is None:
-        user = User(
+        if db.query(UserEmail).filter(UserEmail.email == person.email.lower()).first() is not None:
+            # Someone's account has it unverified, so nothing says whose it is.
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email can't be added.",
+            )
+        user = new_user(
             status="invited", **{column: getattr(person, column) for column in _ACCOUNT_COLUMNS}
         )
         db.add(user)
@@ -150,6 +206,8 @@ def make_pending(db: Session, membership: TournamentMembership) -> Literal["sign
     membership.user_id = user.id
     membership.is_guest = False
     membership.declined_at = None
+    # The invitation link reads the account back from the database.
+    db.flush()
     return "sign_up" if user.status == "invited" else "sign_in"
 
 
@@ -176,8 +234,8 @@ def departed_people(
 
 
 def guests_also_members(db: Session, tournament_id: int, memberships: list) -> set[int]:
-    """Which of `memberships` are guests whose entered email is a member's account email here:
-    likely the same person twice, after a guest joined on their own."""
+    """Which of `memberships` are guests whose entered email is on a member's account here: likely
+    the same person twice, after a guest joined on their own."""
     emails = {
         m.person.email.lower(): m.id
         for m in memberships
@@ -186,11 +244,12 @@ def guests_also_members(db: Session, tournament_id: int, memberships: list) -> s
     if not emails:
         return set()
     matched = (
-        db.query(func.lower(User.email))
-        .join(TournamentMembership, TournamentMembership.user_id == User.id)
+        db.query(UserEmail.email)
+        .join(TournamentMembership, TournamentMembership.user_id == UserEmail.user_id)
         .filter(
             TournamentMembership.tournament_id == tournament_id,
-            func.lower(User.email).in_(emails),
+            UserEmail.email.in_(emails),
+            USABLE_EMAIL,
         )
     )
     return {emails[email] for (email,) in matched}

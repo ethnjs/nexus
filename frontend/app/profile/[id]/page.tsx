@@ -21,7 +21,7 @@ import { useAuth } from "@/lib/useAuth";
 
 type ProfileUser = Omit<
   AdminUserFull,
-  "owned_tournaments" | "discord_username" | "email_suppression"
+  "owned_tournaments" | "discord_username" | "emails" | "email_suppression"
 > &
   Partial<Pick<AdminUserFull, "email_suppression">>;
 
@@ -260,7 +260,7 @@ export default function ProfilePage() {
             user={profile}
             showEditButton={isOwnProfile}
             badges={isAdmin ? <AccountBadges user={profile} /> : undefined}
-            emailIcon={
+            emailExtra={
               isAdmin ? <EmailVerifiedIcon verified={profile.email_verified} /> : undefined
             }
           />

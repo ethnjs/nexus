@@ -4,20 +4,27 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { ApiError, type University, universitiesApi } from "@/lib/api";
+import { ApiError, type UniversityDetail, universitiesApi } from "@/lib/api";
 import { useActionToast } from "@/lib/useActionToast";
+
+export const splitDomains = (text: string) =>
+  text
+    .split(",")
+    .map((domain) => domain.trim())
+    .filter(Boolean);
 
 export function NewUniversityModal({
   onClose,
   onCreated,
 }: {
   onClose: () => void;
-  onCreated: (university: University) => void;
+  onCreated: (university: UniversityDetail) => void;
 }) {
   const run = useActionToast();
   const [name, setName] = useState("");
   const [abbreviation, setAbbreviation] = useState("");
   const [location, setLocation] = useState("");
+  const [domains, setDomains] = useState("");
   const [error, setError] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
 
@@ -37,6 +44,7 @@ export function NewUniversityModal({
           // and a "" abbreviation would win over the name in placeOfShort.
           abbreviation: abbreviation.trim() || null,
           location: location.trim() || null,
+          email_domains: splitDomains(domains),
         }),
       );
       onCreated(created);
@@ -78,6 +86,15 @@ export function NewUniversityModal({
           placeholder="Pasadena, CA"
           value={location}
           onChange={(e) => setLocation(e.target.value)}
+          font="sans"
+          fullWidth
+        />
+        <Input
+          label="Email domains"
+          placeholder="caltech.edu"
+          helper="Used to suggest this university to people with a matching email. Separate several with commas."
+          value={domains}
+          onChange={(e) => setDomains(e.target.value)}
           font="sans"
           fullWidth
         />

@@ -8,6 +8,8 @@ from app.schemas.user import AdminUserSlimResponse
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+    # From an invitation email's link, when signing in to accept it.
+    invitation_token: str | None = None
 
 
 # The cap applies only where a password is set, never to login or
@@ -137,6 +139,36 @@ class CodeVerifyRequest(BaseModel):
     code: str = Field(max_length=32)
 
 
+class InvitationToken(BaseModel):
+    token: str
+
+
+class InvitationResponse(BaseModel):
+    email: str
+    tournament_id: int
+    tournament_name: str
+    # Whether the invited address is already on an account someone uses, and whether that's the
+    # signed-in user's.
+    claimed: bool
+    yours: bool
+    # The link can't add the address to another account any more. Signing up still works.
+    expired: bool
+    # Adding the address needs a code from POST /invitations/code/ first.
+    needs_code: bool
+
+
+class InvitationAdd(BaseModel):
+    token: str
+    challenge_token: str | None = None
+    code: str | None = Field(default=None, max_length=32)
+
+
+class GoogleInvitationStart(BaseModel):
+    token: str
+    # Signing up as the invited address, rather than signing in to an account they have.
+    new_account: bool
+
+
 class CodeResendRequest(BaseModel):
     challenge_token: str
 
@@ -149,26 +181,8 @@ class AdminSignInCodeResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Account settings — email change, password change, password reset
+# Account settings — undoing an email change, password change, password reset
 # ---------------------------------------------------------------------------
-
-
-class EmailChangeRequest(BaseModel):
-    """POST /auth/email/request-change — authenticated."""
-
-    new_email: EmailStr
-
-
-class EmailPendingChangeResponse(BaseModel):
-    """
-    GET /auth/email/pending-change — authenticated.
-    Also the response shape for POST /auth/email/request-change.
-
-    Both fields null together means no email change is currently pending.
-    """
-
-    new_email: str | None = None
-    can_resend_at: datetime | None = None
 
 
 class PasswordChangeRequest(BaseModel):
@@ -201,14 +215,21 @@ class PasswordResetConfirm(BaseModel):
         return validate_password_strength(password)
 
 
-class EmailChangeRevertConfirm(BaseModel):
-    """
-    POST /auth/email/revert — logged out, token + new password.
+class EmailChangeRevertLookup(BaseModel):
+    token: str
 
-    Consumes an 'email_change_revert' token — undoes an in-progress or
-    completed email change and forces a new password, since reaching this
-    route at all means assume account compromise.
-    """
+
+class EmailChangeRevertPreview(BaseModel):
+    # The address that becomes the primary again, or null when it already is.
+    primary: str | None
+    removed: list[str]
+    put_back: list[str]
+    google_disconnected: bool
+    google_reconnected: bool
+
+
+class EmailChangeRevertConfirm(BaseModel):
+    """POST /auth/email/revert — logged out, the undo link's token + new password."""
 
     token: str
     new_password: str
@@ -217,6 +238,11 @@ class EmailChangeRevertConfirm(BaseModel):
     @classmethod
     def check_new_password(cls, password: str) -> str:
         return validate_password_strength(password)
+
+
+class EmailChangeRevertResponse(BaseModel):
+    # False when another account now has an address or the Google account to put back.
+    restored: bool
 
 
 # ---------------------------------------------------------------------------

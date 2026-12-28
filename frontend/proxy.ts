@@ -5,7 +5,7 @@ const API_URL = process.env.API_URL || "http://localhost:8000";
 const API_KEY = process.env.API_KEY || "";
 
 const AUTH_ROUTES = ["/", "/sign-in", "/sign-up"];
-const TOKEN_REQUIRED_ROUTES = ["/reset-password", "/confirm-email-change", "/revert-email-change"];
+const TOKEN_REQUIRED_ROUTES = ["/reset-password", "/revert-email-change"];
 
 function backendHeaders(request: NextRequest): HeadersInit {
   return {

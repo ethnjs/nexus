@@ -10,6 +10,7 @@ import { EducationCareerSection } from "@/components/profile/sections/EducationC
 import { LogisticsSection } from "@/components/profile/sections/LogisticsSection";
 import { ProfileHeader } from "@/components/profile/sections/ProfileHeader";
 import { VolunteerExperienceSection } from "@/components/profile/sections/VolunteerExperienceSection";
+import { OtherEmails } from "@/components/tournament/members/OtherEmails";
 import { Button } from "@/components/ui/Button";
 import { IconExpand } from "@/components/ui/Icons";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -118,7 +119,15 @@ export function AdminUserPanel({
           <ProfileHeader
             user={user}
             badges={<AccountBadges user={user} />}
-            emailIcon={<EmailVerifiedIcon verified={user.email_verified} />}
+            emailExtra={
+              <>
+                <EmailVerifiedIcon verified={user.email_verified} />
+                <OtherEmails
+                  emails={user.emails}
+                  renderExtra={(e) => <EmailVerifiedIcon verified={e.verified} />}
+                />
+              </>
+            }
           />
 
           {/* One ProfileCard per section, same as /profile/[id] and MemberPanel —

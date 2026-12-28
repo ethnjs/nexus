@@ -99,13 +99,20 @@
   padding: 8px 28px;
 }
 
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 20px;
+}
+
 .sectionTitle {
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  padding-top: 20px;
   /* Even whole px: 11px x 1.5 is 16.5px, which would put every row below
      this heading on a half pixel. */
   line-height: 18px;

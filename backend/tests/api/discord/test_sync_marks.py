@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from app.core.auth import hash_password
 from app.core.discord.marks import mark_memberships, mark_structure, mark_structure_later
+from app.core.user_emails import new_user
 from app.models.discord import DiscordGuildLink, DiscordSyncMark
 from app.models.models import (
     OAuthIdentity,
@@ -35,7 +36,7 @@ TD_DISCORD = 8000
 
 
 def _user(db, email: str, discord_id: int | None = None) -> User:
-    user = User(
+    user = new_user(
         email=email,
         first_name="Pat",
         last_name="Example",

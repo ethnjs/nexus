@@ -1,5 +1,6 @@
 """
-Emailed 6-digit code challenges: sign-in, sign-up, step-up, and admin-issued sign-in codes.
+Emailed 6-digit code challenges: sign-in, sign-up, step-up, adding an email or an invited one,
+and admin-issued sign-in codes.
 
 A challenge with a token stores sha256(f"{raw_token}:{code}"). The raw token lives only on
 the client, so a leaked database can't be brute-forced offline over the million codes.
@@ -23,9 +24,9 @@ from app.core.auth import (
     verify_password,
 )
 from app.core.config import get_settings
-from app.models.models import EmailCode, User, UserSession
+from app.models.models import EmailCode, OutboxEmail, User, UserSession, VerificationToken
 
-CodePurpose = Literal["sign_in", "sign_up", "step_up", "admin_sign_in"]
+CodePurpose = Literal["sign_in", "sign_up", "step_up", "add_email", "invitation", "admin_sign_in"]
 
 CODE_TTL = timedelta(minutes=10)
 ADMIN_CODE_TTL = timedelta(minutes=30)
@@ -43,7 +44,7 @@ def _code_hash(raw_token: str, code: str) -> str:
 
 def start_challenge(
     db: Session,
-    purpose: Literal["sign_in", "sign_up", "step_up"],
+    purpose: Literal["sign_in", "sign_up", "step_up", "add_email", "invitation"],
     *,
     email: str,
     user: User | None = None,
@@ -52,6 +53,7 @@ def start_challenge(
     google_sub: str | None = None,
     first_name: str | None = None,
     last_name: str | None = None,
+    invitation_id: int | None = None,
 ) -> tuple[str, str, EmailCode]:
     """
     Commits a new challenge and returns (raw_token, code, row). Invalidates older open
@@ -94,6 +96,7 @@ def start_challenge(
         google_sub=google_sub,
         first_name=first_name,
         last_name=last_name,
+        invitation_id=invitation_id,
         token_hash=_hash_token(raw_token),
         code_hash=_code_hash(raw_token, code),
         created_at=now,
@@ -259,8 +262,9 @@ def require_recent_code(
     session_row: UserSession = Depends(get_current_session),
 ) -> UserSession:
     """
-    Dependency for sensitive actions: the session must have entered a code (at sign-in or
-    step-up) within STEP_UP_WINDOW. Otherwise 403 with detail.code "step_up_required".
+    Dependency for sensitive actions: the session must have entered a step-up code within
+    STEP_UP_WINDOW. A sign-in code doesn't count, since it can go to any of the account's
+    addresses. Otherwise 403 with detail.code "step_up_required".
     """
     if not get_settings().login_codes_required:
         return session_row
@@ -271,3 +275,32 @@ def require_recent_code(
             {"code": "step_up_required", "message": "Enter the code we emailed you to continue."},
         )
     return session_row
+
+
+def purge_expired(db: Session) -> int:
+    """Deletes expired codes, password reset links, and undo links, which hold addresses that may
+    since have been removed. Commits. Returns how many were deleted. One whose email is still in
+    the outbox waits, since deleting it would delete that row too. Invitation links stay: an
+    expired one still says where to go."""
+    now = datetime.now(UTC)
+    codes = (
+        db.query(EmailCode)
+        .filter(
+            EmailCode.expires_at < now,
+            ~db.query(OutboxEmail).filter(OutboxEmail.email_code_id == EmailCode.id).exists(),
+        )
+        .delete(synchronize_session=False)
+    )
+    links = (
+        db.query(VerificationToken)
+        .filter(
+            VerificationToken.purpose != "invitation",
+            VerificationToken.expires_at < now,
+            ~db.query(OutboxEmail)
+            .filter(OutboxEmail.verification_token_id == VerificationToken.id)
+            .exists(),
+        )
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return codes + links

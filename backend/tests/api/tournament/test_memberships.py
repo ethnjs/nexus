@@ -11,6 +11,7 @@ from app.core.tournament.display_config import MEMBERS_PANEL
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.invitations import recently_invited
 from app.core.tournament.permissions import MANAGE_MEMBERS
+from app.core.user_emails import new_user
 from app.models.discord import DiscordGuildLink, DiscordGuildMember
 from app.models.models import (
     AuditLogEntry,
@@ -34,6 +35,7 @@ from app.models.models import (
     utcnow,
 )
 from tests.conftest import (
+    add_email,
     end_tournament,
     form_response,
     grant_role,
@@ -64,9 +66,7 @@ def get_role_id_by_label(db, tournament_id: int, label: str) -> int:
 
 def _make_user(db, email="alice@example.com", first_name="Alice", last_name="Smith"):
     """Create a user directly in the DB — bypasses the admin-only POST /users/ route."""
-    from app.models.models import User as UserModel
-
-    user = UserModel(first_name=first_name, last_name=last_name, email=email)
+    user = new_user(first_name=first_name, last_name=last_name, email=email)
     db.add(user)
     db.commit()
     db.refresh(user)
@@ -76,9 +76,7 @@ def _make_user(db, email="alice@example.com", first_name="Alice", last_name="Smi
 def _db_user_for_filter(db, email):
     """The ORM row, unlike _make_user's dict — grant_role and _make_membership
     both want the object."""
-    from app.models.models import User as UserModel
-
-    user = UserModel(first_name="Test", last_name="Member", email=email)
+    user = new_user(first_name="Test", last_name="Member", email=email)
     db.add(user)
     db.flush()
     return user
@@ -1976,6 +1974,9 @@ class TestDiscord:
         if not accepted:
             # Passing None to the constructor gets the column default instead.
             membership.accepted_at = None
+            membership.person = MembershipPerson(
+                tournament_id=tournament_id, email=user.email, first_name=name
+            )
             db.commit()
         return membership
 
@@ -2006,6 +2007,26 @@ class TestDiscord:
             "pending@example.com",
             "unlinked@example.com",
         }
+
+    def test_staff_see_verified_emails_only_once_accepted(self, client, db, td_tournament):
+        for name, accepted in (("joined", True), ("pending", False)):
+            membership = self._member(db, td_tournament.id, name, accepted=accepted)
+            assert membership.user is not None
+            add_email(db, membership.user, f"{name}@school.edu")
+            add_email(db, membership.user, f"{name}@typo.com", verified=False)
+
+        login(client, "td@test.com", "tdpass")
+        rows = self._query(client, td_tournament.id, fields=["contact"])
+        assert rows["joined@example.com"]["user"]["emails"] == [
+            {"email": "joined@example.com", "label": None, "is_primary": True},
+            {"email": "joined@school.edu", "label": None, "is_primary": False},
+        ]
+        assert rows["pending@example.com"]["user"]["emails"] == []
+        res = client.post(
+            f"/tournaments/{td_tournament.id}/members/query/", json={"fields": ["roles"]}
+        )
+        assert res.status_code == 200
+        assert all("emails" not in row["user"] for row in res.json())
 
     def test_server_state_per_track(self, client, db, td_tournament):
         day1 = primary_track_id(db, td_tournament.id)
@@ -3379,7 +3400,7 @@ def test_staff_add_edit_and_switch_a_guest(
     invited = db.query(User).filter_by(email="pat@example.com").one()
     assert (invited.status, invited.first_name) == ("invited", "Pat")
     assert mock_send_email.call_args.args[0] == "pat@example.com"
-    assert "/sign-up?" in mock_send_email.call_args.args[2]
+    assert "Create account" in mock_send_email.call_args.args[2]
 
     # Back to a guest unlinks the invited account, and inviting them again links it again. The wait
     # between invitations is only for repeating one, so they're emailed again.
@@ -3427,7 +3448,7 @@ def test_invite_members_again(
     client, db, td_user, td_tournament, other_user, other_tournament, mock_send_email
 ):
     pending = _pending_member(db, td_tournament, other_user)
-    unclaimed = User(email="new@example.com", status="invited")
+    unclaimed = new_user(email="new@example.com", status="invited")
     db.add(unclaimed)
     db.flush()
     invited = _make_membership(db, td_tournament.id, unclaimed.id, accepted_at=null())
@@ -3465,7 +3486,7 @@ def test_invite_members_again(
     ]
     sent = {call.args[0].lower(): call.args[2] for call in mock_send_email.call_args_list}
     assert mock_send_email.call_count == 2
-    assert "/sign-in?" in sent["other@test.com"] and "/sign-up?" in sent["new@example.com"]
+    assert "Sign in" in sent["other@test.com"] and "Create account" in sent["new@example.com"]
     entries = db.query(AuditLogEntry).filter_by(action="member_invite_sent").all()
     assert {(e.actor_id, e.target_id, e.extra_data["source"]) for e in entries} == {
         (td_user.id, pending_id, "members"),
@@ -3501,6 +3522,8 @@ def test_invite_members_can_include_guests_and_the_declined(
     bounced_id = add_guest("Max", "bounced@example.com")
     ids = [declined_id, guest_id, no_email_id, bounced_id]
     mock_send_email.reset_mock()
+    # As in production, where the invitation link would miss an unflushed account.
+    db.autoflush = False
 
     def invite(*include: str) -> list[str]:
         res = client.post(
@@ -3552,7 +3575,7 @@ def test_a_member_removed_during_a_bulk_invite_doesnt_stop_the_rest(
 ):
     first_id = _pending_member(db, td_tournament, other_user).id
     removed_user, last_user = (
-        User(email=f"{name}@example.com", status="active") for name in ("removed", "last")
+        new_user(email=f"{name}@example.com", status="active") for name in ("removed", "last")
     )
     db.add_all([removed_user, last_user])
     db.flush()

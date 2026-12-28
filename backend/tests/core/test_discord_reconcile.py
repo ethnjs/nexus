@@ -23,6 +23,7 @@ from app.core.discord.build import (
 from app.core.discord.drain import Syncer, claim_marks
 from app.core.discord.marks import mark_full, mark_member, mark_structure
 from app.core.discord.sweep import mark_all_full
+from app.core.user_emails import new_user
 from app.models.discord import (
     DiscordGuildLink,
     DiscordGuildMember,
@@ -55,7 +56,7 @@ TD_DISCORD = 6000
 
 
 def _user(db, email: str, discord_id: int | None = None) -> User:
-    user = User(email=email, first_name="Pat", last_name=email.split("@")[0], status="active")
+    user = new_user(email=email, first_name="Pat", last_name=email.split("@")[0], status="active")
     db.add(user)
     db.flush()
     if discord_id is not None:

@@ -28,6 +28,7 @@ from app.core.config import get_settings
 from app.core.email_suppression import blocking_suppression
 from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT, log_action
+from app.core.user_emails import can_sign_in_with
 from app.models.models import (
     EmailCode,
     JoinCode,
@@ -167,7 +168,10 @@ def queue_email(
             .filter(VerificationToken.token_hash == _hash_token(link_token))
             .one()
         )
-        token_id, expires_at = token.id, token.expires_at
+        token_id = token.id
+        # An invitation's link outlives how long its email is worth sending late.
+        if not email.unsolicited:
+            expires_at = token.expires_at
 
     subject, body_text, body_html = email_service.render(email)
     db.add(
@@ -264,8 +268,11 @@ def _dead(
         membership = db.get(TournamentMembership, row.audit["target_id"])
         if membership is None or not membership.is_pending:
             return "skipped", "They were no longer pending when the email was due"
-        person = membership.member_user
-        if person is None or (person.email or "").lower() != row.to_email.lower():
+        person, account = membership.member_user, membership.user
+        entered = person is not None and (person.email or "").lower() == row.to_email.lower()
+        # An import can match someone by another of their addresses, which replaces the entered
+        # one without inviting them again.
+        if not entered and (account is None or not can_sign_in_with(account, row.to_email)):
             return "skipped", "Their email changed before the invitation was sent"
     return None
 

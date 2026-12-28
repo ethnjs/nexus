@@ -143,23 +143,30 @@ export interface University {
   location: string | null;
 }
 
+// Matches UniversityDetailResponse, from the university routes only. "ucla.edu" covers g.ucla.edu.
+export interface UniversityDetail extends University {
+  email_domains: string[];
+}
+
 interface UniversityCreate {
   name: string;
   abbreviation?: string | null;
   location?: string | null;
+  email_domains?: string[];
 }
 
 interface UniversityUpdate {
   name?: string;
   abbreviation?: string | null;
   location?: string | null;
+  email_domains?: string[];
 }
 
 export const universitiesApi = {
-  list: () => api.get<University[]>("/universities/"),
-  create: (body: UniversityCreate) => api.post<University>("/admin/universities/", body),
+  list: () => api.get<UniversityDetail[]>("/universities/"),
+  create: (body: UniversityCreate) => api.post<UniversityDetail>("/admin/universities/", body),
   update: (id: number, body: UniversityUpdate) =>
-    api.patch<University>(`/admin/universities/${id}/`, body),
+    api.patch<UniversityDetail>(`/admin/universities/${id}/`, body),
   delete: (id: number) => api.delete<void>(`/admin/universities/${id}/`),
 };
 
@@ -258,15 +265,21 @@ export interface EmailSuppression {
   created_at: string;
 }
 
+// Matches AdminUserEmailsResponse: every address, the primary first. email_suppression is the
+// primary's.
+export interface AdminUserEmails extends AdminUserSlim {
+  emails: (Omit<UserEmail, "undeliverable"> & { suppression: EmailSuppression | null })[];
+  email_suppression: EmailSuppression | null;
+}
+
 // GET /admin/users/ — matches AdminUserListResponse: what the users table reads.
 export interface AdminUserListItem
-  extends AdminUserSlim,
+  extends AdminUserEmails,
     Pick<UserFull, "student_status" | "university" | "year_level" | "employer"> {
   discord_username: string | null;
   tournament_ids: number[];
   // The same test as the dashboard's incomplete-profile banner.
   is_profile_complete: boolean;
-  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/ (default) — matches UserMeSlimResponse. No date_of_birth here.
@@ -304,6 +317,8 @@ export interface UserFull extends UserSlim {
 export interface MemberUser extends Omit<UserFull, "id" | "email"> {
   id: number | null;
   email: string | null;
+  /** Their primary, then their other verified addresses. Empty for a guest or pending member. */
+  emails: Pick<UserEmail, "email" | "label" | "is_primary">[];
   /** Null for a guest or pending member, as staff don't see their account. */
   discord_username: string | null;
   competition_experience_text?: string | null;
@@ -320,16 +335,17 @@ export interface OwnedTournamentRef {
   is_archived: boolean;
 }
 
-export interface AdminUserFull extends UserFull, AdminUserSlim {
+export interface AdminUserFull extends UserFull, AdminUserEmails {
   owned_tournaments: OwnedTournamentRef[];
   discord_username: string | null;
-  email_suppression: EmailSuppression | null;
 }
 
 // GET /users/me/?full=true — matches UserMeFullResponse
 export interface UserMeFull extends UserFull, UserMeSlim {
   date_of_birth: string | null;
   missing_profile_fields: string[];
+  /** From their verified emails, only while both university and student_status are blank. */
+  suggested_university: University | null;
 }
 
 interface UserUpdate {
@@ -361,9 +377,17 @@ export interface AuthRegister {
   accepted_terms: boolean;
 }
 
-export interface EmailPendingChange {
-  new_email: string | null;
-  can_resend_at: string | null;
+export type EmailLabel = "school" | "work" | "personal";
+
+// Matches UserEmailResponse
+export interface UserEmail {
+  id: number;
+  email: string;
+  label: EmailLabel | null;
+  is_primary: boolean;
+  verified: boolean;
+  undeliverable: boolean;
+  google: boolean;
 }
 
 // Matches CodeChallengeResponse: a code was emailed; send it back with challenge_token.
@@ -389,6 +413,20 @@ export interface LoginResponse {
   user: AdminUserSlim | null;
 }
 
+// Matches InvitationResponse: what an invitation email's link is for.
+export interface Invitation {
+  email: string;
+  tournament_id: number;
+  tournament_name: string;
+  /** The invited address is already on an account someone uses. */
+  claimed: boolean;
+  /** That account is the signed-in one. */
+  yours: boolean;
+  /** The link can't add the address to another account any more. */
+  expired: boolean;
+  needs_code: boolean;
+}
+
 // The server's timestamps are on its clock, which this browser's may not match.
 export function onLocalClock<T extends SecondsLeft>(
   challenge: T,
@@ -401,10 +439,20 @@ export function onLocalClock<T extends SecondsLeft>(
   };
 }
 
+/** What an undo link would change on the account now. */
+export interface EmailChangeRevertPreview {
+  /** The address that becomes the primary again, or null when it already is. */
+  primary: string | null;
+  removed: string[];
+  put_back: string[];
+  google_disconnected: boolean;
+  google_reconnected: boolean;
+}
+
 export const authApi = {
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, invitationToken: string | null = null) =>
     api
-      .post<LoginResponse>("/auth/login/", { email, password })
+      .post<LoginResponse>("/auth/login/", { email, password, invitation_token: invitationToken })
       .then((res) => (res.challenge ? { ...res, challenge: onLocalClock(res.challenge) } : res)),
   logout: () => api.post<void>("/auth/logout/", {}),
   register: (body: AuthRegister) =>
@@ -415,15 +463,11 @@ export const authApi = {
     api
       .post<CodeChallenge & SecondsLeft>("/auth/code/resend/", { challenge_token: challengeToken })
       .then(onLocalClock),
+  // A 403 step_up_required unless a code was entered recently, for withStepUp to ask for one.
+  checkStepUp: () => api.get<void>("/auth/step-up/"),
   startStepUp: () => api.post<CodeChallenge & SecondsLeft>("/auth/step-up/", {}).then(onLocalClock),
   verifyStepUp: (challengeToken: string, code: string) =>
     api.post<void>("/auth/step-up/verify/", { challenge_token: challengeToken, code }),
-
-  getPendingEmailChange: () => api.get<EmailPendingChange>("/auth/email/pending-change/"),
-  requestEmailChange: (newEmail: string) =>
-    api.post<EmailPendingChange>("/auth/email/request-change/", { new_email: newEmail }),
-  confirmEmailChange: (token: string) =>
-    api.get<void>(`/auth/email/confirm-change/?token=${token}`),
 
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post<void>("/auth/password/change/", {
@@ -442,11 +486,23 @@ export const authApi = {
   googleStartUrl: (redirect?: string | null) =>
     `${API_BASE}/auth/oauth/google/start/${redirect ? `?${new URLSearchParams({ redirect })}` : ""}`,
 
+  // Send the browser to the returned Google URL. Only the invited address's Google account works,
+  // unless they're signing in to add the address to another account.
+  startInvitedGoogle: (token: string, newAccount: boolean) =>
+    api.post<{ url: string }>("/auth/oauth/google/invitation/", { token, new_account: newAccount }),
+  lookUpInvitation: (token: string) => api.post<Invitation>("/invitations/lookup/", { token }),
+  sendInvitationCode: (token: string) =>
+    api.post<CodeChallenge & SecondsLeft>("/invitations/code/", { token }).then(onLocalClock),
+  addInvitedEmail: (token: string, challengeToken?: string, code?: string) =>
+    api.post<void>("/invitations/add/", { token, challenge_token: challengeToken, code }),
+
   // Send the browser to the returned Google URL; Google comes back to Security settings.
   startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),
 
+  lookUpEmailChangeRevert: (token: string) =>
+    api.post<EmailChangeRevertPreview>("/auth/email/revert/lookup/", { token }),
   revertEmailChange: (token: string, newPassword: string) =>
-    api.post<void>("/auth/email/revert/", { token, new_password: newPassword }),
+    api.post<{ restored: boolean }>("/auth/email/revert/", { token, new_password: newPassword }),
 
   // Send the browser to the returned Discord URL; Discord comes back to `redirect`.
   startDiscordLink: (redirect?: string) =>
@@ -479,6 +535,19 @@ export const usersApi = {
   // GET /users/me/ (default) — matches UserMeSlimResponse
   me: () => api.get<UserMeSlim>("/users/me/"),
   identities: () => api.get<OAuthIdentity[]>("/users/me/identities/"),
+  // The list calls below return every address, as listEmails does, the primary first.
+  listEmails: () => api.get<UserEmail[]>("/users/me/emails/"),
+  startAddingEmail: (email: string) =>
+    api.post<CodeChallenge & SecondsLeft>("/users/me/emails/", { email }).then(onLocalClock),
+  verifyEmail: (challengeToken: string, code: string, label: EmailLabel | null) =>
+    api.post<UserEmail[]>("/users/me/emails/verify/", {
+      challenge_token: challengeToken,
+      code,
+      label,
+    }),
+  updateEmail: (id: number, body: { label?: EmailLabel; is_primary?: true }) =>
+    api.patch<UserEmail[]>(`/users/me/emails/${id}/`, body),
+  removeEmail: (id: number) => api.delete<UserEmail[]>(`/users/me/emails/${id}/`),
   unlinkGoogle: () => api.delete<void>("/users/me/identities/google/"),
   unlinkDiscord: () => api.delete<void>("/users/me/identities/discord/"),
   // GET /users/me/?full=true — matches UserMeFullResponse
@@ -568,7 +637,9 @@ export const adminUsersApi = {
   getByEmail: (email: string) =>
     api.get<AdminUserFull>(`/admin/users/by-email/${encodeURIComponent(email)}/`),
   update: (id: number, body: AdminUserUpdate) =>
-    api.patch<AdminUserSlim>(`/admin/users/${id}/`, body),
+    api.patch<AdminUserEmails>(`/admin/users/${id}/`, body),
+  removeEmail: (id: number, emailId: number) =>
+    api.delete<AdminUserEmails>(`/admin/users/${id}/emails/${emailId}/`),
   delete: (id: number) => api.delete<void>(`/admin/users/${id}/`),
   // Sends the same email the public forgot-password flow does, but reports
   // real errors (400 no password / 429 rate-limited) instead of a uniform 200
@@ -576,7 +647,8 @@ export const adminUsersApi = {
   sendPasswordReset: (id: number) => api.post<void>(`/admin/users/${id}/password-reset/`, {}),
   createSignInCode: (id: number) =>
     api.post<AdminSignInCode>(`/admin/users/${id}/sign-in-code/`, {}),
-  clearEmailSuppression: (id: number) => api.delete<void>(`/admin/users/${id}/email-suppression/`),
+  clearEmailSuppression: (id: number, emailId: number) =>
+    api.delete<void>(`/admin/users/${id}/emails/${emailId}/suppression/`),
 };
 
 // -------------------------------------------------------------------------

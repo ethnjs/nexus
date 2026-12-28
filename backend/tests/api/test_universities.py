@@ -2,8 +2,11 @@
 
 import uuid
 
+import pytest
+
+from app.core.universities import university_for_email
 from app.models.models import AlumniChapter, TournamentTrack, University
-from tests.conftest import login
+from tests.conftest import add_email, login
 
 
 def _university(db, **kwargs):
@@ -126,6 +129,91 @@ def test_update_university_unauthenticated(client, db):
         ).status_code
         == 401
     )
+
+
+# ---------------------------------------------------------------------------
+# Email domains
+# ---------------------------------------------------------------------------
+
+
+def test_domains_are_cleaned_and_editable(client, admin_user, db):
+    login(client, "admin@test.com", "adminpass")
+    body = {"name": "Domain U", "email_domains": [" @Domain.edu ", "domain.edu", "du.org"]}
+    created = client.post("/admin/universities/", json=body).json()
+    assert created["email_domains"] == ["domain.edu", "du.org"]
+
+    url = f"/admin/universities/{created['id']}/"
+    assert client.patch(url, json={"location": "Here"}).json()["email_domains"] == [
+        "domain.edu",
+        "du.org",
+    ]
+    assert client.patch(url, json={"email_domains": ["du.org"]}).status_code == 200
+    assert client.patch(url, json={"email_domains": []}).json()["email_domains"] == []
+
+
+@pytest.mark.parametrize("domain", ["edu", "jo@ucla.edu", "", "gmail.com"])
+def test_bad_domain_rejected(client, admin_user, db, domain):
+    login(client, "admin@test.com", "adminpass")
+    res = client.post("/admin/universities/", json={"name": "Bad U", "email_domains": [domain]})
+    assert res.status_code == 422
+
+
+def test_domain_of_another_university_refused(client, admin_user, db):
+    owner = _university(db, email_domains=["taken.edu"])
+    other = _university(db)
+    login(client, "admin@test.com", "adminpass")
+    res = client.patch(f"/admin/universities/{other.id}/", json={"email_domains": ["Taken.edu"]})
+    assert res.status_code == 409
+    assert owner.name in res.json()["detail"]
+    body = {"name": "New U", "email_domains": ["taken.edu"]}
+    assert client.post("/admin/universities/", json=body).status_code == 409
+
+
+def test_domain_matching():
+    parent = University(name="Parent", email_domains=["state.edu"])
+    child = University(name="Child", email_domains=["med.state.edu"])
+    both = [parent, child]
+    assert university_for_email(both, "jo@state.edu") is parent
+    assert university_for_email(both, "jo@Alumni.State.edu") is parent
+    assert university_for_email(both, "jo@x.med.state.edu") is child
+    assert university_for_email(both, "jo@notstate.edu") is None
+
+
+# ---------------------------------------------------------------------------
+# suggested_university on GET /users/me/?full=true
+# ---------------------------------------------------------------------------
+
+
+def _suggested(client) -> str | None:
+    suggested = client.get("/users/me/?full=true").json()["suggested_university"]
+    return suggested and suggested["name"]
+
+
+def test_suggests_from_verified_emails(client, td_user, db):
+    _university(db, name="A", email_domains=["a.edu"])
+    _university(db, name="B", email_domains=["b.edu"])
+    login(client, "td@test.com", "tdpass")
+    assert _suggested(client) is None
+
+    add_email(db, td_user, "td@b.edu", verified=False)
+    assert _suggested(client) is None
+    add_email(db, td_user, "td@a.edu")
+    assert _suggested(client) == "A"
+    add_email(db, td_user, "td2@b.edu")
+    assert _suggested(client) is None
+
+    _university(db, name="Primary", email_domains=["test.com"])
+    assert _suggested(client) == "Primary"
+
+
+def test_no_suggestion_once_status_or_university_is_set(client, td_user, db):
+    university = _university(db, email_domains=["test.com"])
+    login(client, "td@test.com", "tdpass")
+    assert _suggested(client) == university.name
+    client.patch("/users/me/", json={"student_status": "Non-Student"})
+    assert _suggested(client) is None
+    client.patch("/users/me/", json={"student_status": None, "university_id": university.id})
+    assert _suggested(client) is None
 
 
 # ---------------------------------------------------------------------------

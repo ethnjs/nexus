@@ -8,6 +8,7 @@ since a caller that forgets to pass db must not get a different answer.
 """
 
 from datetime import date
+from typing import Any
 
 import pytest
 
@@ -16,7 +17,8 @@ from app.core.profile_status import (
     is_onboarding_complete,
     is_profile_complete,
 )
-from app.models.models import User, UserCompetitionExperience, UserVolunteerExperience
+from app.core.user_emails import new_user
+from app.models.models import UserCompetitionExperience, UserVolunteerExperience
 
 COMPLETE_NON_STUDENT = dict(
     first_name="Ada",
@@ -35,8 +37,8 @@ COMPLETE_NON_STUDENT = dict(
 @pytest.fixture
 def user_factory(db):
     def _make(**overrides):
-        fields = {**COMPLETE_NON_STUDENT, **overrides}
-        user = User(
+        fields: dict[str, Any] = {**COMPLETE_NON_STUDENT, **overrides}
+        user = new_user(
             email=f"profile{id(overrides)}@test.com", role="user", status="active", **fields
         )
         db.add(user)

@@ -400,9 +400,9 @@ def test_bold_and_footer_render_in_both_versions():
 
 
 def test_email_change_notice_says_when_the_undo_link_expires():
-    email = email_service.email_change_requested_notice("new@example.com", "t")
+    email = email_service.email_added_notice("new@example.com", "t")
 
-    assert "This link expires in 24 hours." in email_service.render(email)[1]
+    assert "This link expires in 7 days." in email_service.render(email)[1]
 
 
 def test_asterisks_in_a_value_stay_literal():
