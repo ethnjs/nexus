@@ -126,6 +126,18 @@ def test_queued_invites_are_dropped_when_verification_is_revoked(
     assert db.query(OutboxEmail).filter_by(tournament_id=td_tournament.id).one().status == "skipped"
 
 
+def test_sent_invitation_counts_after_its_account_is_deleted(client, td_user, td_tournament, db):
+    login(client, "td@test.com", "tdpass")
+    guest = _add_guest(client, td_tournament, "pat")
+    url = f"/tournaments/{td_tournament.id}/members/{guest}/"
+    assert client.patch(url, json={"is_guest": False}).status_code == 200
+    assert _usage(client, td_tournament)["used"] == 1
+
+    db.delete(db.get(TournamentMembership, guest).user)
+    db.commit()
+    assert _usage(client, td_tournament)["used"] == 1
+
+
 def test_usage_needs_a_permission_that_sends_or_manages(
     client, td_user, other_user, td_tournament, db
 ):

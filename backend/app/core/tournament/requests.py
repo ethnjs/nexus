@@ -11,14 +11,24 @@ from app.core.tournament.audit import (
     TOURNAMENT_VERIFIED,
     log_action,
 )
-from app.core.tournament.email_quota import daily_email_limit
+from app.core.tournament.email_quota import daily_email_limit, lock_email_settings
 from app.core.tournament.permissions import MANAGE_TOURNAMENT, users_with_permission
 from app.models.models import Tournament, TournamentRequest, User, utcnow
 from app.services.email_service import tournament_request_decision, tournament_verified
 
 
 def get_pending_request_or_404(db: Session, request_id: int) -> TournamentRequest:
-    """The request, locked so two admins can't both decide it."""
+    """The request, locked along with its tournament so two admins can't both decide it."""
+    tournament = (
+        db.query(Tournament)
+        .join(TournamentRequest, TournamentRequest.tournament_id == Tournament.id)
+        .filter(TournamentRequest.id == request_id)
+        .first()
+    )
+    if tournament is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found")
+    # Before the request, the order an admin setting either one directly takes them in.
+    lock_email_settings(db, tournament)
     request = (
         db.query(TournamentRequest)
         .filter(TournamentRequest.id == request_id)
@@ -33,6 +43,14 @@ def get_pending_request_or_404(db: Session, request_id: int) -> TournamentReques
             status_code=status.HTTP_409_CONFLICT, detail="This request was already reviewed"
         )
     return request
+
+
+def require_verified(tournament: Tournament) -> None:
+    if not tournament.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verify the tournament before changing its email limit",
+        )
 
 
 def _pending_request(db: Session, tournament_id: int, kind: str) -> TournamentRequest | None:
@@ -68,38 +86,33 @@ def _email_decision(db: Session, request: TournamentRequest) -> None:
 
 def set_verified(db: Session, tournament: Tournament, is_verified: bool, admin: User) -> None:
     """Verifying also approves a pending verification request, and emails everyone who can manage
-    the tournament if it wasn't verified before. Does not commit."""
-    newly_verified = is_verified and not tournament.is_verified
+    the tournament if it wasn't verified before. Undoing it returns the email limit to the
+    default. The tournament must be locked (`lock_email_settings`). Does not commit."""
+    changed = is_verified != tournament.is_verified
     tournament.is_verified = is_verified
-    log_action(
-        db,
-        tournament.id,
-        admin.id,
-        TOURNAMENT_VERIFIED,
-        target_type="tournament",
-        target_id=tournament.id,
-        extra_data={"is_verified": is_verified},
-    )
+    if changed:
+        log_action(
+            db,
+            tournament.id,
+            admin.id,
+            TOURNAMENT_VERIFIED,
+            target_type="tournament",
+            target_id=tournament.id,
+            extra_data={"is_verified": is_verified},
+        )
+    if not is_verified:
+        _change_limit(db, tournament, None, admin)
     request = _pending_request(db, tournament.id, "verification") if is_verified else None
     if request is not None:
         request.status = "approved"
         _close_request(db, request, admin)
-    if newly_verified:
+    if changed and is_verified:
         email = tournament_verified(tournament_display_name(tournament), tournament.id)
         for user in users_with_permission(db, tournament, MANAGE_TOURNAMENT):
             queue_email(db, user.email, email, tournament_id=tournament.id)
 
 
-def set_email_limit(
-    db: Session,
-    tournament: Tournament,
-    limit: int | None,
-    admin: User,
-    *,
-    approving: TournamentRequest | None = None,
-) -> None:
-    """None returns the tournament to the default. Approves `approving`, or else a pending request
-    that asked for no more than the new limit. Does not commit."""
+def _change_limit(db: Session, tournament: Tournament, limit: int | None, admin: User) -> None:
     before = daily_email_limit(tournament)
     tournament.daily_email_limit = limit
     after = daily_email_limit(tournament)
@@ -113,6 +126,21 @@ def set_email_limit(
             target_id=tournament.id,
             extra_data={"old": before, "new": after},
         )
+
+
+def set_email_limit(
+    db: Session,
+    tournament: Tournament,
+    limit: int | None,
+    admin: User,
+    *,
+    approving: TournamentRequest | None = None,
+) -> None:
+    """None returns the tournament to the default. Approves `approving`, or else a pending request
+    that asked for no more than the new limit. The tournament must be verified and locked
+    (`lock_email_settings`). Does not commit."""
+    _change_limit(db, tournament, limit, admin)
+    after = daily_email_limit(tournament)
     request = approving or _pending_request(db, tournament.id, "email_limit")
     if request is None:
         return

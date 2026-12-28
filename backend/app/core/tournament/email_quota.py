@@ -72,14 +72,19 @@ def email_quota(db: Session, tournament: Tournament) -> EmailQuota:
     return EmailQuota(daily_email_limit(tournament), _counted(db, [tournament.id]).count())
 
 
-def lock_email_quota(db: Session, tournament: Tournament) -> EmailQuota:
-    """The quota for a request about to queue email, refusing an unverified tournament. Locks the
-    tournament until the commit, so two requests can't both take the last of it: call it before
-    changing any membership, so requests take their locks in one order."""
+def lock_email_settings(db: Session, tournament: Tournament) -> None:
+    """Locks the tournament until the commit, and rereads whether it's verified and its limit."""
     # key_share lets other requests keep adding rows that reference the tournament.
     db.refresh(
         tournament, ["is_verified", "daily_email_limit"], with_for_update={"key_share": True}
     )
+
+
+def lock_email_quota(db: Session, tournament: Tournament) -> EmailQuota:
+    """The quota for a request about to queue email, refusing an unverified tournament. Locks the
+    tournament until the commit, so two requests can't both take the last of it: call it before
+    changing any membership, so requests take their locks in one order."""
+    lock_email_settings(db, tournament)
     if not tournament.is_verified:
         db.rollback()
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=UNVERIFIED)

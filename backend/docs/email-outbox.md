@@ -24,7 +24,8 @@ Code: `core/tournament/email_quota.py` and `core/tournament/requests.py`.
 - A route that sends calls `lock_email_quota` before it changes any membership, then queues, then calls `require_quota`, which rolls the whole request back when it's over. The lock on the tournament row (`FOR NO KEY UPDATE`) lasts until the commit, so two requests can't both take the last emails. Both refusals are a 403 whose text the UI shows as is.
 - The drain checks `is_verified` again, so unverifying a tournament skips its invites still waiting.
 - A `TournamentRequest` asks an admin for verification or a higher limit. Asking again adds a row, and a partial unique index allows one pending request of each kind per tournament. Sending never reads this table, only the two columns on the tournament.
-- Admins can also set either column directly. Verifying approves a pending verification request, and setting a limit approves a pending limit request that asked for no more than that.
+- Admins can also set either column directly. Verifying approves a pending verification request, and setting a limit approves a pending limit request that asked for no more than that. Only a verified tournament can be given a limit, and unverifying one returns it to the default.
+- Every change to either column calls `lock_email_settings` first, which locks the tournament row, and only then locks a request. Two admins deciding at once can't both act, or deadlock.
 - Verifying emails everyone with `manage_tournament` (`users_with_permission`), whether or not anyone asked. A decline or a new limit emails only whoever asked.
 
 ## The drain
@@ -53,7 +54,7 @@ Every final failure logs a warning with the address, subject, and error, which s
 - **At least once.** SES v2 `SendEmail` has no idempotency token, so an email whose acceptance wasn't recorded (a crash or read timeout after SES took it, or a stopped leader) is sent again. A duplicate code or invite is harmless; a lost one isn't.
 - **Leader handover.** During a deploy the new process takes the leader lock within about 30 seconds, and after a crash within about 2 minutes, so an email can wait that long. Two leaders overlapping during a handover never send the same row (the lease), but can briefly send at twice the rate; SES throttles and botocore retries.
 - **Order.** Emails of one priority go out in the order they became due, not strictly queued order, since a retried email keeps its place by its next attempt.
-- A user deleted while a code or link email waits takes the email with them (cascade). A notice already describes something that happened, so it still goes to the address it was queued for, even if the account's email changes.
+- A user deleted while a code or link email waits takes the email with them (cascade). One already sent stays, and still counts toward its tournament's quota. A notice already describes something that happened, so it still goes to the address it was queued for, even if the account's email changes.
 
 ## Monitoring and retention
 

@@ -8,10 +8,15 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 from app.api.routes.tournament import _serialize
 from app.core.auth import require_admin
 from app.core.tournament import get_tournament, require_not_archived, tournament_counts
-from app.core.tournament.email_quota import daily_email_limit, emails_used
+from app.core.tournament.email_quota import (
+    daily_email_limit,
+    emails_used,
+    lock_email_settings,
+)
 from app.core.tournament.requests import (
     decline_request,
     get_pending_request_or_404,
+    require_verified,
     set_email_limit,
     set_verified,
 )
@@ -85,9 +90,11 @@ def set_tournament_verified(
     current_user: User = Depends(require_admin),
 ):
     """Verify a tournament, or undo that. Verifying approves its pending verification request and
-    emails everyone who can manage the tournament. Admin only."""
+    emails everyone who can manage the tournament. Undoing it returns the email limit to the
+    default. Admin only."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
+    lock_email_settings(db, tournament)
     set_verified(db, tournament, payload.is_verified, current_user)
     db.commit()
     return {"id": tournament.id, "is_verified": tournament.is_verified}
@@ -100,10 +107,12 @@ def update_email_limit(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ) -> EmailLimitRead:
-    """Set how many emails a tournament can send every 24 hours, or null for the default. Approves
-    a pending request that asked for no more than that. Admin only."""
+    """Set how many emails a verified tournament can send every 24 hours, or null for the default.
+    Approves a pending request that asked for no more than that. Admin only."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
+    lock_email_settings(db, tournament)
+    require_verified(tournament)
     set_email_limit(db, tournament, payload.daily_email_limit, current_user)
     db.commit()
     return EmailLimitRead(id=tournament.id, daily_email_limit=daily_email_limit(tournament))
@@ -164,10 +173,7 @@ def approve_tournament_request(
     if request.kind == "verification":
         set_verified(db, tournament, True, current_user)
     else:
-        if not tournament.is_verified:
-            raise HTTPException(
-                status_code=400, detail="Verify the tournament before raising its email limit"
-            )
+        require_verified(tournament)
         limit = payload.daily_email_limit or request.requested_limit
         assert limit is not None
         if limit <= daily_email_limit(tournament):

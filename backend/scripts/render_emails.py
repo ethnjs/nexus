@@ -47,7 +47,7 @@ def _render_all() -> list[Sent]:
         (TO, es.password_set_notice()),
         (TO, es.tournament_request_notice(TOURNAMENT, "Test TD", "verification", NOTE, None)),
         (TO, es.tournament_request_notice(TOURNAMENT, "Test TD", "email_limit", NOTE, 1000)),
-        (TO, es.tournament_request_decision(TOURNAMENT, 1, "verification")),
+        (TO, es.tournament_verified(TOURNAMENT, 1)),
         (TO, es.tournament_request_decision(TOURNAMENT, 1, "email_limit", approved_limit=1000)),
         (TO, es.tournament_request_decision(TOURNAMENT, 1, "verification", decline_reason=NOTE)),
         (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),

@@ -48,8 +48,8 @@ import {
 import { MEMBERS_PANEL } from "@/lib/displayConfigSurfaces";
 import { useMemberRoleLock } from "@/lib/roles/useMemberRoleLock";
 import { ARCHIVED_REASON } from "@/lib/useArchiveLock";
+import { useEmailUsage } from "@/lib/useEmailUsage";
 import { useRefetchOnFocus } from "@/lib/useRefetchOnFocus";
-import { useTournament } from "@/lib/useTournament";
 
 // Exported so the caller registering this panel in the layout slot reserves
 // exactly the width the panel itself renders at.
@@ -219,7 +219,8 @@ export function MemberPanel({
   const editable = manageable && !!full?.is_guest;
   const [confirmingGuest, setConfirmingGuest] = useState(false);
   const [inviting, setInviting] = useState(false);
-  const canEmail = !!useTournament().selectedTournament?.is_verified;
+  const { usage } = useEmailUsage(editable ? tournamentId : null);
+  const canEmail = usage?.is_verified !== false;
   // From a save that invited a guest.
   const [inviteResult, setInviteResult] = useState<MembershipUpdated["invite_result"]>(null);
 
@@ -432,7 +433,7 @@ export function MemberPanel({
                     ? "They're emailed an invitation as soon as you save. Once they sign in and accept, their own profile replaces these details."
                     : "This tournament has to be verified before it can email anyone an invitation."
                 }
-                locked={!canEmail}
+                locked={!canEmail && !switching}
                 checked={switching}
                 onChange={setSwitching}
               />

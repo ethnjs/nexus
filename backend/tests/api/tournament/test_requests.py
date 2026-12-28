@@ -166,6 +166,7 @@ def test_verifying_emails_everyone_who_manages_the_tournament(
     assert sorted(to for to, _ in sent_emails(mock_send_email)) == ["other@test.com", "td@test.com"]
     logged = client.get("/admin/emails/").json()["items"][:2]
     assert {row["kind"] for row in logged} == {"tournament_verified"}
+    assert _actions(db, td_tournament) == ["tournament_verified"]
     assert {row["tournament_id"] for row in logged} == {td_tournament.id}
     assert not any(row["from_tournament"] for row in logged)
 
@@ -224,7 +225,29 @@ def test_approve_email_limit_needs_a_verified_tournament(
     assert response.status_code == 400
 
 
+def test_unverified_tournament_cant_have_its_own_limit(
+    client, admin_user, td_user, td_tournament, db, mock_send_email
+):
+    td_tournament.is_verified = True
+    td_tournament.daily_email_limit = 800
+    request = _pending(db, td_tournament, td_user, "email_limit", 1000)
+    login(client, "admin@test.com", "adminpass")
+    mock_send_email.reset_mock()
+    base = f"/admin/tournaments/{td_tournament.id}"
+    client.patch(f"{base}/verify/", json={"is_verified": False})
+    db.refresh(td_tournament)
+    assert td_tournament.daily_email_limit is None
+
+    response = client.patch(f"{base}/email-limit/", json={"daily_email_limit": 1000})
+    assert response.status_code == 400
+    db.refresh(request)
+    assert request.status == "pending"
+    assert mock_send_email.call_count == 0
+    assert _actions(db, td_tournament) == ["tournament_verified", "email_limit_updated"]
+
+
 def test_set_email_limit_directly(client, admin_user, td_user, td_tournament, db):
+    td_tournament.is_verified = True
     request = _pending(db, td_tournament, td_user, "email_limit", 1000)
     login(client, "admin@test.com", "adminpass")
     url = f"/admin/tournaments/{td_tournament.id}/email-limit/"

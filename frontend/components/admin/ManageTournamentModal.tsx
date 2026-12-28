@@ -33,8 +33,9 @@ export function ManageTournamentModal({
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
 
-  const newLimit = limit === "" ? DEFAULT_EMAIL_LIMIT : Number(limit);
-  const limitChanged = newLimit !== tournament.daily_email_limit;
+  // Only a verified tournament can have its own limit, and unverifying resets it.
+  const newLimit = !verified || limit === "" ? DEFAULT_EMAIL_LIMIT : Number(limit);
+  const limitChanged = verified && newLimit !== tournament.daily_email_limit;
   const verifiedChanged = verified !== tournament.is_verified;
 
   async function save() {
@@ -51,6 +52,7 @@ export function ManageTournamentModal({
       if (verifiedChanged) {
         const result = await adminTournamentsApi.setVerified(tournament.id, verified);
         saved.is_verified = result.is_verified;
+        if (!result.is_verified) saved.daily_email_limit = DEFAULT_EMAIL_LIMIT;
       }
       if (limitChanged) {
         const result = await adminTournamentsApi.setEmailLimit(
@@ -80,7 +82,7 @@ export function ManageTournamentModal({
             </span>
             <span style={{ ...textStyle, fontSize: "12px" }}>
               {tournament.is_verified && !verified
-                ? "It won't be able to send email, and invites still waiting to go out are dropped."
+                ? "It won't be able to send email, invites still waiting to go out are dropped, and its limit goes back to the default."
                 : !tournament.is_verified && verified
                   ? "It will be able to send email. Everyone who can manage the tournament is emailed."
                   : "Only verified tournaments can send email or invite people from imports."}
@@ -93,10 +95,15 @@ export function ManageTournamentModal({
           label="Emails every 24 hours"
           charset="numeric"
           fullWidth
-          value={limit}
+          locked={!verified}
+          value={verified ? limit : String(DEFAULT_EMAIL_LIMIT)}
           placeholder={String(DEFAULT_EMAIL_LIMIT)}
           onChange={(e) => setLimit(e.target.value)}
-          helper={`${tournament.emails_used.toLocaleString()} used in the last 24 hours. Leave blank for the default of ${DEFAULT_EMAIL_LIMIT}.`}
+          helper={
+            verified
+              ? `${tournament.emails_used.toLocaleString()} used in the last 24 hours. Leave blank for the default of ${DEFAULT_EMAIL_LIMIT}.`
+              : "Verify the tournament to change its limit."
+          }
           error={limitError}
         />
 
