@@ -211,6 +211,7 @@ class OutboxEmail(Base):
     # What SES reported after sending it.
     report: Mapped[Literal["bounce", "complaint"] | None] = mapped_column(String(16))
     # The code or link the email carries; it's skipped once that's used, replaced, or expired.
+    # Cleared once the row finishes.
     email_code_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("email_codes.id", ondelete="CASCADE"), index=True
     )

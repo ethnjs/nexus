@@ -45,7 +45,7 @@ Every final failure logs a warning with the address, subject, and error, which s
 
 - The drain logs an error at most every 5 minutes while any queued row has been due for over 10 minutes, which means it's paused or stuck.
 - Admins see every row at `GET /admin/emails/`, without its text. A bounce or complaint SES reports later is noted as the row's `report`, found by its `ses_message_id`.
-- The leader's scheduler deletes sent, skipped, and failed rows 30 days after they finish (`purge_finished`, hourly at :35). Expired codes, password reset links, and undo links are deleted in the same job (`purge_expired`), once their row here is gone, since deleting one deletes its row too. Invitation links are kept.
+- The leader's scheduler deletes sent, skipped, and failed rows 30 days after they finish (`purge_finished`, hourly at :35). Expired codes, password reset links, and undo links are deleted in the same job (`purge_expired`), unless their email is still queued. A row drops its link to its code or link when it finishes, so it stays after they're deleted. Invitation links are kept.
 - Deleting an under-13 account deletes every row to its addresses at once (`erase_emails_to`). Any other deleted account's rows stay until the purge.
 
 ## In tests
