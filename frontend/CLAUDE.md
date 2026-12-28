@@ -11,7 +11,7 @@ There's no test suite. UI changes are verified by using them in a browser agains
 - `lib/api.ts` is the only API client. Its types mirror the backend's Pydantic response schemas, and endpoints are grouped into `*Api` objects (`tournamentsApi`, `formsApi`, …). A new backend route or response field means updating this file. Don't call `fetch()` elsewhere.
 - Errors throw `ApiError` (`.status`, `.detail`); branch on `instanceof ApiError`.
 - Requests go to `/api/proxy` (`app/api/proxy/[...path]/route.ts`), which adds the trailing slash, attaches `X-API-Key` on the server, and forwards to the backend. Set `API_URL` in `.env.local` to target a backend on another port or URL. Don't set `NEXT_PUBLIC_API_URL`. Read env vars with `||`, not `??`, so a blank one counts as unset, as in the backend.
-- `proxy.ts` is Next.js middleware, not part of the API path. It sends signed-out visitors away from `/dashboard`, `/onboarding` and `/forms` using the `access_token` cookie, except a shared form link (`/forms/{id}/view`), which shows them a sign-in card.
+- `proxy.ts` is Next.js middleware, not part of the API path. It sends visitors without an `access_token` cookie from the pages that need sign-in to `/`. `isProtectedPath` (`lib/auth.ts`) is the only list of those pages, so add a new signed-in section there. `AuthProvider` (`lib/useAuth.tsx`) rechecks the session on every page change and sends the same pages to `/` once it has ended. Don't redirect on a 401 anywhere else: a request that fails while a page is open should show its error, so unsaved input isn't lost.
 
 ## UI kit (`components/ui/`)
 
