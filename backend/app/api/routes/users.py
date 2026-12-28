@@ -760,7 +760,7 @@ def _under_minimum_age_response(message: str) -> JSONResponse:
     "/users/me/deactivate/",
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
-    responses={401: {"description": "Current password is incorrect"}},
+    responses={400: {"description": "Current password is incorrect"}},
 )
 def deactivate_me(
     body: AccountDeactivateRequest,
@@ -776,7 +776,7 @@ def deactivate_me(
     response so the client isn't left holding a dead token.
     """
     if not user.hashed_password or not verify_password(body.password, user.hashed_password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
 
     require_not_last_admin(db, user)
 
@@ -797,7 +797,7 @@ def deactivate_me(
     "/users/me/",
     status_code=status.HTTP_200_OK,
     response_model=MessageResponse,
-    responses={401: {"description": "Current password is incorrect"}},
+    responses={400: {"description": "Current password is incorrect"}},
 )
 def delete_me(
     body: AccountDeleteRequest,
@@ -812,7 +812,7 @@ def delete_me(
     with the user reference nulled.
     """
     if not user.hashed_password or not verify_password(body.password, user.hashed_password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Current password is incorrect")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Current password is incorrect")
 
     require_not_last_admin(db, user)
 
