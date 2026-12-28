@@ -102,7 +102,6 @@ export function TournamentRequestModal({
           value={note}
           onChange={setNote}
           error={errors.note}
-          autoFocus={verifying}
         />
         {error && <p style={{ ...textStyle, color: "var(--color-danger)" }}>{error}</p>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
