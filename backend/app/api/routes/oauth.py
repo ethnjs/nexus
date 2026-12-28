@@ -14,7 +14,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import _challenge_response
-from app.core.auth import create_session, get_active_session, get_client_ip, set_auth_cookie
+from app.core.auth import create_session, get_active_session, get_request_client, set_auth_cookie
 from app.core.config import get_settings
 from app.core.discord.deps import discord_is_enabled, require_discord_enabled
 from app.core.discord.marks import mark_account_everywhere
@@ -43,6 +43,7 @@ from app.core.oauth import (
     with_redirect,
 )
 from app.core.profile_status import is_onboarding_complete
+from app.core.security_log import RequestClient
 from app.core.tournament.invitations import adds_address, find_invitation, is_claimed
 from app.core.user_emails import google_identity, users_by_email
 from app.db.session import get_db
@@ -212,7 +213,9 @@ async def google_callback(
 
     claims = token.get("userinfo") or {}
     if intent == "link":
-        path = await asyncio.to_thread(_link_google, db, access_token, link_user_id, claims)
+        path = await asyncio.to_thread(
+            _link_google, db, access_token, link_user_id, claims, get_request_client(request)
+        )
         return _bounce(request, path)
 
     path, raw_token = await asyncio.to_thread(
@@ -220,8 +223,7 @@ async def google_callback(
         db,
         claims,
         saved_redirect,
-        request.headers.get("user-agent"),
-        get_client_ip(request),
+        get_request_client(request),
         invitation_id,
         new_account,
     )
@@ -232,7 +234,11 @@ async def google_callback(
 
 
 def _link_google(
-    db: Session, access_token: str | None, link_user_id: int | None, claims: dict
+    db: Session,
+    access_token: str | None,
+    link_user_id: int | None,
+    claims: dict,
+    client: RequestClient,
 ) -> str:
     """Connects Google to the signed-in account and returns the redirect path."""
     session_row = get_active_session(db, access_token) if access_token else None
@@ -240,7 +246,9 @@ def _link_google(
         return _error_path("link", "google_failed")
     try:
         email, sub = email_and_sub(claims)
-        connect_google(db, session_row.user, sub, email, proven=google_proves_inbox(email, claims))
+        connect_google(
+            db, session_row, sub, email, client, proven=google_proves_inbox(email, claims)
+        )
     except (IdentityLinkError, ValueError) as exc:
         code = exc.code if isinstance(exc, IdentityLinkError) else "google_failed"
         return _error_path("link", code)
@@ -265,8 +273,7 @@ def _sign_in_with_google(
     db: Session,
     claims: dict,
     saved_redirect: str | None,
-    user_agent: str | None,
-    ip_address: str | None,
+    client: RequestClient,
     invitation_id: int | None,
     new_account: bool,
 ) -> tuple[str, str | None]:
@@ -287,7 +294,7 @@ def _sign_in_with_google(
                 return _error_path("login", wrong, saved_redirect, page=page), None
         target = google_sign_up_target(db, email) if user is None else None
         if user is not None:
-            refresh_google_email(db, user, email, proven=google_proves_inbox(email, claims))
+            refresh_google_email(db, user, email, client, proven=google_proves_inbox(email, claims))
     except AccountAgeLocked:
         return "/account-unavailable?reason=locked", None
     except AccountInactive:
@@ -312,7 +319,7 @@ def _sign_in_with_google(
         return path, None
 
     if not get_settings().login_codes_required:
-        raw_token = create_session(db, user.id, user_agent=user_agent, ip_address=ip_address)
+        raw_token = create_session(db, user.id, client, email=email)
         if is_onboarding_complete(user, db=db):
             return saved_redirect or "/dashboard", raw_token
         return with_redirect("/onboarding", saved_redirect), raw_token
@@ -436,7 +443,12 @@ def discord_callback(
         # Before link_identity, so its commit carries the marks with the link.
         mark_account_everywhere(db, session_row.user_id, int(account_id))
         _identity, created = link_identity(
-            db, session_row.user, OAuthProvider.discord, account_id, username=username
+            db,
+            session_row,
+            OAuthProvider.discord,
+            account_id,
+            get_request_client(request),
+            username=username,
         )
     except IdentityLinkError as exc:
         return fail(exc.code)

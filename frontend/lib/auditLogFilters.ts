@@ -143,7 +143,7 @@ function personField(label: string, actors: AuditLogActor[]): FilterField {
   };
 }
 
-function dateField(label: string): FilterField {
+export function dateField(label: string): FilterField {
   return { key: "date", label, kind: "date", ops: ["within_last", "after", "before"] };
 }
 

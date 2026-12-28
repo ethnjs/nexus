@@ -76,7 +76,7 @@ If you find a security problem, please report it to [support@nexus.socalscioly.o
 
 You keep ownership of the information and content you submit to NEXUS ("Your Content"). You give us permission to store, process, display, and share Your Content as needed to operate the Service, including sharing it with the Organizers of tournaments you join, as described in the [Privacy Policy](/privacy#who-can-see-your-information). This permission ends when Your Content is deleted from the Service. If we keep database backups, deleted content may remain in them until those backups expire.
 
-For security and compliance purposes, we keep tournament audit log entries after your account is deleted, and these entries may include your name and email address.
+For security and compliance purposes, we keep tournament audit log entries and your account's security log after your account is deleted. These may include your name and email address, and the security log also includes the IP addresses and browsers you used.
 
 Deleting your account removes Your Content from NEXUS as described in the [Privacy Policy](/privacy#keeping-and-deleting-your-information), but not what has been posted in Discord, or copies that Organizers exported before then. To have exported copies deleted too, email [support@nexus.socalscioly.org](mailto:support@nexus.socalscioly.org). We will forward your request to the Organizers of the tournaments you were part of, who must delete your information under [Section 3](#3-organizers-and-volunteer-information).
 

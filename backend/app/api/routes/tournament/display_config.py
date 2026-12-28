@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.filter_conditions import validate_filter
@@ -19,15 +20,15 @@ from app.core.tournament.display_config import (
     known_filter_keys,
     roster_check,
     section_field_ids,
+    viewer_display_config,
 )
-from app.core.tournament.memberships import get_membership_by_user
 from app.core.tournament.permissions import (
     MANAGE_EVENTS,
     MANAGE_MEMBERS,
     require_any_permission,
 )
 from app.db.session import get_db
-from app.models.models import User
+from app.models.models import TournamentDisplayConfig, User
 from app.schemas.tournament.display_config import DisplayConfigCatalog, DisplayConfigSurface
 
 router = APIRouter(prefix="/tournaments/{tournament_id}/display-config", tags=["tournaments"])
@@ -64,9 +65,7 @@ def get_display_config_catalog(
 #
 # Lenient on read: an unknown surface key or a dangling namespaced item
 # (e.g. a deleted track's "track:3") is returned as-is, never an error — a
-# stale reference must not 500 the members page that reads this. A caller
-# with no membership row here (a platform admin looking in) reads {} and
-# gets every default.
+# stale reference must not 500 the members page that reads this.
 # ---------------------------------------------------------------------------
 @router.get("/", response_model=dict[str, DisplayConfigSurface])
 def get_display_config(
@@ -75,8 +74,7 @@ def get_display_config(
     current_user: User = Depends(require_any_permission(MANAGE_MEMBERS, MANAGE_EVENTS)),
 ):
     get_tournament(tournament_id, db)
-    membership = get_membership_by_user(db, tournament_id, current_user.id)
-    return (membership.display_config or {}) if membership else {}
+    return viewer_display_config(db, tournament_id, current_user.id)
 
 
 # ---------------------------------------------------------------------------
@@ -92,9 +90,6 @@ def get_display_config(
 # Columns, filter keys and sort fields are checked against the *surface*
 # being written, not a global set: the two tables have separate vocabularies,
 # so "division" is a valid events column and an invalid roster one.
-#
-# 404s for a caller with no membership row here — there's nowhere to write a
-# per-member config for someone who isn't a member.
 # ---------------------------------------------------------------------------
 @router.put("/", response_model=dict[str, DisplayConfigSurface])
 def update_display_config(
@@ -106,13 +101,6 @@ def update_display_config(
     # No archive check: columns, filters and sort are cosmetic and per viewer,
     # so they stay editable on an archived tournament.
     get_tournament(tournament_id, db)
-
-    membership = get_membership_by_user(db, tournament_id, current_user.id)
-    if not membership:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Join this tournament to save a display config",
-        )
 
     for surface, config in payload.items():
         if not is_known_surface(surface):
@@ -189,9 +177,12 @@ def update_display_config(
                     detail=f"Section '{section.id}' is built-in and cannot be assigned fields",
                 )
 
-    membership.display_config = {
-        surface: config.model_dump() for surface, config in payload.items()
-    }
+    saved = {surface: config.model_dump() for surface, config in payload.items()}
+    # An upsert, since two controls on one page can make a viewer's first save at once.
+    db.execute(
+        insert(TournamentDisplayConfig)
+        .values(user_id=current_user.id, tournament_id=tournament_id, config=saved)
+        .on_conflict_do_update(index_elements=["user_id", "tournament_id"], set_={"config": saved})
+    )
     db.commit()
-    db.refresh(membership)
-    return membership.display_config
+    return saved

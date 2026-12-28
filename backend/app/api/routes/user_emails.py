@@ -3,10 +3,24 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.routes.auth import _challenge_response
-from app.core.auth import create_undo_token, get_current_session, get_current_user
+from app.core.auth import (
+    create_undo_token,
+    get_current_session,
+    get_current_user,
+    get_request_client,
+)
 from app.core.email_codes import require_recent_code, start_challenge, verify_challenge
 from app.core.email_outbox import queue_email
 from app.core.email_suppression import blocking_suppression
+from app.core.security_log import (
+    EMAIL_ADDED,
+    EMAIL_REMOVED,
+    EMAIL_VERIFIED,
+    GOOGLE_DISCONNECTED,
+    PRIMARY_EMAIL_CHANGED,
+    RequestClient,
+    log_security_action,
+)
 from app.core.tournament.guests import absorb_invited_account
 from app.core.user_emails import (
     MAX_EMAILS,
@@ -75,22 +89,38 @@ def _require_addable(db: Session, user: User, email: str) -> None:
         )
 
 
-def add_proven_email(db: Session, user: User, email: str, label: EmailLabel | None = None) -> None:
+def add_proven_email(
+    db: Session,
+    user: User,
+    email: str,
+    client: RequestClient,
+    session: UserSession,
+    label: EmailLabel | None = None,
+) -> None:
     """Puts an address whose inbox was proven on the account, moving any invitations waiting for
     it, emails the primary an undo link, and commits. The account must be locked and the address
     addable (`_require_addable`)."""
     row = next((row for row in user.emails if row.email == email), None)
+    added = row is None
     if row is None:
         absorb_invited_account(db, user, email)
     if row is None or not row.is_primary:
         token = create_undo_token(db, user, "added", email)
         queue_email(db, user.email, email_added_notice(email, token), link_token=token)
     if row is None:
-        # Nothing may flush this before the commit, which is where a conflict is caught.
+        # Nothing may flush this before the `try`, which catches a conflict.
         row = UserEmail(email=email, label=label or clear_label(email))
         user.emails.append(row)
     row.verified_at = utcnow()
     try:
+        log_security_action(
+            db,
+            user,
+            EMAIL_ADDED if added else EMAIL_VERIFIED,
+            client=client,
+            session=session,
+            extra_data={"email": email},
+        )
         db.commit()
     except IntegrityError:
         # Another account took the address between the check and the insert.
@@ -149,6 +179,7 @@ def start_adding_email(
 )
 def verify_email(
     body: UserEmailVerify,
+    client: RequestClient = Depends(get_request_client),
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -163,7 +194,7 @@ def verify_email(
     )
     lock_emails(db, user)
     _require_addable(db, user, challenge.email)
-    add_proven_email(db, user, challenge.email, body.label)
+    add_proven_email(db, user, challenge.email, client, session, body.label)
     db.refresh(user)
     return _responses(db, user)
 
@@ -180,6 +211,7 @@ def verify_email(
 def update_my_email(
     email_id: int,
     body: UserEmailUpdate,
+    client: RequestClient = Depends(get_request_client),
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -203,6 +235,14 @@ def update_my_email(
         token = create_undo_token(db, user, "primary", row.email)
         queue_email(db, old, primary_email_changed_notice(row.email, token), link_token=token)
         make_primary(db, user, row)
+        log_security_action(
+            db,
+            user,
+            PRIMARY_EMAIL_CHANGED,
+            client=client,
+            session=session,
+            extra_data={"old": old, "new": row.email},
+        )
         # A code still open at the old primary must not approve anything more.
         close_codes_and_links(db, user, email=old)
     db.commit()
@@ -222,7 +262,8 @@ def update_my_email(
 def remove_my_email(
     email_id: int,
     user: User = Depends(get_current_user),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
     db: Session = Depends(get_db),
 ):
     """Removes an address, and emails the primary a link that undoes it. Codes and password reset
@@ -245,7 +286,18 @@ def remove_my_email(
     token = create_undo_token(db, user, "removed", row.email)
     notice = email_removed_notice(row.email, token, google_disconnected=google is not None)
     queue_email(db, user.email, notice, link_token=token)
+    log_security_action(
+        db, user, EMAIL_REMOVED, client=client, session=session, extra_data={"email": row.email}
+    )
     if google is not None:
+        log_security_action(
+            db,
+            user,
+            GOOGLE_DISCONNECTED,
+            client=client,
+            session=session,
+            extra_data={"email": row.email},
+        )
         db.delete(google)
     close_codes_and_links(db, user, email=row.email)
     user.emails.remove(row)

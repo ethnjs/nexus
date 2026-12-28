@@ -335,7 +335,7 @@ def test_address_suppressed_while_queued(
         assert _invite_statuses(db) == ["failed"]
 
 
-def test_suppressed_address_is_not_queued(db, td_user, td_tournament):
+def test_suppressed_address_is_recorded_but_not_queued(db, td_user, td_tournament):
     _, audit = _invite(db, td_tournament, td_user)
     db.add(EmailSuppression(email="a@example.com", reason="complaint"))
     db.flush()
@@ -344,6 +344,12 @@ def test_suppressed_address_is_not_queued(db, td_user, td_tournament):
     queued_invite = queue_email(db, "a@example.com", invite_email("T", "u", []), audit=audit)
 
     assert (queued_notice, queued_invite) == (True, False)
+    notice, invite = _rows(db)
+    assert (notice.status, invite.status) == ("queued", "skipped")
+    assert invite.last_error == "The address had already complained"
+    assert invite.body_text is None and invite.body_html is None
+    # Without it, the row would never be purged.
+    assert invite.finished_at is not None
     assert _invite_statuses(db) == ["failed"]
 
 
@@ -363,10 +369,13 @@ def test_code_used_or_resent_before_sending_is_dropped(db, td_user, mock_send_em
     mock_send_email.assert_not_called()
     assert _rows(db)[1].status == "skipped"
 
-    # Deleting the user deletes the challenge, and the emails go with it.
+    # Deleting the user deletes the challenge, and only an email still waiting goes with it.
+    _, code, waiting = start_challenge(db, "sign_in", user=td_user, email=td_user.email)
+    queue_email(db, td_user.email, sign_in_code_email(code), email_code=waiting)
+    db.commit()
     db.delete(td_user)
     db.commit()
-    assert _rows(db) == []
+    assert [row.status for row in _rows(db)] == ["skipped", "skipped"]
 
 
 def test_code_expires_with_its_challenge(db, td_user, mock_send_email):
@@ -421,11 +430,11 @@ def test_overdue_rows_are_counted(db):
 
 
 def test_purge_keeps_queued_and_recent_rows(db):
-    for to in ["sent-old", "sent-new", "skipped-old", "failed-mid", "failed-old", "queued-old"]:
+    for to in ["sent-old", "sent-new", "skipped-old", "skipped-new", "failed-old", "queued-old"]:
         queue_email(db, f"{to}@example.com", password_changed_notice())
     db.commit()
-    statuses = ["sent", "sent", "skipped", "failed", "failed", "queued"]
-    ages = [8, 1, 8, 8, 31, 40]
+    statuses = ["sent", "sent", "skipped", "skipped", "failed", "queued"]
+    ages = [31, 29, 31, 29, 31, 40]
     for row, status, days in zip(_rows(db), statuses, ages, strict=True):
         row.status = status  # ty: ignore[invalid-assignment]
         row.finished_at = None if status == "queued" else func.clock_timestamp()
@@ -435,4 +444,8 @@ def test_purge_keeps_queued_and_recent_rows(db):
 
     assert purge_finished(db) == 3
 
-    assert [r.to_email.split("@")[0] for r in _rows(db)] == ["sent-new", "failed-mid", "queued-old"]
+    assert [r.to_email.split("@")[0] for r in _rows(db)] == [
+        "sent-new",
+        "skipped-new",
+        "queued-old",
+    ]

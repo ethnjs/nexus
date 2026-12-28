@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.form_import import ImportMapping
 from app.schemas.person import PersonNameRef, PersonRefResponse
-from app.schemas.user import UserSlimResponse
 
 # ---------------------------------------------------------------------------
 # FormField.config schemas — one per question_type, shape enforced per
@@ -390,21 +389,6 @@ class FormListRead(BaseModel):
     onboarding_order: int | None = None
 
     model_config = ConfigDict(from_attributes=True)
-
-
-class AdminFormRead(BaseModel):
-    id: str
-    name: str
-    status: Literal["draft", "published", "archived"]
-    kind: Literal["standard", "import"] = "standard"
-    is_onboarding: bool = False
-    tournament_id: int
-    tournament_name: str
-    # Null while the tournament has no dates.
-    tournament_year: int | None = None
-    tournament_dates: list[date] = []
-    # Null once the owner deletes their account.
-    tournament_owner: UserSlimResponse | None = None
 
 
 class FieldKeyFormRef(BaseModel):

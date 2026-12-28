@@ -65,7 +65,7 @@ import {
   tournamentEventsApi,
   tournamentShiftsApi,
 } from "@/lib/api";
-import { BUILDINGS_EVENTS } from "@/lib/displayConfigSurfaces";
+import { BUILDINGS_EVENTS, EVENTS_TABLE } from "@/lib/displayConfigSurfaces";
 import { eventNameWithDivision, trackLocationLabel } from "@/lib/eventDisplay";
 import { trackDetail, withTrackDetail } from "@/lib/eventTrackDetails";
 import { matchesFilter } from "@/lib/filters/match";
@@ -296,9 +296,8 @@ export default function BuildingsPage() {
     [saved],
   );
   const filter = saved?.filter ?? null;
-  const filterActive = countActiveConditions(filter) > 0;
-  // Named filters are shared by every day tab; the applied one is per tab.
-  const savedFilters = useSavedFilters(BUILDINGS_EVENTS, tournamentId);
+  // Named filters are the events table's; the applied one is per tab.
+  const savedFilters = useSavedFilters(EVENTS_TABLE, tournamentId);
   // This tab's track only, so shift and location need no track picked, and
   // no Track or Staffing field: the tab is the track, and assignments
   // aren't loaded here.
@@ -312,6 +311,8 @@ export default function BuildingsPage() {
     [dayEvents, activeTrackId, timeZone],
   );
   const filterFieldMap = useMemo(() => fieldMap(filterFields), [filterFields]);
+  const filterCount = countActiveConditions(filter, filterFieldMap);
+  const filterActive = filterCount > 0;
 
   function saveView(patch: { hidden?: string[]; filter?: FilterGroup }) {
     setDisplayConfig((cur) => ({
@@ -389,12 +390,13 @@ export default function BuildingsPage() {
               size="sm"
               iconOnly
               label="Filter events"
-              count={countActiveConditions(filter)}
+              count={filterCount}
               onOpen={() => setShowFilterModal(true)}
               onClear={() => applyFilter(emptyFilter())}
               saved={savedFilters}
               applied={filter ?? emptyFilter()}
               onApplySaved={applyFilter}
+              fields={filterFieldMap}
             />
           </>
         }

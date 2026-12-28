@@ -7,9 +7,11 @@ interface PageHeaderProps {
   subheading?: string;
   metadata?: ReactNode;
   action?: ReactNode;
+  /** CollapsibleHeader's fold button, kept in the corner at every width. */
+  fold?: ReactNode;
 }
 
-export function PageHeader({ heading, subheading, metadata, action }: PageHeaderProps) {
+export function PageHeader({ heading, subheading, metadata, action, fold }: PageHeaderProps) {
   return (
     <Card radius="lg" className={styles.header}>
       <div className={styles.text}>
@@ -18,6 +20,7 @@ export function PageHeader({ heading, subheading, metadata, action }: PageHeader
         {metadata && <div className={styles.metadata}>{metadata}</div>}
       </div>
       {action && <div className={styles.action}>{action}</div>}
+      {fold && <div className={styles.fold}>{fold}</div>}
     </Card>
   );
 }

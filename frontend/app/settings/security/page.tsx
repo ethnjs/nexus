@@ -3,14 +3,23 @@
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { PasswordChecklist } from "@/components/auth/PasswordChecklist";
+import { RecentActivity } from "@/components/settings/RecentActivity";
 import { SessionList } from "@/components/settings/SessionList";
 import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
 import { IconDiscord, IconGoogle } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
+import { LoadingState } from "@/components/ui/LoadingState";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { ApiError, authApi, type OAuthIdentity, usersApi } from "@/lib/api";
+import {
+  ApiError,
+  authApi,
+  type MySecurityLogPage,
+  type OAuthIdentity,
+  type UserSession,
+  usersApi,
+} from "@/lib/api";
 import {
   checkPassword,
   discordLinkErrorMessage,
@@ -24,11 +33,19 @@ import { useAuth } from "@/lib/useAuth";
 import { useOneTimeParams } from "@/lib/useOneTimeParams";
 import { useStepUp } from "@/lib/useStepUp";
 
+/** What the page's sections show; null for one that failed to load. */
+interface SecurityData {
+  identities: OAuthIdentity[] | null;
+  sessions: UserSession[] | null;
+  activity: MySecurityLogPage | null;
+}
+
 export default function SecuritySettingsPage() {
   const { user: currentUser, loading: authLoading, refreshUser } = useAuth();
   const { withStepUp, stepUpModal } = useStepUp();
   const router = useRouter();
 
+  const [data, setData] = useState<SecurityData | null>(null);
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -43,6 +60,22 @@ export default function SecuritySettingsPage() {
     if (authLoading) return;
     if (!currentUser) router.replace("/");
   }, [authLoading, currentUser, router]);
+
+  useEffect(() => {
+    Promise.all([
+      usersApi.identities().catch(() => null),
+      usersApi.listSessions().catch(() => null),
+      usersApi.securityLog().catch(() => null),
+    ]).then(([identities, sessions, activity]) => setData({ identities, sessions, activity }));
+  }, []);
+
+  /** Shows what was just done on this page in the recent activity. */
+  function refreshActivity() {
+    usersApi
+      .securityLog()
+      .then((activity) => setData((prev) => prev && { ...prev, activity }))
+      .catch(() => {});
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -76,6 +109,7 @@ export default function SecuritySettingsPage() {
       setNewPassword("");
       setConfirmPassword("");
       setChecks(EMPTY_PASSWORD_CHECKS);
+      refreshActivity();
       setSuccess(hasPassword ? "Your password has been changed." : "Your password has been set.");
     } catch (error: unknown) {
       if (hasPassword && error instanceof ApiError && error.status === 400) {
@@ -93,6 +127,10 @@ export default function SecuritySettingsPage() {
     }
   }
 
+  if (authLoading || !currentUser || !data) {
+    return <LoadingState />;
+  }
+
   return (
     <div>
       <PageHeader heading="Security" />
@@ -100,7 +138,12 @@ export default function SecuritySettingsPage() {
 
       <SettingsSection title="Connected accounts">
         <Suspense>
-          <ConnectedAccounts hasPassword={hasPassword} withStepUp={withStepUp} />
+          <ConnectedAccounts
+            initialIdentities={data.identities}
+            hasPassword={hasPassword}
+            withStepUp={withStepUp}
+            onChanged={refreshActivity}
+          />
         </Suspense>
       </SettingsSection>
 
@@ -182,22 +225,32 @@ export default function SecuritySettingsPage() {
       </SettingsSection>
 
       <SettingsSection title="Sessions">
-        <SessionList />
+        <SessionList initialSessions={data.sessions} onChanged={refreshActivity} />
+      </SettingsSection>
+
+      <SettingsSection title="Recent activity">
+        <RecentActivity key={data.activity?.items[0]?.id} initialPage={data.activity} />
       </SettingsSection>
     </div>
   );
 }
 
 function ConnectedAccounts({
+  initialIdentities,
   hasPassword,
   withStepUp,
+  onChanged,
 }: {
+  /** null when they failed to load. */
+  initialIdentities: OAuthIdentity[] | null;
   hasPassword: boolean;
   withStepUp: ReturnType<typeof useStepUp>["withStepUp"];
+  /** Called after an account is disconnected. */
+  onChanged: () => void;
 }) {
   const query = useOneTimeParams("linked", "error");
-  const [identities, setIdentities] = useState<OAuthIdentity[]>([]);
-  const [loading, setLoading] = useState(true);
+  const loadFailed = initialIdentities === null;
+  const [identities, setIdentities] = useState(initialIdentities ?? []);
   const [unlinking, setUnlinking] = useState<"google" | "discord" | null>(null);
   const [connecting, setConnecting] = useState<"google" | "discord" | null>(null);
   const [notice, setNotice] = useState<string | null>(
@@ -208,18 +261,12 @@ function ConnectedAccounts({
         : null,
   );
   const [error, setError] = useState<string | null>(
-    discordLinkErrorMessage(query.error) ?? googleAuthErrorMessage(query.error),
+    discordLinkErrorMessage(query.error) ??
+      googleAuthErrorMessage(query.error) ??
+      (loadFailed ? "Couldn't load connected accounts." : null),
   );
   const google = identities.find((row) => row.provider === "google");
   const discord = identities.find((row) => row.provider === "discord");
-
-  useEffect(() => {
-    usersApi
-      .identities()
-      .then(setIdentities)
-      .catch(() => setError("Couldn't load connected accounts."))
-      .finally(() => setLoading(false));
-  }, []);
 
   async function handleUnlink(provider: "google" | "discord") {
     setUnlinking(provider);
@@ -229,6 +276,7 @@ function ConnectedAccounts({
       await withStepUp(() =>
         provider === "google" ? usersApi.unlinkGoogle() : usersApi.unlinkDiscord(),
       );
+      onChanged();
       setIdentities((rows) => rows.filter((row) => row.provider !== provider));
       setNotice(`${provider === "google" ? "Google" : "Discord"} was disconnected.`);
     } catch (err: unknown) {
@@ -271,7 +319,7 @@ function ConnectedAccounts({
         }
         alignEnd
       >
-        {loading ? null : google ? (
+        {loadFailed ? null : google ? (
           <Button
             variant="secondary"
             loading={unlinking === "google"}
@@ -321,7 +369,7 @@ function ConnectedAccounts({
         alignEnd
         last
       >
-        {loading ? null : discord ? (
+        {loadFailed ? null : discord ? (
           <Button
             variant="secondary"
             loading={unlinking === "discord"}

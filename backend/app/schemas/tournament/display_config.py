@@ -61,7 +61,7 @@ class DisplayConfigSurface(BaseModel):
     this schema itself accepts any string so a stale/dangling item never
     fails to parse on read.
 
-    The whole per-member display_config column is dict[str, DisplayConfigSurface]
+    A viewer's whole TournamentDisplayConfig.config is dict[str, DisplayConfigSurface]
     (surface key -> this) — no wrapper schema needed for that; FastAPI
     handles a plain dict type as both a request body and a response model.
     """

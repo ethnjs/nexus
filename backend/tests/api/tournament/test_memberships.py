@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import delete, null
 
 from app.core.tournament.audit import log_action
-from app.core.tournament.display_config import MEMBERS_PANEL
+from app.core.tournament.display_config import MEMBERS_PANEL, viewer_display_config
 from app.core.tournament.field_groups import ALL_GROUPS
 from app.core.tournament.invitations import recently_invited
 from app.core.tournament.permissions import MANAGE_MEMBERS
@@ -2589,13 +2589,8 @@ def test_get_membership_custom_responses_keep_archived_forms_and_questions_but_n
 def _set_display_config(db, tournament, viewer, surface, hidden):
     """The config is the *viewer's* now, so these all set the TD's own — the
     TD is who every one of these tests logs in as."""
-    membership = (
-        db.query(TournamentMembership)
-        .filter_by(tournament_id=tournament.id, user_id=viewer.id)
-        .one()
-    )
-    membership.display_config = {**(membership.display_config or {}), surface: {"hidden": hidden}}
-    db.commit()
+    config = viewer_display_config(db, tournament.id, viewer.id)
+    set_display_config(db, tournament, viewer, {**config, surface: {"hidden": hidden}})
 
 
 def test_get_membership_surface_hides_track_status(client, td_user, td_tournament, db):

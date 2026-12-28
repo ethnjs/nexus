@@ -316,10 +316,12 @@ def main(argv: list[str] | None = None) -> int:
         db.execute(
             text(
                 "TRUNCATE sessions, verification_tokens, email_codes, email_suppressions,"
-                " email_outbox"
+                " email_outbox, user_audit_entries"
             )
         )
-        print("sessions, email codes, verification tokens, suppressions and outbox cleared")
+        print(
+            "sessions, email codes, verification tokens, suppressions, outbox and security log cleared"
+        )
 
         # Linked accounts carry real Discord ids, usernames and Google emails, and server links
         # point at real Discord servers, which a dev bot running on the copy would try to sync.

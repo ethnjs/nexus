@@ -9,6 +9,7 @@ from scalar_fastapi import get_scalar_api_reference
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes import (
+    admin_emails,
     auth,
     events,
     form_imports,
@@ -17,6 +18,7 @@ from app.api.routes import (
     join,
     oauth,
     season_event,
+    security_log,
     universities,
     user_emails,
     user_experience,
@@ -223,6 +225,8 @@ app.include_router(tournament_export_presets.router, dependencies=[api_key_depen
 app.include_router(tournament_saved_filters.router, dependencies=[api_key_dependency])
 app.include_router(users.router, dependencies=[api_key_dependency])
 app.include_router(user_emails.router, dependencies=[api_key_dependency])
+app.include_router(security_log.router, dependencies=[api_key_dependency])
+app.include_router(admin_emails.router, dependencies=[api_key_dependency])
 app.include_router(user_experience.router, dependencies=[api_key_dependency])
 app.include_router(universities.router, dependencies=[api_key_dependency])
 # Chapters aren't released, and the privacy policy doesn't cover them.
@@ -232,7 +236,6 @@ if settings.app_env != "production":
     app.include_router(chapter_memberships.router, dependencies=[api_key_dependency])
     app.include_router(chapter_join_codes.router, dependencies=[api_key_dependency])
 app.include_router(forms.router, dependencies=[api_key_dependency])
-app.include_router(forms.admin_router, dependencies=[api_key_dependency])
 app.include_router(form_imports.router, dependencies=[api_key_dependency])
 app.include_router(discord_guilds.router, dependencies=[api_key_dependency])
 app.include_router(discord_admin.router, dependencies=[api_key_dependency])

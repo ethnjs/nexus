@@ -188,6 +188,8 @@ class OutboxEmail(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     to_email: Mapped[str] = mapped_column(String(255))
     subject: Mapped[str] = mapped_column(Text)
+    # Which email it is (email_service.EmailKind). Null on rows from before it was recorded.
+    kind: Mapped[str | None] = mapped_column(String(32))
     # Hold codes and links, so they're cleared once the row finishes.
     body_text: Mapped[str | None] = mapped_column(Text)
     body_html: Mapped[str | None] = mapped_column(Text)
@@ -206,7 +208,10 @@ class OutboxEmail(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(2000))
     ses_message_id: Mapped[str | None] = mapped_column(String(255))
+    # What SES reported after sending it.
+    report: Mapped[Literal["bounce", "complaint"] | None] = mapped_column(String(16))
     # The code or link the email carries; it's skipped once that's used, replaced, or expired.
+    # Cleared once the row finishes.
     email_code_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("email_codes.id", ondelete="CASCADE"), index=True
     )
@@ -433,7 +438,7 @@ class User(Base):
     dietary_restriction: Mapped[str | None] = mapped_column(String(500))
 
     # This user's UI config for surfaces outside any tournament, keyed by
-    # surface like TournamentMembership.display_config.
+    # surface like TournamentDisplayConfig.config.
     display_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1008,19 +1013,6 @@ class TournamentMembership(Base):
 
     notes: Mapped[str | None] = mapped_column(Text)
 
-    # This member's own UI config for the tournament's member-facing surfaces,
-    # keyed by surface — {"members_table": {"columns": [...], "filter": {...},
-    # "sort": {...}}, "members_panel": {"hidden": ["track:3"], ...}}. Per
-    # viewer, not per tournament: two coordinators looking at the same roster
-    # each keep their own columns, filters and sort order instead of
-    # overwriting each other. Hidden-item strings are namespaced (track:,
-    # lunch_category:, event_pref:, field_key:) so one list covers all four
-    # kinds. No search/filtering on this, so a JSON column beats a table.
-    # Unknown surface keys and unknown namespaces are ignored on read, never
-    # an error — a deleted track leaves a dangling "track:3" behind and that
-    # must not 500 the members page.
-    display_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
-
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
@@ -1392,6 +1384,25 @@ class TournamentExportPreset(Base):
 
 
 # ---------------------------------------------------------------------------
+# TournamentDisplayConfig — one viewer's UI config for a tournament's surfaces,
+# keyed by surface: {"members_table": {"columns": [...], "filter": {...}}}.
+# Kept off TournamentMembership because site admins use a tournament without
+# joining it. Unknown surfaces and namespaces are ignored on read: a deleted
+# track leaves a dangling "track:3" behind.
+# ---------------------------------------------------------------------------
+class TournamentDisplayConfig(Base):
+    __tablename__ = "tournament_display_configs"
+
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    tournament_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("tournaments.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+# ---------------------------------------------------------------------------
 # SavedFilter — a named filter one viewer saved on one table. Tournament
 # tables scope it to the tournament (its values are that tournament's ids);
 # site-wide tables like the admin users table leave tournament_id null.
@@ -1522,6 +1533,39 @@ class AuditLogEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     tournament: Mapped["Tournament"] = relationship("Tournament", back_populates="audit_log")
+
+
+class UserAuditEntry(Base):
+    """One security log entry. Kept after its user is deleted, so the names and emails are copied
+    when it's written; only an under-13 account's entries are erased with it."""
+
+    __tablename__ = "user_audit_entries"
+    __table_args__ = (Index("ix_user_audit_entries_user_id_id", "user_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Whose account it's about.
+    user_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    user_name: Mapped[str | None] = mapped_column(String(255))
+    user_email: Mapped[str] = mapped_column(String(255))
+    # The same user, unless by_admin.
+    actor_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    actor_name: Mapped[str | None] = mapped_column(String(255))
+    actor_email: Mapped[str] = mapped_column(String(255))
+    by_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    action: Mapped[str] = mapped_column(String(64))
+    extra_data: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Whoever acted. Users see only their own, and admins only those of an admin's action: the
+    # privacy policy promises that staff don't see a user's.
+    session_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("sessions.id", ondelete="SET NULL")
+    )
+    ip_address: Mapped[str | None] = mapped_column(String(45))
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 # ---------------------------------------------------------------------------

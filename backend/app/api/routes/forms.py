@@ -5,7 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
-from app.core.auth import get_current_user, require_admin
+from app.core.auth import get_current_user
 from app.core.chapters import require_officer_or_lead
 from app.core.form import (
     answer_text,
@@ -86,7 +86,6 @@ from app.models.models import (
     FormField,
     FormResponse,
     PersonAsUser,
-    Tournament,
     TournamentForm,
     TournamentMembership,
     TournamentRole,
@@ -94,7 +93,6 @@ from app.models.models import (
     utcnow,
 )
 from app.schemas.form import (
-    AdminFormRead,
     BulkFieldsUpdate,
     FieldKeyFormRef,
     FieldKeyUsageRead,
@@ -115,7 +113,6 @@ from app.schemas.form import (
 from app.schemas.person import PersonRefResponse, PersonRoleRead
 
 router = APIRouter(tags=["forms"])
-admin_router = APIRouter(prefix="/admin", tags=["forms"])
 
 
 def _log_form(db: Session, form: Form, actor: User, action: str, **extra) -> None:
@@ -314,41 +311,6 @@ def list_tournament_forms(
     )
     creators = resolve_person_refs(db, tournament_id, {f.created_by for f in forms})
     return [_to_list_read(f, creators[f.created_by]) for f in forms]
-
-
-# ---------------------------------------------------------------------------
-# GET /admin/forms/ — admin only
-# ---------------------------------------------------------------------------
-@admin_router.get("/forms/", response_model=list[AdminFormRead])
-def list_all_forms(
-    db: Session = Depends(get_db),
-    _: User = Depends(require_admin),
-):
-    """List every tournament's forms, most recently edited first. Admin only."""
-    rows = (
-        db.query(Form, Tournament, TournamentForm.is_onboarding)
-        .join(Tournament, Tournament.id == Form.tournament_id)
-        .outerjoin(TournamentForm, TournamentForm.form_id == Form.id)
-        .options(selectinload(Tournament.tracks), selectinload(Tournament.owner))
-        .filter(Form.owner_type == "tournament")
-        .order_by(Form.updated_at.desc())
-        .all()
-    )
-    return [
-        AdminFormRead(
-            id=form.id,
-            name=form.name,
-            status=form.status,
-            kind=form.kind,
-            is_onboarding=bool(is_onboarding),
-            tournament_id=tournament.id,
-            tournament_name=tournament.name,
-            tournament_year=tournament.season_year,
-            tournament_dates=tournament.dates,
-            tournament_owner=tournament.owner,
-        )
-        for form, tournament, is_onboarding in rows
-    ]
 
 
 # ---------------------------------------------------------------------------

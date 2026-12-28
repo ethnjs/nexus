@@ -829,8 +829,10 @@ export default function AdminUsersPage() {
       {pending?.kind === "delete" && (
         <DeleteUserModal
           user={pending.user}
-          onDelete={(u) =>
-            run(`${userName(u)} deleted`, () => withStepUp(() => adminUsersApi.delete(u.id)))
+          onDelete={(u, under13) =>
+            run(`${userName(u)} deleted`, () =>
+              withStepUp(() => adminUsersApi.delete(u.id, under13)),
+            )
           }
           onClose={() => setPending(null)}
           onDeleted={removeRows}

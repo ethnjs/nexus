@@ -135,6 +135,18 @@ export function filterUses(filter: FilterGroup | null | undefined, key: string):
   return false;
 }
 
+/** Whether all, some, or none of a filter's rows are on fields this table lacks,
+ *  which narrow nothing here. */
+export function missingFields(
+  filter: FilterGroup,
+  fields: Map<string, FilterField<never>>,
+): "all" | "some" | "none" {
+  const rows = [...leaves(filter)];
+  const missing = rows.filter((row) => !fields.has(row.field)).length;
+  if (missing === 0) return "none";
+  return missing === rows.length ? "all" : "some";
+}
+
 export const RANK_PREFIX = "rank:";
 const RANK_SYMBOLS: Record<string, string> = { lt: "<", le: "≤", eq: "=", ge: "≥", gt: ">" };
 
@@ -209,7 +221,8 @@ export function conditionProblem(
 }
 
 /** The badge count: rows that actually filter, inside groups too. Without
- *  `fields` (an applied filter, already pruned) every row counts. */
+ *  `fields` every row counts, so pass them where a saved filter can bring in
+ *  a field this table lacks. */
 export function countActiveConditions(
   filter: FilterGroup | null | undefined,
   fields?: Map<string, FilterField<never>>,
@@ -223,7 +236,8 @@ export function countActiveConditions(
 }
 
 /** The filter with half-built rows and emptied groups dropped: what gets
- *  saved, sent to the roster, or compared against defaults. */
+ *  saved, sent to the roster, or compared against defaults. A row on a field
+ *  this table lacks stays: a saved filter may come from a page that has it. */
 export function pruneFilter(
   filter: FilterGroup,
   fields: Map<string, FilterField<never>>,
@@ -233,6 +247,8 @@ export function pruneFilter(
     if (isGroup(item)) {
       const inner = pruneFilter(item, fields);
       if (inner.conditions.length > 0) conditions.push(inner);
+    } else if (item.field !== "" && !fields.has(item.field)) {
+      conditions.push(item);
     } else if (isConditionComplete(item, fields.get(item.field))) {
       conditions.push(VALUELESS_OPS.has(item.op) ? { ...item, values: [] } : item);
     }

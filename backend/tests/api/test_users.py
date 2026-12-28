@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from botocore.exceptions import ClientError, ReadTimeoutError
 
-import app.api.routes.users as users_routes
+from app.core import email_suppression
 from app.core.auth import consume_verification_token, create_verification_token, hash_password
 from app.core.legal import TERMS_VERSION
 from app.core.user_emails import new_user
@@ -1002,7 +1002,7 @@ class TestClearEmailSuppression:
 
     def test_clears_only_the_chosen_address(self, client, admin_user, db, monkeypatch):
         removed = []
-        monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", removed.append)
+        monkeypatch.setattr(email_suppression, "remove_from_ses_suppression_list", removed.append)
         alice = _db_user(db)
         add_email(db, alice, "alice@school.edu", verified=False)
         self._suppress(db, alice.email)
@@ -1025,7 +1025,7 @@ class TestClearEmailSuppression:
 
     def test_clears_row_and_ses_entry(self, client, admin_user, db, monkeypatch):
         removed = []
-        monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", removed.append)
+        monkeypatch.setattr(email_suppression, "remove_from_ses_suppression_list", removed.append)
         alice = _db_user(db)
         self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
@@ -1047,7 +1047,7 @@ class TestClearEmailSuppression:
         def fail(email):
             raise error
 
-        monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", fail)
+        monkeypatch.setattr(email_suppression, "remove_from_ses_suppression_list", fail)
         alice = _db_user(db)
         self._suppress(db, alice.email)
         login(client, "admin@test.com", "adminpass")
@@ -1058,7 +1058,7 @@ class TestClearEmailSuppression:
         assert db.query(EmailSuppression).count() == 1
 
     def test_unsuppressed_user_is_a_no_op(self, client, admin_user, db, monkeypatch):
-        monkeypatch.setattr(users_routes, "remove_from_ses_suppression_list", pytest.fail)
+        monkeypatch.setattr(email_suppression, "remove_from_ses_suppression_list", pytest.fail)
         alice = _db_user(db)
         login(client, "admin@test.com", "adminpass")
 

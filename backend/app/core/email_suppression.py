@@ -1,11 +1,15 @@
 import logging
 from typing import Any, Literal
 
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import HTTPException, status
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.security_log import EMAIL_UNBLOCKED, RequestClient, log_admin_action
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT
-from app.models.models import AuditLogEntry, EmailSuppression, UserEmail
+from app.models.models import AuditLogEntry, EmailSuppression, OutboxEmail, UserEmail, UserSession
+from app.services.email_service import remove_from_ses_suppression_list
 
 logger = logging.getLogger(__name__)
 
@@ -32,16 +36,52 @@ def suppressed_emails(db: Session, emails: list[str]) -> set[str]:
     return {email for (email,) in rows}
 
 
+def allow_email_again(
+    db: Session, suppression: EmailSuppression, *, client: RequestClient, session: UserSession
+) -> None:
+    """Deletes the suppression for the admin signed in to `session`, here and on the SES account,
+    which would otherwise keep dropping the address. Logs it on the account that has the address,
+    if one does, and commits. A 502 when SES refuses, changing nothing."""
+    email = suppression.email
+    try:
+        remove_from_ses_suppression_list(email)
+    except (BotoCoreError, ClientError) as e:
+        logger.exception("Couldn't remove %s from the SES suppression list", email)
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
+        ) from e
+
+    db.delete(suppression)
+    row = db.query(UserEmail).filter(UserEmail.email == email).first()
+    if row is not None:
+        log_admin_action(
+            db,
+            row.user,
+            EMAIL_UNBLOCKED,
+            client=client,
+            session=session,
+            extra_data={"email": email},
+        )
+    db.commit()
+    logger.warning("Admin %s allowed email to %s again", session.user_id, email)
+
+
 def _recipients(entries: list[dict[str, Any]]) -> list[str]:
     return [entry["emailAddress"].lower() for entry in entries if entry.get("emailAddress")]
 
 
-def _report_on_entry(
+def _note_report(
     db: Session, message_id: str | None, report: Literal["bounce", "complaint"]
 ) -> None:
-    """Notes the report on the audit entry of the tournament email it's about, if it is one."""
+    """Notes the report on the outbox row of the email it's about, and on its audit entry if a
+    tournament sent it."""
     if message_id is None:
         return
+    # A bounce outranks a complaint, as on the suppression.
+    emails = db.query(OutboxEmail).filter(OutboxEmail.ses_message_id == message_id)
+    for email in emails:
+        if report == "bounce" or email.report is None:
+            email.report = report
     entries = db.query(AuditLogEntry).filter(
         AuditLogEntry.action.in_((INVITE_EMAIL_SENT, MEMBER_INVITE_SENT)),
         AuditLogEntry.extra_data["message_id"].as_string() == message_id,
@@ -53,8 +93,8 @@ def _report_on_entry(
 
 
 def record_ses_event(db: Session, event: dict[str, Any]) -> None:
-    """Records the permanent bounces and complaints in an SES event, on the addresses and on the
-    audit entry of a tournament email, and commits.
+    """Records the permanent bounces and complaints in an SES event, on the addresses, the
+    outbox row, and the audit entry of a tournament email, and commits.
 
     Accepts both configuration set events (eventType) and identity notifications
     (notificationType). Transient bounces are ignored, since SES retries those itself.
@@ -84,7 +124,7 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
             db.query(UserEmail).filter(UserEmail.email.in_(emails)).update(
                 {"verified_at": None}, synchronize_session=False
             )
-        _report_on_entry(db, message_id, "bounce")
+        _note_report(db, message_id, "bounce")
         logger.warning("SES permanent bounce, suppressing %s", ", ".join(emails))
     elif event_type == "Complaint":
         complaint = event.get("complaint", {})
@@ -100,7 +140,7 @@ def record_ses_event(db: Session, event: dict[str, Any]) -> None:
                 )
                 .on_conflict_do_nothing(index_elements=["email"])
             )
-        _report_on_entry(db, message_id, "complaint")
+        _note_report(db, message_id, "complaint")
         logger.warning("SES complaint, suppressing unrequested email to %s", ", ".join(emails))
     else:
         return

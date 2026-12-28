@@ -27,8 +27,7 @@ export interface PageCrumb {
   tabs?: PageCrumbTab[];
   activeKey?: string;
   onChange?: (key: string) => void;
-  /** Puts the page's own header back. The bar's caret calls it, so the two
-   *  carets are one control in the two places the header can be. */
+  /** Puts the page's own header back. */
   onExpand: () => void;
 }
 

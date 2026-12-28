@@ -28,6 +28,7 @@ from app.models.models import (
     Form,
     FormResponse,
     Tournament,
+    TournamentDisplayConfig,
     TournamentMembership,
     TournamentRole,
     TournamentTrack,
@@ -259,11 +260,7 @@ def primary_track_id(db: Session, tournament_id: int) -> int:
 
 
 def set_display_config(db, tournament, user, config: dict) -> None:
-    """Display config is per viewer, stored on that user's membership."""
-    membership = (
-        db.query(TournamentMembership).filter_by(tournament_id=tournament.id, user_id=user.id).one()
-    )
-    membership.display_config = config
+    db.merge(TournamentDisplayConfig(user_id=user.id, tournament_id=tournament.id, config=config))
     db.commit()
 
 

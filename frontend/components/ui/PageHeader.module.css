@@ -43,6 +43,21 @@
 
 .action {
   flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* Centered on the heading's first line, its icon nearer the corner than the text's inset. */
+.fold {
+  flex-shrink: 0;
+  margin: 3px -12px 0 0;
+  transition: opacity 150ms ease;
+}
+
+/* Touch has no hover, so there it always shows. */
+@media (hover: hover) {
+  .header:not(:hover) .fold:not(:has(:focus-visible)) {
+    opacity: 0;
+  }
 }
 
 @media (max-width: 640px) {
@@ -54,11 +69,23 @@
     flex-direction: column;
     align-items: stretch;
     padding: 16px 18px;
+    position: relative;
     gap: 12px;
   }
 
   .heading {
     font-size: 22px;
+  }
+
+  .fold {
+    position: absolute;
+    top: 15px;
+    right: 12px;
+    margin: 0;
+  }
+
+  .header:has(.fold) .text {
+    padding-right: 32px;
   }
 
   /*
@@ -68,5 +95,6 @@
    */
   .action {
     align-self: flex-start;
+    margin-left: 0;
   }
 }

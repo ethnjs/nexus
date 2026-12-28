@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/Badge";
-import type { TournamentEmail } from "@/lib/api";
+import type { AdminEmail, TournamentEmail } from "@/lib/api";
 
 const STATUS_BADGES = {
   queued: {
@@ -28,19 +28,38 @@ const STATUS_BADGES = {
     label: "Spam",
     title: "The recipient reported it as spam. NEXUS won't email them any more invites.",
   },
+  skipped: {
+    variant: "pending",
+    label: "Not sent",
+    title: "NEXUS decided not to send it.",
+  },
 } as const;
 
-export const EMAIL_STATUSES = Object.keys(STATUS_BADGES) as TournamentEmail["status"][];
+/** The statuses a tournament's emails can have. Only the admin list has "skipped". */
+export const EMAIL_STATUSES: TournamentEmail["status"][] = [
+  "queued",
+  "sent",
+  "failed",
+  "bounced",
+  "complained",
+];
 
-export function emailStatusLabel(status: TournamentEmail["status"]): string {
+export function emailStatusLabel(status: AdminEmail["status"]): string {
   return STATUS_BADGES[status].label;
 }
 
-export function EmailStatusBadge({ status }: { status: TournamentEmail["status"] }) {
+export function EmailStatusBadge({
+  status,
+  count,
+}: {
+  status: AdminEmail["status"];
+  /** How many emails have it, for a row that stands for several. */
+  count?: number;
+}) {
   const { variant, label, title } = STATUS_BADGES[status];
   return (
     <Badge variant={variant} title={title} style={{ justifySelf: "start" }}>
-      {label}
+      {count === undefined ? label : `${count} ${label}`}
     </Badge>
   );
 }

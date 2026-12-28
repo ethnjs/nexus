@@ -4,10 +4,11 @@ import { Sidebar, type SidebarItem } from "@/components/layout/Sidebar";
 import {
   IconDiscord,
   IconEvents,
-  IconForms,
   IconHome,
+  IconMail,
   IconMembers,
   IconSchool,
+  IconShield,
   IconTrophy,
 } from "@/components/ui/Icons";
 import { useAuth } from "@/lib/useAuth";
@@ -21,7 +22,6 @@ const ADMIN_ITEMS: SidebarItem[] = [
   },
   { key: "users", href: "/dashboard/admin/users", icon: <IconMembers />, label: "Users" },
   { key: "events", href: "/dashboard/admin/events", icon: <IconEvents />, label: "Events" },
-  { key: "forms", href: "/dashboard/admin/forms", icon: <IconForms />, label: "Forms" },
   {
     key: "discord",
     href: "/dashboard/admin/discord",
@@ -33,6 +33,18 @@ const ADMIN_ITEMS: SidebarItem[] = [
     href: "/dashboard/admin/universities",
     icon: <IconSchool />,
     label: "Universities",
+  },
+  {
+    key: "security-log",
+    href: "/dashboard/admin/security-log",
+    icon: <IconShield />,
+    label: "Security log",
+  },
+  {
+    key: "emails",
+    href: "/dashboard/admin/emails",
+    icon: <IconMail size={18} />,
+    label: "Emails",
   },
 ];
 

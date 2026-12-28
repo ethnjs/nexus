@@ -837,6 +837,50 @@ export function IconArrowLeft({ size = 14, ...props }: IconProps) {
   );
 }
 
+export function IconFoldUp({ size = 14, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      fill="none"
+      style={props.style}
+      className={props.className}
+    >
+      <path
+        d="M2 2h10M7 12.5V5.5M4 8.5l3-3 3 3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function IconUnfoldDown({ size = 14, ...props }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      width={size}
+      height={size}
+      viewBox="0 0 14 14"
+      fill="none"
+      style={props.style}
+      className={props.className}
+    >
+      <path
+        d="M2 2h10M7 5v7M4 9l3 3 3-3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function IconChevronDown({ size = 14, ...props }: IconProps) {
   return (
     <svg

@@ -1,4 +1,4 @@
-.actor {
+.person {
   padding: 0;
   border: none;
   background: none;
@@ -7,8 +7,8 @@
   cursor: pointer;
 }
 
-.actor:hover strong,
-.actor:focus-visible strong {
+.person:hover strong,
+.person:focus-visible strong {
   text-decoration: underline;
   text-underline-offset: 2px;
 }

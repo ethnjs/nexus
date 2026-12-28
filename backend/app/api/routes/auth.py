@@ -5,7 +5,6 @@ from fastapi import (
     Cookie,
     Depends,
     HTTPException,
-    Request,
     Response,
     status,
 )
@@ -22,9 +21,9 @@ from app.core.auth import (
     create_verification_token,
     find_undo_token,
     get_active_session,
-    get_client_ip,
     get_current_session,
     get_current_user,
+    get_request_client,
     hash_password,
     revoke_all_other_sessions,
     revoke_all_sessions,
@@ -43,6 +42,15 @@ from app.core.email_codes import (
 from app.core.email_outbox import queue_email
 from app.core.legal import AGE_LOCKED_MESSAGE, record_terms_acceptance
 from app.core.oauth import AccountInactive, IdentityLinkError, finish_google_sign_up
+from app.core.security_log import (
+    ACCOUNT_CREATED,
+    CHANGE_UNDONE,
+    PASSWORD_CHANGED,
+    PASSWORD_RESET,
+    PASSWORD_SET,
+    RequestClient,
+    log_security_action,
+)
 from app.core.tournament.invitations import adds_address, find_invitation
 from app.core.user_emails import (
     close_codes_and_links,
@@ -148,8 +156,8 @@ def _challenge_response(raw_token: str, row: EmailCode, sent: bool) -> CodeChall
 )
 def login(
     body: LoginRequest,
-    request: Request,
     response: Response,
+    client: RequestClient = Depends(get_request_client),
     db: Session = Depends(get_db),
 ):
     """
@@ -192,12 +200,7 @@ def login(
         db.commit()
 
     if not get_settings().login_codes_required:
-        raw_token = create_session(
-            db,
-            user.id,
-            user_agent=request.headers.get("user-agent"),
-            ip_address=get_client_ip(request),
-        )
+        raw_token = create_session(db, user.id, client, email=body.email.lower())
         set_auth_cookie(response, raw_token)
         return LoginResponse(code_required=False, user=AdminUserSlimResponse.model_validate(user))
 
@@ -225,8 +228,8 @@ def login(
 )
 def verify_code(
     body: CodeVerifyRequest,
-    request: Request,
     response: Response,
+    client: RequestClient = Depends(get_request_client),
     db: Session = Depends(get_db),
 ):
     """
@@ -242,7 +245,7 @@ def verify_code(
 
     if row.google_sub is not None:
         try:
-            user, took_over = finish_google_sign_up(db, row)
+            user, took_over = finish_google_sign_up(db, row, client)
         except AccountInactive:
             raise HTTPException(400, INACTIVE_ACCOUNT) from None
         except IdentityLinkError as exc:
@@ -257,9 +260,13 @@ def verify_code(
             assert row.hashed_password is not None
             # As with Forgot password: an account already in use, such as a Google-only one, has
             # its owner told and its other devices signed out. An invite has neither.
-            if claimable.status == "active":
+            in_use = claimable.status == "active"
+            if in_use:
                 queue_email(db, claimable.email, password_set_notice())
             claim_user(claimable, row.hashed_password, row.email)
+            log_security_action(
+                db, claimable, PASSWORD_SET if in_use else ACCOUNT_CREATED, client=client
+            )
             revoke_all_sessions(db, claimable.id)
             user = claimable
         else:
@@ -270,6 +277,7 @@ def verify_code(
                 # Another pending sign-up for this email finished between the check and the insert.
                 db.rollback()
                 raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered") from None
+            log_security_action(db, user, ACCOUNT_CREATED, client=client)
         record_terms_acceptance(user)
     else:
         found = db.query(User).filter(User.id == row.user_id, User.status == "active").first()
@@ -283,9 +291,10 @@ def verify_code(
     raw_token = create_session(
         db,
         user.id,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=get_client_ip(request),
+        client,
         invitation_id=row.invitation_id if to_primary else None,
+        email=row.email,
+        admin_code=via_admin_code,
     )
     set_auth_cookie(response, raw_token)
     db.refresh(user)
@@ -460,7 +469,11 @@ def look_up_email_change_revert(
     response_model=EmailChangeRevertResponse,
     responses={400: {"description": "Invalid or expired token"}},
 )
-def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(get_db)):
+def revert_email_change(
+    body: EmailChangeRevertConfirm,
+    client: RequestClient = Depends(get_request_client),
+    db: Session = Depends(get_db),
+):
     """
     Restores the account's emails and Google connection to how they were before the change its
     link was sent for, leaving out anything added in the 7 days before that. Also sets a new
@@ -474,9 +487,18 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
 
     user = find_user_by_id(db, token_row.user_id)
     lock_emails(db, user)
-    restored = undo_email_change(db, user, token_row)
+    plan = undo_email_change(db, user, token_row)
+    restored = not plan.blocked
     close_codes_and_links(db, user)
     user.hashed_password = hash_password(body.new_password)
+    undone = {key: token_row.undo[key] for key in ("change", "email")}
+    log_security_action(
+        db,
+        user,
+        CHANGE_UNDONE,
+        client=client,
+        extra_data={**undone, "restored": restored, **plan.log_details()},
+    )
     db.commit()
 
     revoke_all_sessions(db, user.id)
@@ -500,6 +522,7 @@ def revert_email_change(body: EmailChangeRevertConfirm, db: Session = Depends(ge
 )
 def change_password(
     body: PasswordChangeRequest,
+    client: RequestClient = Depends(get_request_client),
     user: User = Depends(get_current_user),
     session: UserSession = Depends(get_current_session),
     db: Session = Depends(get_db),
@@ -514,6 +537,7 @@ def change_password(
         )
 
     user.hashed_password = hash_password(body.new_password)
+    log_security_action(db, user, PASSWORD_CHANGED, client=client, session=session)
     queue_email(db, user.email, password_changed_notice())
     db.commit()
 
@@ -533,6 +557,7 @@ def change_password(
 )
 def set_password(
     body: PasswordSetRequest,
+    client: RequestClient = Depends(get_request_client),
     user: User = Depends(get_current_user),
     session: UserSession = Depends(require_recent_code),
     db: Session = Depends(get_db),
@@ -545,6 +570,7 @@ def set_password(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "A password is already set")
 
     user.hashed_password = hash_password(body.new_password)
+    log_security_action(db, user, PASSWORD_SET, client=client, session=session)
     queue_email(db, user.email, password_set_notice())
     db.commit()
 
@@ -591,6 +617,7 @@ def request_password_reset(
 )
 def confirm_password_reset(
     body: PasswordResetConfirm,
+    client: RequestClient = Depends(get_request_client),
     db: Session = Depends(get_db),
 ):
     """Logged-out password reset — consumes a password_reset token and sets new_password."""
@@ -600,12 +627,17 @@ def confirm_password_reset(
 
     user = find_user_by_id(db, token_row.user_id)
     notice = password_changed_notice() if user.has_password else password_set_notice()
+    if user.has_password:
+        action = PASSWORD_RESET
+    else:
+        action = ACCOUNT_CREATED if user.status == "invited" else PASSWORD_SET
     hashed = hash_password(body.new_password)
     if user.hashed_password is None:
         # Links sent before the address was stored all went to the primary.
         claim_user(user, hashed, token_row.new_email or user.email)
     else:
         user.hashed_password = hashed
+    log_security_action(db, user, action, client=client)
     queue_email(db, user.email, notice)
     db.commit()
 

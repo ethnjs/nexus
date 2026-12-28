@@ -1,7 +1,5 @@
 import type { AuditLogEntry } from "@/lib/api";
-
-const MIN_GROUP_SIZE = 3;
-const MAX_GAP_MS = 60_000;
+import { groupNearby } from "@/lib/logGroups";
 
 /** The actions that group, each with the `extra_data` fields its entries must share. */
 const GROUPED_ACTIONS = {
@@ -52,36 +50,8 @@ function groupKey(entry: AuditLogEntry): string | null {
   ]);
 }
 
-/**
- * Splits entries, newest first, into the log's rows: one entry each, or several similar ones
- * logged close together. A group sits where its newest entry was, and other entries between
- * its own don't break it up.
- */
+/** Splits entries, newest first, into the log's rows: one entry each, or several similar ones
+ *  logged close together. */
 export function groupAuditLogEntries(entries: AuditLogEntry[]): AuditLogEntry[][] {
-  const runs: AuditLogEntry[][] = [];
-  const latestRunByKey = new Map<string, AuditLogEntry[]>();
-  const runByEntryId = new Map<number, AuditLogEntry[]>();
-
-  for (const entry of entries) {
-    const key = groupKey(entry);
-    let run = key === null ? undefined : latestRunByKey.get(key);
-    const previous = run?.at(-1);
-    if (
-      !run ||
-      !previous ||
-      Date.parse(previous.created_at) - Date.parse(entry.created_at) > MAX_GAP_MS
-    ) {
-      run = [];
-      runs.push(run);
-      if (key !== null) latestRunByKey.set(key, run);
-    }
-    run.push(entry);
-    runByEntryId.set(entry.id, run);
-  }
-
-  return entries.flatMap((entry) => {
-    const run = runByEntryId.get(entry.id) ?? [entry];
-    if (run.length < MIN_GROUP_SIZE) return [[entry]];
-    return run[0] === entry ? [run] : [];
-  });
+  return groupNearby(entries, groupKey);
 }

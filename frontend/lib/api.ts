@@ -524,6 +524,25 @@ export interface UserSession {
   is_current: boolean;
 }
 
+// Matches MySecurityLogEntry: a sign-in or security change on the viewer's own account.
+export interface MySecurityLogEntry {
+  id: number;
+  action: string;
+  extra_data: Record<string, unknown> | null;
+  by_admin: boolean;
+  // Always null for an admin's action.
+  ip_address: string | null;
+  user_agent: string | null;
+  // Whether it was done from the session making the request.
+  is_current: boolean;
+  created_at: string;
+}
+
+export interface MySecurityLogPage {
+  items: MySecurityLogEntry[];
+  next_before_id: number | null;
+}
+
 export interface OAuthIdentity {
   provider: "google" | "discord";
   email_at_provider: string | null;
@@ -558,7 +577,8 @@ export const usersApi = {
   getDisplayConfig: () => api.get<DisplayConfig>("/users/me/display-config/"),
   setDisplayConfig: (config: DisplayConfig) =>
     api.put<DisplayConfig>("/users/me/display-config/", config),
-  // Named filters on surfaces outside any tournament (admin_users).
+  // Named filters on surfaces outside any tournament (admin_users, admin_security_log,
+  // admin_emails).
   listSavedFilters: (surface?: string) =>
     api.get<SavedFilter[]>(
       `/users/me/saved-filters/${surface ? `?surface=${encodeURIComponent(surface)}` : ""}`,
@@ -609,6 +629,11 @@ export const usersApi = {
     api.get<UserSlim>(`/tournaments/${tournamentId}/users/${userId}/`),
 
   listSessions: () => api.get<UserSession[]>("/users/me/sessions/"),
+  // The newest 10, or the 10 before an entry.
+  securityLog: (beforeId?: number) =>
+    api.get<MySecurityLogPage>(
+      `/users/me/security-log/${beforeId === undefined ? "" : `?before_id=${beforeId}`}`,
+    ),
   logoutOtherSessions: () => api.post<void>("/users/me/sessions/logout-others/", {}),
   deactivateAccount: (currentPassword: string) =>
     api.post<void>("/users/me/deactivate/", { password: currentPassword }),
@@ -640,7 +665,9 @@ export const adminUsersApi = {
     api.patch<AdminUserEmails>(`/admin/users/${id}/`, body),
   removeEmail: (id: number, emailId: number) =>
     api.delete<AdminUserEmails>(`/admin/users/${id}/emails/${emailId}/`),
-  delete: (id: number) => api.delete<void>(`/admin/users/${id}/`),
+  // under13 also erases their security log and the records of emails sent to them.
+  delete: (id: number, under13: boolean) =>
+    api.delete<void>(`/admin/users/${id}/${under13 ? "?under_13=true" : ""}`),
   // Sends the same email the public forgot-password flow does, but reports
   // real errors (400 no password / 429 rate-limited) instead of a uniform 200
   // — enumeration isn't a concern for a user picked off the admin list.
@@ -2122,6 +2149,99 @@ export const auditLogApi = {
 };
 
 // -------------------------------------------------------------------------
+// Admin — Security log
+// -------------------------------------------------------------------------
+// Matches AdminSecurityLogEntry.
+export interface AdminSecurityLogEntry {
+  id: number;
+  action: string;
+  extra_data: Record<string, unknown> | null;
+  // Null once the account is deleted; the names and emails stay.
+  user_id: number | null;
+  user_name: string | null;
+  user_email: string;
+  actor_id: number | null;
+  actor_name: string | null;
+  actor_email: string;
+  by_admin: boolean;
+  // The admin's. Always null for what a user did themselves.
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+interface LogParams {
+  limit: number;
+  before_id?: number;
+  q?: string;
+  filter?: FilterGroup;
+}
+
+function logQuery(params: LogParams): URLSearchParams {
+  const qs = new URLSearchParams({ limit: String(params.limit) });
+  if (params.before_id !== undefined) qs.set("before_id", String(params.before_id));
+  if (params.q) qs.set("q", params.q);
+  setAuditFilter(qs, params.filter);
+  return qs;
+}
+
+export const adminSecurityLogApi = {
+  list: (params: LogParams) =>
+    api.get<{ items: AdminSecurityLogEntry[]; next_before_id: number | null }>(
+      `/admin/security-log/?${logQuery(params).toString()}`,
+    ),
+};
+
+// -------------------------------------------------------------------------
+// Admin — Emails
+// -------------------------------------------------------------------------
+// Matches AdminEmailRead: one email to one recipient.
+export interface AdminEmail {
+  id: number;
+  email: string;
+  name: string | null;
+  subject: string;
+  // The backend's EmailKind. Null on emails from before it was recorded.
+  kind: string | null;
+  // "skipped" means it was never sent; `error` says why.
+  status: TournamentEmail["status"] | "skipped";
+  error: string | null;
+  created_at: string;
+  // Null while it's queued.
+  finished_at: string | null;
+  // Null for an account email, as are the sender, invite, and form.
+  tournament_id: number | null;
+  tournament_name: string | null;
+  // Null too once the sender's account is deleted.
+  sender_id: number | null;
+  sender_name: string | null;
+  join_code: string | null;
+  join_code_label: string | null;
+  form_id: string | null;
+  form_name: string | null;
+}
+
+// Matches BlockedEmailRead: an address that bounced or reported spam.
+export interface BlockedEmail extends EmailSuppression {
+  id: number;
+  email: string;
+  // The account that has the address, if one does.
+  account: { id: number; name: string | null } | null;
+}
+
+export const adminEmailsApi = {
+  list: (params: LogParams) =>
+    api.get<{ items: AdminEmail[]; next_before_id: number | null }>(
+      `/admin/emails/?${logQuery(params).toString()}`,
+    ),
+  listBlocked: (params: Omit<LogParams, "filter">) =>
+    api.get<{ items: BlockedEmail[]; next_before_id: number | null }>(
+      `/admin/emails/blocked/?${logQuery(params).toString()}`,
+    ),
+  allowBlocked: (id: number) => api.delete<void>(`/admin/emails/blocked/${id}/`),
+};
+
+// -------------------------------------------------------------------------
 // Setup checklist — /tournaments/{id}/setup-checklist/
 // -------------------------------------------------------------------------
 export interface SetupChecklistItem {
@@ -2524,21 +2644,6 @@ export interface TournamentOnboardingProgress {
   onboarded_at: string | null;
 }
 
-export interface AdminForm {
-  id: string;
-  name: string;
-  status: FormStatus;
-  kind: FormKind;
-  is_onboarding: boolean;
-  tournament_id: number;
-  tournament_name: string;
-  /** null while the tournament has no dates. */
-  tournament_year: number | null;
-  tournament_dates: string[];
-  /** null once the owner deletes their account. */
-  tournament_owner: UserSlim | null;
-}
-
 // Matches AdminDiscordLink.
 export interface AdminDiscordLink extends DiscordLink {
   tournament_id: number;
@@ -2571,11 +2676,6 @@ export interface AdminDiscordServers {
 export const adminDiscordApi = {
   // GET /admin/discord/servers/ — lobot's servers and every linked one, linked first
   servers: () => api.get<AdminDiscordServers>("/admin/discord/servers/"),
-};
-
-export const adminFormsApi = {
-  // GET /admin/forms/ — every tournament's forms, most recently edited first
-  list: () => api.get<AdminForm[]>("/admin/forms/"),
 };
 
 export const formsApi = {

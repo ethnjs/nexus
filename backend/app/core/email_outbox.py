@@ -34,6 +34,7 @@ from app.models.models import (
     JoinCode,
     OutboxEmail,
     TournamentMembership,
+    User,
     VerificationToken,
 )
 from app.services import email_service
@@ -53,8 +54,8 @@ PAUSE = 15 * 60.0
 # A due row older than this means the drain is stuck or paused.
 STUCK = timedelta(minutes=10)
 STUCK_CHECK = 5 * 60.0
-KEEP_SENT = timedelta(days=7)
-KEEP_FAILED = timedelta(days=30)
+# The admin Emails page says this when it is empty.
+KEEP_FINISHED = timedelta(days=30)
 
 _SUPPRESSED = {"bounce": "bounced", "complaint": "complained"}
 
@@ -136,14 +137,13 @@ def queue_email(
 ) -> bool:
     """Adds `email` to the outbox in the caller's transaction, which must commit for it to go out.
     Pass the code's challenge or the link's raw token so the email is dropped once that's dead.
-    Returns False without queuing when the address bounced (or complained, for an invite), and
-    then writes `audit`'s entry as failed straight away."""
+    Returns False when the address bounced (or complained, for an invite): the email is then
+    recorded as skipped, and `audit`'s entry is written as failed straight away."""
     suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
     if suppression is not None:
         log.warning("Not emailing %s: the address %s", to, _SUPPRESSED[suppression.reason])
         if audit is not None:
             _log_outcome(db, audit.tournament_id, audit.actor_id, _audit_json(audit), to, "failed")
-        return False
 
     expires_at: Any = func.clock_timestamp() + LIFETIME
     token_id = None
@@ -159,6 +159,7 @@ def queue_email(
                 "finished_at": func.clock_timestamp(),
                 "body_text": None,
                 "body_html": None,
+                "email_code_id": None,
             },
             synchronize_session=False,
         )
@@ -178,20 +179,32 @@ def queue_email(
         OutboxEmail(
             to_email=to,
             subject=subject,
-            body_text=body_text,
-            body_html=body_html,
+            kind=email.kind,
+            body_text=body_text if suppression is None else None,
+            body_html=body_html if suppression is None else None,
+            status="queued" if suppression is None else "skipped",
+            finished_at=func.clock_timestamp() if suppression is not None else None,
+            last_error=(
+                f"The address had already {_SUPPRESSED[suppression.reason]}"
+                if suppression is not None
+                else None
+            ),
             priority=INVITE_PRIORITY if email.unsolicited else ACCOUNT_PRIORITY,
             unsolicited=email.unsolicited,
             next_attempt_at=func.clock_timestamp(),
             expires_at=expires_at,
-            email_code_id=email_code.id if email_code is not None else None,
-            verification_token_id=token_id,
+            email_code_id=(
+                email_code.id if email_code is not None and suppression is None else None
+            ),
+            verification_token_id=token_id if suppression is None else None,
             tournament_id=audit.tournament_id if audit is not None else None,
             actor_id=audit.actor_id if audit is not None else None,
             audit=_audit_json(audit) if audit is not None else None,
         )
     )
     db.flush()
+    if suppression is not None:
+        return False
     db.execute(text("SELECT pg_notify(:channel, '')"), {"channel": CHANNEL})
     return True
 
@@ -234,6 +247,8 @@ def _finish(
     row.last_error = error[:2000] if error else None
     row.ses_message_id = message_id
     row.body_text = row.body_html = None
+    # Deleting a code or link deletes the rows on it, and this one has to outlive it.
+    row.email_code_id = row.verification_token_id = None
     if status == "failed":
         log.warning("Email to %s failed for good: %s (%s)", row.to_email, row.subject, error)
     if row.audit is not None and row.tournament_id is not None:
@@ -377,19 +392,21 @@ def oldest_overdue(db: Session) -> tuple[int, datetime | None]:
     return count, oldest
 
 
+def erase_emails_to(db: Session, user: User) -> None:
+    """Deletes every email to one of the user's addresses, sent or not. For under-13 accounts,
+    whose details can't be kept. Doesn't commit."""
+    db.query(OutboxEmail).filter(OutboxEmail.to_email.in_([e.email for e in user.emails])).delete(
+        synchronize_session=False
+    )
+
+
 def purge_finished(db: Session) -> int:
-    """Deletes sent and skipped emails after KEEP_SENT, and failed ones after KEEP_FAILED.
-    Commits. Returns how many were deleted."""
+    """Deletes sent, skipped, and failed emails after KEEP_FINISHED. Commits. Returns how many
+    were deleted."""
     now = _db_now(db)
     deleted = (
         db.query(OutboxEmail)
-        .filter(
-            (
-                OutboxEmail.status.in_(("sent", "skipped"))
-                & (OutboxEmail.finished_at < now - KEEP_SENT)
-            )
-            | ((OutboxEmail.status == "failed") & (OutboxEmail.finished_at < now - KEEP_FAILED))
-        )
+        .filter(OutboxEmail.status != "queued", OutboxEmail.finished_at < now - KEEP_FINISHED)
         .delete(synchronize_session=False)
     )
     db.commit()

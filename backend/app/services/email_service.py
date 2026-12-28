@@ -35,8 +35,33 @@ class _Bold(str):
 type _Paragraph = str | tuple[str, ...]
 
 
+# Stored on each outbox row, so renaming one means migrating the rows.
+type EmailKind = Literal[
+    "sign_in_code",
+    "sign_up_code",
+    "google_sign_up_code",
+    "step_up_code",
+    "add_email_code",
+    "invitation_code",
+    "email_added",
+    "primary_email_changed",
+    "email_removed",
+    "google_address_changed",
+    "password_reset",
+    "google_connected",
+    "google_disconnected",
+    "discord_connected",
+    "discord_disconnected",
+    "password_changed",
+    "password_set",
+    "tournament_invite",
+    "member_invitation",
+]
+
+
 @dataclass
 class Email:
+    kind: EmailKind
     subject: str
     heading: str
     paragraphs: list[_Paragraph]
@@ -307,6 +332,7 @@ def remove_from_ses_suppression_list(email: str) -> None:
 
 def sign_in_code_email(code: str) -> Email:
     return Email(
+        kind="sign_in_code",
         subject="Your NEXUS sign-in code",
         heading="Your sign-in code",
         paragraphs=["Enter this code to finish signing in to NEXUS."],
@@ -317,6 +343,7 @@ def sign_in_code_email(code: str) -> Email:
 
 def sign_up_code_email(code: str) -> Email:
     return Email(
+        kind="sign_up_code",
         subject="Verify your email on NEXUS",
         heading="Verify your email",
         paragraphs=[
@@ -329,6 +356,7 @@ def sign_up_code_email(code: str) -> Email:
 
 def google_sign_up_code_email(code: str) -> Email:
     return Email(
+        kind="google_sign_up_code",
         subject="Your NEXUS code to continue with Google",
         heading="Continue with Google",
         paragraphs=[
@@ -341,6 +369,7 @@ def google_sign_up_code_email(code: str) -> Email:
 
 def step_up_code_email(code: str) -> Email:
     return Email(
+        kind="step_up_code",
         subject="Confirm it's you on NEXUS",
         heading="Confirm it's you",
         paragraphs=["Enter this code in NEXUS to continue with the change you're making."],
@@ -351,6 +380,7 @@ def step_up_code_email(code: str) -> Email:
 
 def add_email_code_email(code: str) -> Email:
     return Email(
+        kind="add_email_code",
         subject="Your code to verify this email on NEXUS",
         heading="Verify your email",
         paragraphs=["Enter this code in NEXUS to verify this address for your account."],
@@ -361,6 +391,7 @@ def add_email_code_email(code: str) -> Email:
 
 def invitation_code_email(code: str) -> Email:
     return Email(
+        kind="invitation_code",
         subject="Confirm adding an email on NEXUS",
         heading="Confirm it's you",
         paragraphs=[
@@ -371,8 +402,11 @@ def invitation_code_email(code: str) -> Email:
     )
 
 
-def _email_change_notice(subject: str, heading: str, change: str, revert_token: str) -> Email:
+def _email_change_notice(
+    kind: EmailKind, subject: str, heading: str, change: str, revert_token: str
+) -> Email:
     return Email(
+        kind=kind,
         subject=subject,
         heading=heading,
         paragraphs=[
@@ -388,6 +422,7 @@ def _email_change_notice(subject: str, heading: str, change: str, revert_token: 
 
 def email_added_notice(added: str, revert_token: str) -> Email:
     return _email_change_notice(
+        "email_added",
         "An email was added to your NEXUS account",
         "An email was added to your account",
         f"{added} was added to your NEXUS account. It can now be used to sign in and reset your password.",
@@ -397,6 +432,7 @@ def email_added_notice(added: str, revert_token: str) -> Email:
 
 def primary_email_changed_notice(new_primary: str, revert_token: str) -> Email:
     return _email_change_notice(
+        "primary_email_changed",
         "Your primary email on NEXUS was changed",
         "Your primary email was changed",
         f"{new_primary} is now the primary email on your NEXUS account. Email from NEXUS will go there instead of here.",
@@ -409,6 +445,7 @@ def email_removed_notice(
 ) -> Email:
     google = " Google was disconnected too." if google_disconnected else ""
     return _email_change_notice(
+        "email_removed",
         "An email was removed from your NEXUS account",
         "An email was removed from your account",
         f"{removed} was removed from your NEXUS account. It can no longer be used to sign in.{google}",
@@ -418,6 +455,7 @@ def email_removed_notice(
 
 def google_address_changed_notice(old: str, new: str) -> Email:
     return Email(
+        kind="google_address_changed",
         subject="Your Google email changed on NEXUS",
         heading="Your Google email changed",
         paragraphs=[
@@ -432,6 +470,7 @@ def google_address_changed_notice(old: str, new: str) -> Email:
 
 def password_reset_email(token: str) -> Email:
     return Email(
+        kind="password_reset",
         subject="Reset your password on NEXUS",
         heading="Reset your password",
         paragraphs=[
@@ -446,6 +485,7 @@ def password_reset_email(token: str) -> Email:
 
 def identity_linked_notice(google_email: str, revert_token: str) -> Email:
     return _email_change_notice(
+        "google_connected",
         "Google was connected to your NEXUS account",
         "Google was connected to your account",
         f"The Google account {google_email} can now be used to sign in to your NEXUS account.",
@@ -456,6 +496,7 @@ def identity_linked_notice(google_email: str, revert_token: str) -> Email:
 def discord_linked_notice(username: str | None) -> Email:
     account = f"The Discord account {username}" if username else "A Discord account"
     return Email(
+        kind="discord_connected",
         subject="Discord was connected to your NEXUS account",
         heading="Discord was connected to your account",
         paragraphs=[
@@ -471,6 +512,7 @@ def discord_linked_notice(username: str | None) -> Email:
 def discord_unlinked_notice(username: str | None) -> Email:
     account = f"The Discord account {username}" if username else "Your Discord account"
     return Email(
+        kind="discord_disconnected",
         subject="Discord was disconnected from your NEXUS account",
         heading="Discord was disconnected from your account",
         paragraphs=[
@@ -485,6 +527,7 @@ def discord_unlinked_notice(username: str | None) -> Email:
 
 def identity_unlinked_notice(google_email: str, revert_token: str) -> Email:
     return _email_change_notice(
+        "google_disconnected",
         "Google was disconnected from your NEXUS account",
         "Google was disconnected from your account",
         f"The Google account {google_email} can no longer sign in to your NEXUS account. The email itself stays on your account.",
@@ -494,6 +537,7 @@ def identity_unlinked_notice(google_email: str, revert_token: str) -> Email:
 
 def password_changed_notice() -> Email:
     return Email(
+        kind="password_changed",
         subject="Your NEXUS password was changed",
         heading="Your password was changed",
         paragraphs=[
@@ -509,6 +553,7 @@ def password_changed_notice() -> Email:
 
 def password_set_notice() -> Email:
     return Email(
+        kind="password_set",
         subject="A password was added to your NEXUS account",
         heading="A password was added",
         paragraphs=[
@@ -534,6 +579,7 @@ def invite_email(tournament_name: str, join_url: str, role_labels: list[str]) ->
     roles = f" as {', '.join(role_labels)}" if role_labels else ""
     invitation = f"You've been invited to join {tournament_name} on NEXUS{roles}."
     return Email(
+        kind="tournament_invite",
         subject=f"You're invited to join {tournament_name}",
         heading=f"You're invited to join {tournament_name}",
         paragraphs=[invitation, "Use the link below to join."],
@@ -567,6 +613,7 @@ def invitation_email(
     query = urlencode({"redirect": redirect})
     fragment = urlencode({"token": token, "linked_email": to})
     return Email(
+        kind="member_invitation",
         subject=f"You've been invited to join {tournament_name}",
         heading=f"You've been invited to join {tournament_name}",
         paragraphs=[paragraph],

@@ -3,8 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from botocore.exceptions import BotoCoreError, ClientError
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
@@ -15,6 +14,7 @@ from app.core.auth import (
     create_verification_token,
     get_current_session,
     get_current_user,
+    get_request_client,
     require_admin,
     revoke_all_other_sessions,
     revoke_all_sessions,
@@ -22,8 +22,8 @@ from app.core.auth import (
 )
 from app.core.discord.marks import mark_account_everywhere, mark_if_renamed, mark_user_everywhere
 from app.core.email_codes import require_recent_code, start_admin_sign_in_code
-from app.core.email_outbox import queue_email
-from app.core.email_suppression import blocking_suppression, find_suppression
+from app.core.email_outbox import erase_emails_to, queue_email
+from app.core.email_suppression import allow_email_again, blocking_suppression, find_suppression
 from app.core.legal import (
     AGE_LOCKED_MESSAGE,
     is_under_minimum_age,
@@ -41,6 +41,25 @@ from app.core.saved_filters import (
     get_saved_filter_or_404,
     list_saved_filters,
     update_saved_filter,
+)
+from app.core.security_log import (
+    ACCOUNT_DEACTIVATED,
+    ACCOUNT_DELETED,
+    ACCOUNT_LOCKED,
+    DISCORD_DISCONNECTED,
+    EMAIL_REMOVED,
+    EMAIL_REPLACED,
+    GOOGLE_DISCONNECTED,
+    OTHER_SESSIONS_REVOKED,
+    PASSWORD_RESET_SENT,
+    PRIMARY_EMAIL_CHANGED,
+    ROLE_UPDATED,
+    SIGN_IN_CODE_ISSUED,
+    STATUS_UPDATED,
+    RequestClient,
+    erase_security_log,
+    log_admin_action,
+    log_security_action,
 )
 from app.core.tournament.audit import delete_answer_edits
 from app.core.universities import suggest_university
@@ -99,7 +118,6 @@ from app.services.email_service import (
     discord_unlinked_notice,
     identity_unlinked_notice,
     password_reset_email,
-    remove_from_ses_suppression_list,
 )
 
 logger = logging.getLogger(__name__)
@@ -190,6 +208,7 @@ def admin_update_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
     session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Admin can update a user's role, status, and email. Changing the role or email needs a code
@@ -226,12 +245,21 @@ def admin_update_user(
         require_recent_code(session)
         check_if_email_exists(db, email, exclude_user_id=user.id)
         lock_emails(db, user)
+        old = user.email
         extra = next((row for row in user.emails if row.email == email.lower()), None)
         if extra is not None:
             make_primary(db, user, extra)
         else:
-            _disconnect_google_of(db, user, user.email)
+            _disconnect_google_of(db, user, old, session, client)
             set_primary_email(user, email, verified=False)
+        log_admin_action(
+            db,
+            user,
+            EMAIL_REPLACED if extra is None else PRIMARY_EMAIL_CHANGED,
+            client=client,
+            session=session,
+            extra_data={"old": old, "new": user.email},
+        )
         # Codes and links already mailed to the old address stop working.
         now = datetime.now(UTC)
         db.query(EmailCode).filter(
@@ -272,6 +300,18 @@ def admin_update_user(
     if "status" in updates and updates["status"] != user.status:
         mark_user_everywhere(db, user.id)
 
+    for field, action in (("role", ROLE_UPDATED), ("status", STATUS_UPDATED)):
+        old, new = getattr(user, field), updates.get(field, getattr(user, field))
+        if new != old:
+            log_admin_action(
+                db,
+                user,
+                action,
+                client=client,
+                session=session,
+                extra_data={"old": old, "new": new},
+            )
+
     for field, value in updates.items():
         setattr(user, field, value)
 
@@ -297,9 +337,14 @@ def admin_update_user(
 )
 def admin_delete_user(
     user_id: int,
+    under_13: bool = Query(
+        default=False,
+        description="The user is under 13, so also erase their security log and sent emails",
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
 ):
     """Delete any user. Admin only. Irreversible, so it needs a code entered in the last 10
     minutes; see POST /auth/step-up/.
@@ -308,7 +353,9 @@ def admin_delete_user(
     tournament memberships, form responses. Things they made for other people
     stay as history with the credit nulled — tournaments they own (left
     ownerless until an admin transfers them), forms, join codes, audit entries.
-    See the SET NULL FKs on those models.
+    See the SET NULL FKs on those models. Their security log and the records of
+    emails sent to them stay too, unless under_13 is true or the account is locked for an under-13
+    date of birth.
 
     Not yourself, though: deleting the account you are acting with is an
     irreversible accident, and the self-service DELETE /users/me/ exists for
@@ -324,6 +371,11 @@ def admin_delete_user(
             detail="You cannot delete your own account",
         )
 
+    if under_13 or user.age_locked_at is not None:
+        erase_security_log(db, user)
+        erase_emails_to(db, user)
+    else:
+        log_admin_action(db, user, ACCOUNT_DELETED, client=client, session=session)
     # Before the cascade removes the Discord link that names their account.
     mark_user_everywhere(db, user.id)
     delete_answer_edits(db, user.id)
@@ -331,12 +383,22 @@ def admin_delete_user(
     db.commit()
 
 
-def _disconnect_google_of(db: Session, user: User, email: str) -> None:
+def _disconnect_google_of(
+    db: Session, user: User, email: str, session: UserSession, client: RequestClient
+) -> None:
     """Disconnects Google if `email` is its address, or whoever holds it could still sign in after
     an admin takes the address off the account."""
     google = google_identity(db, user)
     if google is not None and google.email_at_provider == email:
         db.delete(google)
+        log_admin_action(
+            db,
+            user,
+            GOOGLE_DISCONNECTED,
+            client=client,
+            session=session,
+            extra_data={"email": email},
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -356,7 +418,8 @@ def admin_remove_email(
     email_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Removes one of a user's emails, other than the primary. Codes and links already sent to it stop
@@ -371,7 +434,10 @@ def admin_remove_email(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Change the primary email instead of removing it."
         )
-    _disconnect_google_of(db, user, row.email)
+    log_admin_action(
+        db, user, EMAIL_REMOVED, client=client, session=session, extra_data={"email": row.email}
+    )
+    _disconnect_google_of(db, user, row.email, session, client)
     close_codes_and_links(db, user, email=row.email)
     # Every undo link too, since any of them could put the address back.
     db.query(VerificationToken).filter(
@@ -401,7 +467,9 @@ def admin_clear_email_suppression(
     user_id: int,
     email_id: int,
     db: Session = Depends(get_db),
-    admin: User = Depends(require_admin),
+    _: User = Depends(require_admin),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Lets email reach one of a user's addresses again after a bounce or complaint, once they
@@ -409,23 +477,10 @@ def admin_clear_email_suppression(
     otherwise keep dropping it. A bounced address stays unverified until a code sent to it is
     entered. Does nothing if the address isn't suppressed.
     """
-    user = find_user_by_id(db, user_id)
-    email = own_email(user, email_id).email
+    email = own_email(find_user_by_id(db, user_id), email_id).email
     suppression = find_suppression(db, email)
-    if suppression is None:
-        return
-
-    try:
-        remove_from_ses_suppression_list(email)
-    except (BotoCoreError, ClientError) as e:
-        logger.exception("Couldn't remove %s from the SES suppression list", email)
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, "SES couldn't remove the address. Try again."
-        ) from e
-
-    db.delete(suppression)
-    db.commit()
-    logger.warning("Admin %s cleared the email suppression for user %s", admin.id, user.id)
+    if suppression is not None:
+        allow_email_again(db, suppression, client=client, session=session)
 
 
 # ---------------------------------------------------------------------------
@@ -444,6 +499,8 @@ def admin_send_password_reset(
     user_id: int,
     db: Session = Depends(get_db),
     _: User = Depends(require_admin),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Sends the same reset email the public forgot-password flow sends, on an
@@ -463,6 +520,14 @@ def admin_send_password_reset(
         )
     token = create_verification_token(db, user.id, "password_reset", new_email=user.email)
     queue_email(db, user.email, password_reset_email(token), link_token=token)
+    log_admin_action(
+        db,
+        user,
+        PASSWORD_RESET_SENT,
+        client=client,
+        session=session,
+        extra_data={"email": user.email},
+    )
     db.commit()
 
     return {"detail": "Password reset email sent"}
@@ -484,7 +549,8 @@ def admin_create_sign_in_code(
     user_id: int,
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Issues a one-time sign-in code for a user whose emails aren't arriving. They still sign in
@@ -504,6 +570,7 @@ def admin_create_sign_in_code(
             detail="This user has no password or Google account to sign in with.",
         )
 
+    log_admin_action(db, user, SIGN_IN_CODE_ISSUED, client=client, session=session)
     code, row = start_admin_sign_in_code(db, user, admin)
     logger.warning("Admin %s issued a one-time sign-in code for user %s", admin.id, user.id)
     return AdminSignInCodeResponse(code=code, expires_at=row.expires_at)
@@ -524,11 +591,13 @@ def get_me(
     full: bool = False,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """A user whose date_of_birth is under 13 is locked and signed out with a 403
     (detail.code "under_minimum_age"), as when PATCH /users/me/ changes it to one."""
     if current_user.date_of_birth is not None and is_under_minimum_age(current_user.date_of_birth):
-        return _lock_under_minimum_age(db, current_user, current_user.date_of_birth)
+        return _lock_under_minimum_age(db, session, client, current_user.date_of_birth)
     if full:
         user = (
             db.query(User)
@@ -614,7 +683,11 @@ def accept_terms(
     },
 )
 def update_user_me(
-    body: UserUpdate, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    body: UserUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Update the current user's own profile.
@@ -632,7 +705,7 @@ def update_user_me(
     if birth_date is not None and is_under_minimum_age(birth_date):
         if user.date_of_birth is None:
             return _delete_under_minimum_age(db, user)
-        return _lock_under_minimum_age(db, user, birth_date)
+        return _lock_under_minimum_age(db, session, client, birth_date)
 
     mark_if_renamed(db, user, updates)
     for field, value in updates.items():
@@ -647,6 +720,8 @@ def update_user_me(
 
 def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
     require_not_last_admin(db, user)
+    erase_security_log(db, user)
+    erase_emails_to(db, user)
     mark_user_everywhere(db, user.id)
     delete_answer_edits(db, user.id)
     db.delete(user)
@@ -654,11 +729,15 @@ def _delete_under_minimum_age(db: Session, user: User) -> JSONResponse:
     return _under_minimum_age_response("We can't create an account for you.")
 
 
-def _lock_under_minimum_age(db: Session, user: User, birth_date: date) -> JSONResponse:
+def _lock_under_minimum_age(
+    db: Session, session: UserSession, client: RequestClient, birth_date: date
+) -> JSONResponse:
+    user = session.user
     require_not_last_admin(db, user)
     user.date_of_birth = birth_date
     user.status = "locked"
     user.age_locked_at = datetime.now(UTC)
+    log_security_action(db, user, ACCOUNT_LOCKED, client=client, session=session)
     revoke_all_sessions(db, user.id)
     mark_user_everywhere(db, user.id)
     db.commit()
@@ -688,6 +767,8 @@ def deactivate_me(
     response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Reversible self-deactivation. Revokes every session for the user
@@ -700,6 +781,7 @@ def deactivate_me(
     require_not_last_admin(db, user)
 
     user.status = "deactivated"
+    log_security_action(db, user, ACCOUNT_DEACTIVATED, client=client, session=session)
     revoke_all_sessions(db, user.id)
     mark_user_everywhere(db, user.id)
     db.commit()
@@ -722,6 +804,7 @@ def delete_me(
     response: Response,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    client: RequestClient = Depends(get_request_client),
 ):
     """
     Irreversible hard delete — same reach as the admin delete above: personal
@@ -733,6 +816,7 @@ def delete_me(
 
     require_not_last_admin(db, user)
 
+    log_security_action(db, user, ACCOUNT_DELETED, client=client)
     mark_user_everywhere(db, user.id)
     delete_answer_edits(db, user.id)
     db.delete(user)
@@ -779,7 +863,8 @@ def list_my_identities(
 def unlink_google(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
 ):
     """Google's address stays on the account. Emails the owner a link that undoes it."""
     row = google_identity(db, user)
@@ -792,6 +877,14 @@ def unlink_google(
     email = row.email_at_provider or ""
     token = create_undo_token(db, user, "google_disconnected", email)
     queue_email(db, user.email, identity_unlinked_notice(email, token), link_token=token)
+    log_security_action(
+        db,
+        user,
+        GOOGLE_DISCONNECTED,
+        client=client,
+        session=session,
+        extra_data={"email": row.email_at_provider},
+    )
     db.delete(row)
     db.commit()
     return {"detail": "Google disconnected"}
@@ -809,7 +902,8 @@ def unlink_google(
 def unlink_discord(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-    _: UserSession = Depends(require_recent_code),
+    session: UserSession = Depends(require_recent_code),
+    client: RequestClient = Depends(get_request_client),
 ):
     row = (
         db.query(OAuthIdentity)
@@ -821,6 +915,14 @@ def unlink_discord(
     # The old account's managed roles are stripped; it's no longer linked to anyone.
     mark_account_everywhere(db, user.id, int(row.provider_account_id))
     queue_email(db, user.email, discord_unlinked_notice(row.username_at_provider))
+    log_security_action(
+        db,
+        user,
+        DISCORD_DISCONNECTED,
+        client=client,
+        session=session,
+        extra_data={"username": row.username_at_provider},
+    )
     db.delete(row)
     db.commit()
     return {"detail": "Discord disconnected"}
@@ -873,8 +975,10 @@ def logout_other_sessions(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
     current_session: UserSession = Depends(get_current_session),
+    client: RequestClient = Depends(get_request_client),
 ):
     """Revokes every session for the user except the one making this request."""
+    log_security_action(db, user, OTHER_SESSIONS_REVOKED, client=client, session=current_session)
     revoke_all_other_sessions(db, user.id, current_session.id)
     return {"detail": "Logged out of all other sessions"}
 

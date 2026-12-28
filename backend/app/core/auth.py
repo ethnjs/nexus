@@ -22,6 +22,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.security_log import SESSION_CREATED, RequestClient, log_security_action
 from app.db.session import get_db
 from app.models.models import OAuthProvider, User, UserSession, VerificationToken
 
@@ -101,29 +102,44 @@ def get_client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
+def get_request_client(request: Request) -> RequestClient:
+    return RequestClient(get_client_ip(request), request.headers.get("user-agent"))
+
+
 def create_session(
     db: Session,
     user_id: int,
-    user_agent: str | None = None,
-    ip_address: str | None = None,
+    client: RequestClient | None = None,
     invitation_id: int | None = None,
+    *,
+    email: str | None = None,
+    admin_code: bool = False,
 ) -> str:
     """
-    Creates a new session and returns the raw token — this is the only
-    time it exists in plaintext; only its SHA-256 hash is persisted.
+    Creates a new session, logs the sign-in, and commits. Returns the raw token — this is the only
+    time it exists in plaintext; only its SHA-256 hash is persisted. `email` is the address signed
+    in with, and `admin_code` whether an admin's one-time code was used.
     """
+    client = client or RequestClient()
     now = datetime.now(UTC)
     raw_token = secrets.token_urlsafe(32)
 
     session_row = UserSession(
         user_id=user_id,
         token_hash=_hash_token(raw_token),
-        user_agent=user_agent,
-        ip_address=ip_address,
+        user_agent=client.user_agent,
+        ip_address=client.ip_address,
         invitation_id=invitation_id,
         expires_at=now + timedelta(days=SESSION_EXPIRE_DAYS),
     )
     db.add(session_row)
+    db.flush()
+    user = db.get(User, user_id)
+    assert user is not None
+    extra = {"email": email, **({"admin_code": True} if admin_code else {})}
+    log_security_action(
+        db, user, SESSION_CREATED, client=client, session=session_row, extra_data=extra
+    )
     db.commit()
 
     return raw_token

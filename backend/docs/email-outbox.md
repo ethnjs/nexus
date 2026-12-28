@@ -6,7 +6,8 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 
 - Routes call `queue_email(db, to, email, ...)` with an `Email` from a builder in `email_service` (`sign_in_code_email(code)`, `invite_email(...)`, and so on), then commit. Nothing is sent if the transaction rolls back.
 - The row stores the rendered subject, plain text, and HTML, so a deploy that changes a builder can't break rows already waiting. The text and HTML are cleared as soon as the row finishes, since they hold codes and links.
-- `queue_email` returns `False` without queuing when the address hard-bounced, or complained and the email is an invite. The code routes answer `email_undeliverable: true` then.
+- The row's `kind` says which email it is (`EmailKind` in `email_service`). A new builder needs a new kind, and a label for it in the frontend's `lib/adminEmails.ts`.
+- `queue_email` returns `False` when the address hard-bounced, or complained and the email is an invite. The row is then written as `skipped`, with no text, so admins can see it. The code routes answer `email_undeliverable: true` then.
 - A code email passes `email_code=` and a link email passes `link_token=`. The row expires with its code or link, and is skipped once that's used, replaced by a newer one, or expired. A resent code marks the older queued email `skipped` at once. Other emails, and invitations even though they have a link, expire after 3 days (`LIFETIME`).
 - Invites (`Email.unsolicited`) get priority 1 and everything else 0. The drain always takes the lowest priority first, so a code waits at most for the one send in flight, even behind a large import.
 - Invites and import invitations carry an `OutboxAudit`. The drain writes its `invite_email_sent` or `member_invite_sent` entry once the email is sent or fails for good, so the audit log records outcomes. A suppressed address gets its `failed` entry when it's queued.
@@ -43,7 +44,9 @@ Every final failure logs a warning with the address, subject, and error, which s
 ## Monitoring and retention
 
 - The drain logs an error at most every 5 minutes while any queued row has been due for over 10 minutes, which means it's paused or stuck.
-- The leader's scheduler deletes sent and skipped rows 7 days after they finish, and failed ones after 30 (`purge_finished`, hourly at :35). Expired codes, password reset links, and undo links are deleted in the same job (`purge_expired`), once their row here is gone, since deleting one deletes its row too. Invitation links are kept.
+- Admins see every row at `GET /admin/emails/`, without its text. A bounce or complaint SES reports later is noted as the row's `report`, found by its `ses_message_id`.
+- The leader's scheduler deletes sent, skipped, and failed rows 30 days after they finish (`purge_finished`, hourly at :35). Expired codes, password reset links, and undo links are deleted in the same job (`purge_expired`), unless their email is still queued. A row drops its link to its code or link when it finishes, so it stays after they're deleted. Invitation links are kept.
+- Deleting an under-13 account deletes every row to its addresses at once (`erase_emails_to`). Any other deleted account's rows stay until the purge.
 
 ## In tests
 

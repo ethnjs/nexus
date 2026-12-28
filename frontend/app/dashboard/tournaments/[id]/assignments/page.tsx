@@ -92,6 +92,7 @@ import {
 } from "@/lib/assignments/flags";
 import { type AssignmentRole, roleKey, rolesOf, sameRole } from "@/lib/assignments/lanes";
 import { persistDisplayConfigSurface } from "@/lib/displayConfig";
+import { EVENTS_TABLE } from "@/lib/displayConfigSurfaces";
 import { eventName } from "@/lib/eventDisplay";
 import {
   DEFAULT_EVENT_SORT,
@@ -279,7 +280,7 @@ export default function AssignmentsPage() {
   const [eventQuery, setEventQuery] = useState("");
   const [eventFilter, setEventFilter] = useState<FilterGroup>(emptyFilter);
   // Named filters are shared by every tab; the applied one is per tab.
-  const savedEventFilters = useSavedFilters(ASSIGNMENTS_EVENTS_SURFACE, tournamentId);
+  const savedEventFilters = useSavedFilters(EVENTS_TABLE, tournamentId);
   const [eventSort, setEventSort] = useState<SortRule<EventSortField>[]>(DEFAULT_EVENT_SORT);
   const [showEventFilterModal, setShowEventFilterModal] = useState(false);
   const [showEventSortModal, setShowEventSortModal] = useState(false);
@@ -547,7 +548,6 @@ export default function AssignmentsPage() {
 
   const byEvent = useMemo(() => assignmentsByEvent(visibleRows), [visibleRows]);
 
-  const eventFilterCount = countActiveConditions(eventFilter);
   const eventSortActive = !sameSortRules(eventSort, DEFAULT_EVENT_SORT);
 
   // On a track tab, only that track counts, so shift and location need no
@@ -563,6 +563,7 @@ export default function AssignmentsPage() {
     [boardEvents, showsTrack, byEvent, activeTrackId, timeZone],
   );
   const eventFieldMap = useMemo(() => fieldMap(eventFields), [eventFields]);
+  const eventFilterCount = countActiveConditions(eventFilter, eventFieldMap);
 
   const visibleEvents = useMemo(() => {
     const text = eventQuery.trim().toLowerCase();
@@ -1636,6 +1637,7 @@ export default function AssignmentsPage() {
                 saved={savedEventFilters}
                 applied={eventFilter}
                 onApplySaved={applyEventFilter}
+                fields={eventFieldMap}
                 hotkey
                 iconOnly={compactToolbar}
               />

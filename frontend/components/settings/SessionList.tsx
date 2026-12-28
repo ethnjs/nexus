@@ -1,31 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { SettingsRow } from "@/components/settings/SettingsRow";
 import { Banner } from "@/components/ui/Banner";
 import { Button } from "@/components/ui/Button";
-import { LoadingState } from "@/components/ui/LoadingState";
 import { ApiError, type UserSession, usersApi } from "@/lib/api";
 import { formatRelativeTime, parseUserAgent } from "@/lib/timeFormat";
 
-export function SessionList() {
-  const [sessions, setSessions] = useState<UserSession[] | null>(null);
-  const [loadError, setLoadError] = useState<string | undefined>(undefined);
+export function SessionList({
+  initialSessions,
+  onChanged,
+}: {
+  /** null when they failed to load. */
+  initialSessions: UserSession[] | null;
+  /** Called after the other sessions are signed out. */
+  onChanged: () => void;
+}) {
+  const [sessions, setSessions] = useState(initialSessions);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | undefined>(undefined);
   const [logoutSuccess, setLogoutSuccess] = useState(false);
-
-  function load() {
-    usersApi
-      .listSessions()
-      .then(setSessions)
-      .catch(() => setLoadError("Failed to load sessions."));
-  }
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on mount; load is recreated each render
-  useEffect(() => {
-    load();
-  }, []);
 
   async function handleLogoutOthers() {
     setLoggingOut(true);
@@ -34,7 +28,8 @@ export function SessionList() {
     try {
       await usersApi.logoutOtherSessions();
       setLogoutSuccess(true);
-      load();
+      onChanged();
+      setSessions(sessions?.filter((s) => s.is_current) ?? null);
     } catch (error: unknown) {
       setLogoutError(error instanceof ApiError ? error.message : "Something went wrong.");
     } finally {
@@ -42,7 +37,7 @@ export function SessionList() {
     }
   }
 
-  if (loadError) {
+  if (!sessions) {
     return (
       <p
         style={{
@@ -51,13 +46,9 @@ export function SessionList() {
           color: "var(--color-text-tertiary)",
         }}
       >
-        {loadError}
+        Failed to load sessions.
       </p>
     );
-  }
-
-  if (!sessions) {
-    return <LoadingState context="section" />;
   }
 
   const otherCount = sessions.filter((s) => !s.is_current).length;
