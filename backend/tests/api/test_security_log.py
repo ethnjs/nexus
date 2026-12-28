@@ -10,7 +10,7 @@ import pytest
 from app.core.email_outbox import queue_email
 from app.models.models import OAuthIdentity, OAuthProvider, OutboxEmail, User, UserAuditEntry
 from app.services.email_service import password_changed_notice
-from tests.conftest import add_email, emailed_code, login
+from tests.conftest import add_email, age_emails, emailed_code, login
 
 NEW_PASSWORD = "Password@123"
 MINE = "/users/me/security-log/"
@@ -103,6 +103,7 @@ class TestOwnActions:
 
     def test_email_changes_and_undo(self, client, db, td_user, mock_send_email):
         add_email(db, td_user, "td@school.edu")
+        age_emails(db)
         extra_id = next(row.id for row in td_user.emails if row.email == "td@school.edu")
         login(client, "td@test.com", "tdpass")
 
@@ -118,10 +119,55 @@ class TestOwnActions:
         assert _logged(db, "td@test.com") == [
             (
                 "change_undone",
-                {"change": "primary", "email": "td@school.edu", "restored": True},
+                {
+                    "change": "primary",
+                    "email": "td@school.edu",
+                    "restored": True,
+                    "primary": "td@test.com",
+                },
                 False,
             )
         ]
+
+    def test_undo_records_everything_it_changed(
+        self, client, db, td_user, other_user, mock_send_email
+    ):
+        for email in ("td@school.edu", "td@work.com"):
+            add_email(db, td_user, email)
+        age_emails(db)
+        login(client, "td@test.com", "tdpass")
+        res = client.post("/users/me/emails/", json={"email": "new@evil.com"})
+        body = {"challenge_token": res.json()["challenge_token"], "code": emailed_code()}
+        emails = client.post("/users/me/emails/verify/", json=body).json()
+        token = _link_token(mock_send_email)
+        ids = {row["email"]: row["id"] for row in emails}
+        client.patch(f"/users/me/emails/{ids['new@evil.com']}/", json={"is_primary": True})
+        for email in ("td@school.edu", "td@work.com"):
+            client.delete(f"/users/me/emails/{ids[email]}/")
+        # Another account takes one of them, so it can't go back.
+        add_email(db, other_user, "td@work.com")
+        db.add(
+            OAuthIdentity(
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="sub",
+                email_at_provider="new@evil.com",
+            )
+        )
+        db.commit()
+        body = {"token": token, "new_password": NEW_PASSWORD}
+        assert client.post("/auth/email/revert/", json=body).json() == {"restored": False}
+
+        entry = db.query(UserAuditEntry).filter_by(action="change_undone").one()
+        assert entry.extra_data == {
+            "change": "added",
+            "email": "new@evil.com",
+            "restored": False,
+            "primary": "td@test.com",
+            "removed": ["new@evil.com"],
+            "put_back": ["td@school.edu"],
+            "google_disconnected": "new@evil.com",
+        }
 
     def test_adding_an_email_and_removing_googles(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")
@@ -205,22 +251,25 @@ class TestDeletedAccounts:
         assert [entry["action"] for entry in items] == ["account_deleted", "session_created"]
         assert {(e["user_id"], e["user_name"]) for e in items} == {(None, "TD User")}
 
-    @pytest.mark.parametrize("age_locked", [True, False])
+    @pytest.mark.parametrize(
+        ("age_locked", "params", "erased"),
+        [(True, {}, True), (False, {"under_13": True}, True), (False, {}, False)],
+    )
     def test_admin_delete_erases_only_an_under_13_account(
-        self, client, db, admin_user, td_user, age_locked
+        self, client, db, admin_user, td_user, age_locked, params, erased
     ):
         login(client, "td@test.com", "tdpass")
         td_user.age_locked_at = datetime.now(UTC) if age_locked else None
         db.commit()
         _email_both(db, td_user)
         login(client, "admin@test.com", "adminpass")
-        assert client.delete(f"/admin/users/{td_user.id}/").status_code == 204
+        assert client.delete(f"/admin/users/{td_user.id}/", params=params).status_code == 204
 
         rows = db.query(UserAuditEntry).filter(UserAuditEntry.user_email == "td@test.com")
         assert [row.action for row in rows.order_by(UserAuditEntry.id)] == (
-            [] if age_locked else ["session_created", "account_deleted"]
+            [] if erased else ["session_created", "account_deleted"]
         )
-        assert _emailed(db) == ({OTHER} if age_locked else {"td@test.com", "td@school.edu", OTHER})
+        assert _emailed(db) == ({OTHER} if erased else {"td@test.com", "td@school.edu", OTHER})
 
     def test_first_birthday_under_13_erases_the_entries(self, client, db, td_user):
         login(client, "td@test.com", "tdpass")

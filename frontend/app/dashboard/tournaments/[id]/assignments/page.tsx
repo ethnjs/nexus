@@ -548,7 +548,6 @@ export default function AssignmentsPage() {
 
   const byEvent = useMemo(() => assignmentsByEvent(visibleRows), [visibleRows]);
 
-  const eventFilterCount = countActiveConditions(eventFilter);
   const eventSortActive = !sameSortRules(eventSort, DEFAULT_EVENT_SORT);
 
   // On a track tab, only that track counts, so shift and location need no
@@ -564,6 +563,7 @@ export default function AssignmentsPage() {
     [boardEvents, showsTrack, byEvent, activeTrackId, timeZone],
   );
   const eventFieldMap = useMemo(() => fieldMap(eventFields), [eventFields]);
+  const eventFilterCount = countActiveConditions(eventFilter, eventFieldMap);
 
   const visibleEvents = useMemo(() => {
     const text = eventQuery.trim().toLowerCase();
@@ -1637,6 +1637,7 @@ export default function AssignmentsPage() {
                 saved={savedEventFilters}
                 applied={eventFilter}
                 onApplySaved={applyEventFilter}
+                fields={eventFieldMap}
                 hotkey
                 iconOnly={compactToolbar}
               />

@@ -12,7 +12,7 @@ from app.models.models import (
     UserSession,
     VerificationToken,
 )
-from tests.conftest import add_email, emailed_code, login, sent_emails
+from tests.conftest import add_email, age_emails, emailed_code, login, sent_emails
 
 VALID_PASSWORD = "Password@123"
 
@@ -38,6 +38,10 @@ def _undo_token(mock_send_email) -> str:
 
 def _undo(client, token, password=VALID_PASSWORD):
     return client.post("/auth/email/revert/", json={"token": token, "new_password": password})
+
+
+def _preview(client, token) -> dict:
+    return client.post("/auth/email/revert/lookup/", json={"token": token}).json()
 
 
 @pytest.fixture
@@ -75,6 +79,15 @@ class TestAdd:
         res = signed_in.post("/users/me/emails/", json={"email": "td@gmail.com"})
         code = emailed_code()
         add_email(db, other_user, "td@gmail.com")
+        body = {"challenge_token": res.json()["challenge_token"], "code": code}
+        assert signed_in.post("/users/me/emails/verify/", json=body).status_code == 409
+
+    def test_email_taken_after_the_check_is_refused(self, signed_in, db, other_user, monkeypatch):
+        res = signed_in.post("/users/me/emails/", json={"email": "td@gmail.com"})
+        code = emailed_code()
+        add_email(db, other_user, "td@gmail.com")
+        # As if the other account's insert landed between the check and this one's.
+        monkeypatch.setattr("app.api.routes.user_emails._require_addable", lambda *_: None)
         body = {"challenge_token": res.json()["challenge_token"], "code": code}
         assert signed_in.post("/users/me/emails/verify/", json=body).status_code == 409
 
@@ -173,7 +186,10 @@ class TestUndo:
     def test_undo_added(self, signed_in, db, td_user, mock_send_email):
         db.add(
             OAuthIdentity(
-                user_id=td_user.id, provider=OAuthProvider.google, provider_account_id="sub"
+                user_id=td_user.id,
+                provider=OAuthProvider.google,
+                provider_account_id="sub",
+                created_at=datetime.now(UTC) - timedelta(days=30),
             )
         )
         db.commit()
@@ -183,55 +199,73 @@ class TestUndo:
         assert _undo(signed_in, token).json() == {"restored": True}
         db.refresh(td_user)
         assert [row.email for row in td_user.emails] == ["td@test.com"]
-        # Always secures the account, but connecting Google is a separate change.
+        # Always secures the account.
         assert signed_in.get("/users/me/").status_code == 401
         assert login(signed_in, "td@test.com", "tdpass").status_code == 401
         assert login(signed_in, "td@test.com", VALID_PASSWORD).status_code == 200
         assert db.query(OAuthIdentity).filter_by(user_id=td_user.id).count() == 1
         assert _undo(signed_in, token).status_code == 400
 
-    def test_undo_removed_restores_label_and_verification(
+    def test_undo_restores_label_and_verification_of_all_removed_since(
         self, signed_in, db, td_user, mock_send_email
     ):
         add_email(db, td_user, "td@work.com")
         add_email(db, td_user, "unproven@work.com", verified=False)
         _row(td_user, "td@work.com").label = "work"
         db.commit()
+        age_emails(db)
         tokens = []
         for email in ("td@work.com", "unproven@work.com"):
             signed_in.delete(f"/users/me/emails/{_row(td_user, email).id}/")
             tokens.append(_undo_token(mock_send_email))
-        for token in tokens:
-            assert _undo(signed_in, token).json() == {"restored": True}
+        assert _undo(signed_in, tokens[0]).json() == {"restored": True}
         db.refresh(td_user)
         back = _row(td_user, "td@work.com")
         assert (back.label, back.verified_at is not None, back.is_primary) == ("work", True, False)
         assert _row(td_user, "unproven@work.com").verified_at is None
 
-    @pytest.mark.parametrize("first", ["added", "primary"])
-    def test_takeover_is_undone_in_either_order(
-        self, signed_in, db, td_user, mock_send_email, first
+    @pytest.mark.parametrize("used", ["added", "primary"])
+    def test_either_link_undoes_a_whole_takeover(
+        self, signed_in, db, td_user, mock_send_email, used
     ):
-        """An attacker adds their address, makes it the primary, and removes the owner's."""
+        """An attacker adds two addresses, makes one the primary, and removes the owner's."""
+        add_email(db, td_user, "td@school.edu")
+        age_emails(db)
         _add(signed_in, "attacker@evil.com")
-        added = _undo_token(mock_send_email)
+        links = {"added": _undo_token(mock_send_email)}
+        _add(signed_in, "spare@evil.com")
         db.refresh(td_user)
-        attacker = _row(td_user, "attacker@evil.com").id
-        original = _row(td_user, "td@test.com").id
-        signed_in.patch(f"/users/me/emails/{attacker}/", json={"is_primary": True})
-        primary = _undo_token(mock_send_email)
-        signed_in.delete(f"/users/me/emails/{original}/")
+        ids = {row.email: row.id for row in td_user.emails}
+        signed_in.patch(f"/users/me/emails/{ids['attacker@evil.com']}/", json={"is_primary": True})
+        links["primary"] = _undo_token(mock_send_email)
+        for email in ("td@test.com", "td@school.edu"):
+            signed_in.delete(f"/users/me/emails/{ids[email]}/")
         assert sent_emails(mock_send_email)[-1][0] == "attacker@evil.com"
         attackers = _undo_token(mock_send_email)
 
-        order = [added, primary] if first == "added" else [primary, added]
-        assert _undo(signed_in, order[0]).json() == {"restored": True}
+        preview = _preview(signed_in, links[used])
+        assert preview["primary"] == "td@test.com"
+        assert set(preview["removed"]) == {"attacker@evil.com", "spare@evil.com"}
+        assert set(preview["put_back"]) == {"td@test.com", "td@school.edu"}
+
+        assert _undo(signed_in, links[used]).json() == {"restored": True}
         db.refresh(td_user)
         assert td_user.email == "td@test.com"
-        # The attacker's own link would otherwise set a new password and take the account back.
+        assert {row.email for row in td_user.emails} == {"td@test.com", "td@school.edu"}
         assert _undo(signed_in, attackers, "Attacker@123").status_code == 400
 
-        assert _undo(signed_in, order[1]).json() == {"restored": True}
+    def test_an_attackers_link_does_not_stop_the_owners(
+        self, signed_in, db, td_user, mock_send_email
+    ):
+        _add(signed_in, "attacker@evil.com")
+        db.refresh(td_user)
+        ids = {row.email: row.id for row in td_user.emails}
+        signed_in.patch(f"/users/me/emails/{ids['attacker@evil.com']}/", json={"is_primary": True})
+        owners = _undo_token(mock_send_email)
+        signed_in.delete(f"/users/me/emails/{ids['td@test.com']}/")
+        assert _undo(signed_in, _undo_token(mock_send_email), "Attacker@123").status_code == 200
+
+        assert _undo(signed_in, owners).json() == {"restored": True}
         db.refresh(td_user)
         assert [row.email for row in td_user.emails] == ["td@test.com"]
 

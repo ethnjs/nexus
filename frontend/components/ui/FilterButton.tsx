@@ -7,6 +7,7 @@ import { SavedFilterNameForm, savedFilterMatching } from "@/components/ui/Filter
 import { IconCheck, IconFilter, IconX } from "@/components/ui/Icons";
 import { SplitButton } from "@/components/ui/SplitButton";
 import type { FilterGroup } from "@/lib/api";
+import { type FilterField, missingFields } from "@/lib/filters/model";
 import type { SavedFilters } from "@/lib/filters/useSavedFilters";
 
 interface FilterButtonProps {
@@ -23,6 +24,9 @@ interface FilterButtonProps {
   applied?: FilterGroup;
   /** Applies a saved filter picked from the caret. */
   onApplySaved?: (filter: FilterGroup) => void;
+  /** This table's fields, to mark saved filters on ones it lacks. Leave out
+   *  where the server filters, since every field works there. */
+  fields?: Map<string, FilterField<never>>;
   /** Opens the modal on F, for the page's main table. */
   hotkey?: boolean;
   size?: "sm" | "md";
@@ -60,6 +64,11 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
+const MISSING_FIELDS_NOTE = {
+  all: "Not available on this page",
+  some: "Partly available on this page",
+};
+
 /**
  * The toolbar's Filters control: the main segment opens the filter modal and
  * counts what's applied; the caret lists saved filters, saves the current
@@ -72,6 +81,7 @@ export function FilterButton({
   saved,
   applied,
   onApplySaved,
+  fields,
   hotkey = false,
   size = "md",
   iconOnly = false,
@@ -80,6 +90,8 @@ export function FilterButton({
   const [naming, setNaming] = useState(false);
   const icon = <IconFilter size={size === "sm" ? 14 : 16} />;
   const active = count > 0;
+  // A filter on fields this table lacks counts as 0 but can still be cleared.
+  const clearable = active || (applied?.conditions.length ?? 0) > 0;
   const inUse = saved && applied ? savedFilterMatching(saved.items, applied) : undefined;
 
   useEffect(() => {
@@ -146,23 +158,32 @@ export function FilterButton({
           <div style={{ padding: "4px" }}>
             <MenuHeading>Saved</MenuHeading>
             {saved.items.length === 0 && <MenuNote>Nothing saved yet.</MenuNote>}
-            {saved.items.map((item) => (
-              <MenuItem
-                key={item.id}
-                onClick={() => {
-                  onApplySaved?.(item.filter);
-                  close();
-                }}
-              >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <span style={{ width: "13px", display: "inline-flex" }}>
-                    {inUse?.id === item.id && <IconCheck size={13} />}
-                  </span>
-                  {item.name}
-                </span>
-              </MenuItem>
-            ))}
-            {(active || naming) && (
+            {saved.items.map((item) => {
+              const missing = fields ? missingFields(item.filter, fields) : "none";
+              return (
+                <div key={item.id}>
+                  <MenuItem
+                    onClick={() => {
+                      onApplySaved?.(item.filter);
+                      close();
+                    }}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                      <span style={{ width: "13px", display: "inline-flex" }}>
+                        {inUse?.id === item.id && <IconCheck size={13} />}
+                      </span>
+                      {item.name}
+                    </span>
+                  </MenuItem>
+                  {missing !== "none" && (
+                    <div style={{ paddingLeft: "24px", marginTop: "-4px" }}>
+                      <MenuNote>{MISSING_FIELDS_NOTE[missing]}</MenuNote>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {(clearable || naming) && (
               <div style={{ borderTop: "1px solid var(--color-border)", margin: "4px 0" }} />
             )}
             {naming && applied ? (
@@ -174,7 +195,7 @@ export function FilterButton({
               active &&
               !inUse && <MenuItem onClick={() => setNaming(true)}>Save current filters…</MenuItem>
             )}
-            {active && (
+            {clearable && (
               <MenuItem
                 onClick={() => {
                   onClear();

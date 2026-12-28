@@ -162,6 +162,7 @@ def queue_email(
                 "finished_at": func.clock_timestamp(),
                 "body_text": None,
                 "body_html": None,
+                "email_code_id": None,
             },
             synchronize_session=False,
         )
@@ -195,8 +196,10 @@ def queue_email(
             unsolicited=email.unsolicited,
             next_attempt_at=func.clock_timestamp(),
             expires_at=expires_at,
-            email_code_id=email_code.id if email_code is not None else None,
-            verification_token_id=token_id,
+            email_code_id=(
+                email_code.id if email_code is not None and suppression is None else None
+            ),
+            verification_token_id=token_id if suppression is None else None,
             tournament_id=audit.tournament_id if audit is not None else tournament_id,
             actor_id=audit.actor_id if audit is not None else None,
             audit=_audit_json(audit) if audit is not None else None,
@@ -247,6 +250,8 @@ def _finish(
     row.last_error = error[:2000] if error else None
     row.ses_message_id = message_id
     row.body_text = row.body_html = None
+    # Deleting a code or link deletes the rows on it, and this one has to outlive it.
+    row.email_code_id = row.verification_token_id = None
     if status == "failed":
         log.warning("Email to %s failed for good: %s (%s)", row.to_email, row.subject, error)
     if row.audit is not None and row.tournament_id is not None:

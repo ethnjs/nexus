@@ -215,6 +215,19 @@ class PasswordResetConfirm(BaseModel):
         return validate_password_strength(password)
 
 
+class EmailChangeRevertLookup(BaseModel):
+    token: str
+
+
+class EmailChangeRevertPreview(BaseModel):
+    # The address that becomes the primary again, or null when it already is.
+    primary: str | None
+    removed: list[str]
+    put_back: list[str]
+    google_disconnected: bool
+    google_reconnected: bool
+
+
 class EmailChangeRevertConfirm(BaseModel):
     """POST /auth/email/revert — logged out, the undo link's token + new password."""
 
@@ -228,7 +241,7 @@ class EmailChangeRevertConfirm(BaseModel):
 
 
 class EmailChangeRevertResponse(BaseModel):
-    # False when another account now has the address or Google account to put back.
+    # False when another account now has an address or the Google account to put back.
     restored: bool
 
 

@@ -829,7 +829,7 @@ class TestAdminRemoveEmail:
         add_email(db, alice, "alice@gmail.com")
         _connect_google(db, alice, "alice@gmail.com")
         undo = create_verification_token(
-            db, alice.id, "email_change_revert", new_email="alice@gmail.com"
+            db, alice.id, "email_change_revert", new_email="alice@example.com"
         )
         login(client, "admin@test.com", "adminpass")
         listed = next(u for u in client.get("/admin/users/").json() if u["id"] == alice.id)

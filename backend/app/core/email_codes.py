@@ -279,15 +279,17 @@ def require_recent_code(
 
 def purge_expired(db: Session) -> int:
     """Deletes expired codes, password reset links, and undo links, which hold addresses that may
-    since have been removed. Commits. Returns how many were deleted. One whose email is still in
-    the outbox waits, since deleting it would delete that row too. Invitation links stay: an
-    expired one still says where to go."""
+    since have been removed. Commits. Returns how many were deleted. One whose email is still
+    queued waits, since deleting it would delete that row too. Invitation links stay: an expired
+    one still says where to go."""
     now = datetime.now(UTC)
     codes = (
         db.query(EmailCode)
         .filter(
             EmailCode.expires_at < now,
-            ~db.query(OutboxEmail).filter(OutboxEmail.email_code_id == EmailCode.id).exists(),
+            ~db.query(OutboxEmail)
+            .filter(OutboxEmail.email_code_id == EmailCode.id, OutboxEmail.status == "queued")
+            .exists(),
         )
         .delete(synchronize_session=False)
     )
@@ -297,7 +299,10 @@ def purge_expired(db: Session) -> int:
             VerificationToken.purpose != "invitation",
             VerificationToken.expires_at < now,
             ~db.query(OutboxEmail)
-            .filter(OutboxEmail.verification_token_id == VerificationToken.id)
+            .filter(
+                OutboxEmail.verification_token_id == VerificationToken.id,
+                OutboxEmail.status == "queued",
+            )
             .exists(),
         )
         .delete(synchronize_session=False)

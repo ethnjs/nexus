@@ -3517,6 +3517,8 @@ def test_invite_members_can_include_guests_and_the_declined(
     bounced_id = add_guest("Max", "bounced@example.com")
     ids = [declined_id, guest_id, no_email_id, bounced_id]
     mock_send_email.reset_mock()
+    # As in production, where the invitation link would miss an unflushed account.
+    db.autoflush = False
 
     def invite(*include: str) -> list[str]:
         res = client.post(

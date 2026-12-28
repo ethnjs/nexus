@@ -226,17 +226,17 @@ def connect_google(
             raise IdentityLinkError("google_already_linked")
         row = _google_email_row(db, user, email, proven=proven)
         added = row is None
+        if row is None and len(user.emails) >= MAX_EMAILS:
+            raise IdentityLinkError("google_email_limit")
+        token = create_undo_token(db, user, "google_connected", email)
+        queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
         if row is None:
-            if len(user.emails) >= MAX_EMAILS:
-                raise IdentityLinkError("google_email_limit")
             row = UserEmail(email=email, label=clear_label(email))
             user.emails.append(row)
+            # Here, so a conflict isn't taken for one on the Google account.
+            db.flush()
         if proven and row.verified_at is None:
             row.verified_at = utcnow()
-        token = create_undo_token(
-            db, user, "google_connected", email, google_sub=sub, address_added=added
-        )
-        queue_email(db, user.email, identity_linked_notice(email, token), link_token=token)
         if added:
             log_security_action(
                 db,
@@ -281,25 +281,32 @@ def refresh_google_email(
     def log(action: str, **extra: str) -> None:
         log_security_action(db, user, action, client=client, session=session, extra_data=extra)
 
-    if held is not None:
-        if proven and held.user_id == user.id and held.verified_at is None:
-            held.verified_at = utcnow()
-            log(EMAIL_VERIFIED, email=email)
-    elif row is not None and row.is_primary and not proven:
-        if len(user.emails) < MAX_EMAILS:
-            token = create_undo_token(db, user, "added", email)
-            queue_email(db, user.email, email_added_notice(email, token), link_token=token)
-            user.emails.append(UserEmail(email=email, label=clear_label(email)))
-            log(EMAIL_ADDED, email=email)
-    elif row is not None:
-        close_codes_and_links(db, user, email=row.email)
-        queue_email(db, row.email, google_address_changed_notice(row.email, email))
-        replaced = row.email
-        row.email = email
-        row.label = clear_label(email) or row.label
-        row.verified_at = utcnow() if proven else None
-        log(EMAIL_REPLACED, old=replaced, new=email)
-    db.commit()
+    # Logging flushes, so a conflict can come before the commit.
+    try:
+        if held is not None:
+            if proven and held.user_id == user.id and held.verified_at is None:
+                held.verified_at = utcnow()
+                log(EMAIL_VERIFIED, email=email)
+        elif row is not None and row.is_primary and not proven:
+            if len(user.emails) < MAX_EMAILS:
+                token = create_undo_token(db, user, "added", email)
+                queue_email(db, user.email, email_added_notice(email, token), link_token=token)
+                user.emails.append(UserEmail(email=email, label=clear_label(email)))
+                log(EMAIL_ADDED, email=email)
+        elif row is not None:
+            close_codes_and_links(db, user, email=row.email)
+            queue_email(db, row.email, google_address_changed_notice(row.email, email))
+            replaced = row.email
+            row.email = email
+            row.label = clear_label(email) or row.label
+            row.verified_at = utcnow() if proven else None
+            log(EMAIL_REPLACED, old=replaced, new=email)
+        db.commit()
+    except IntegrityError:
+        # Another account took the address since the check, so the rows stay as they were.
+        db.rollback()
+        identity.email_at_provider = email
+        db.commit()
 
 
 def google_sign_up_target(db: Session, email: str) -> User | None:

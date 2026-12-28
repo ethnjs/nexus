@@ -369,10 +369,13 @@ def test_code_used_or_resent_before_sending_is_dropped(db, td_user, mock_send_em
     mock_send_email.assert_not_called()
     assert _rows(db)[1].status == "skipped"
 
-    # Deleting the user deletes the challenge, and the emails go with it.
+    # Deleting the user deletes the challenge, and only an email still waiting goes with it.
+    _, code, waiting = start_challenge(db, "sign_in", user=td_user, email=td_user.email)
+    queue_email(db, td_user.email, sign_in_code_email(code), email_code=waiting)
+    db.commit()
     db.delete(td_user)
     db.commit()
-    assert _rows(db) == []
+    assert [row.status for row in _rows(db)] == ["skipped", "skipped"]
 
 
 def test_code_expires_with_its_challenge(db, td_user, mock_send_email):

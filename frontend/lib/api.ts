@@ -440,6 +440,16 @@ export function onLocalClock<T extends SecondsLeft>(
   };
 }
 
+/** What an undo link would change on the account now. */
+export interface EmailChangeRevertPreview {
+  /** The address that becomes the primary again, or null when it already is. */
+  primary: string | null;
+  removed: string[];
+  put_back: string[];
+  google_disconnected: boolean;
+  google_reconnected: boolean;
+}
+
 export const authApi = {
   login: (email: string, password: string, invitationToken: string | null = null) =>
     api
@@ -490,6 +500,8 @@ export const authApi = {
   // Send the browser to the returned Google URL; Google comes back to Security settings.
   startGoogleLink: () => api.post<{ url: string }>("/auth/oauth/google/start/", undefined),
 
+  lookUpEmailChangeRevert: (token: string) =>
+    api.post<EmailChangeRevertPreview>("/auth/email/revert/lookup/", { token }),
   revertEmailChange: (token: string, newPassword: string) =>
     api.post<{ restored: boolean }>("/auth/email/revert/", { token, new_password: newPassword }),
 
@@ -654,7 +666,9 @@ export const adminUsersApi = {
     api.patch<AdminUserEmails>(`/admin/users/${id}/`, body),
   removeEmail: (id: number, emailId: number) =>
     api.delete<AdminUserEmails>(`/admin/users/${id}/emails/${emailId}/`),
-  delete: (id: number) => api.delete<void>(`/admin/users/${id}/`),
+  // under13 also erases their security log and the records of emails sent to them.
+  delete: (id: number, under13: boolean) =>
+    api.delete<void>(`/admin/users/${id}/${under13 ? "?under_13=true" : ""}`),
   // Sends the same email the public forgot-password flow does, but reports
   // real errors (400 no password / 429 rate-limited) instead of a uniform 200
   // — enumeration isn't a concern for a user picked off the admin list.

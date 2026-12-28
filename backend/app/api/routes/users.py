@@ -3,8 +3,9 @@ from __future__ import annotations
 import logging
 from datetime import UTC, date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.auth import (
@@ -336,6 +337,10 @@ def admin_update_user(
 )
 def admin_delete_user(
     user_id: int,
+    under_13: bool = Query(
+        default=False,
+        description="The user is under 13, so also erase their security log and sent emails",
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
     session: UserSession = Depends(require_recent_code),
@@ -348,8 +353,9 @@ def admin_delete_user(
     tournament memberships, form responses. Things they made for other people
     stay as history with the credit nulled — tournaments they own (left
     ownerless until an admin transfers them), forms, join codes, audit entries.
-    See the SET NULL FKs on those models. Their security log stays too, unless the account is
-    locked for an under-13 date of birth.
+    See the SET NULL FKs on those models. Their security log and the records of
+    emails sent to them stay too, unless under_13 is true or the account is locked for an under-13
+    date of birth.
 
     Not yourself, though: deleting the account you are acting with is an
     irreversible accident, and the self-service DELETE /users/me/ exists for
@@ -365,7 +371,7 @@ def admin_delete_user(
             detail="You cannot delete your own account",
         )
 
-    if user.age_locked_at is not None:
+    if under_13 or user.age_locked_at is not None:
         erase_security_log(db, user)
         erase_emails_to(db, user)
     else:
@@ -417,7 +423,7 @@ def admin_remove_email(
 ):
     """
     Removes one of a user's emails, other than the primary. Codes and links already sent to it stop
-    working, and Google is disconnected if it's Google's address, even when the user has no
+    working, as do the user's undo links, and Google is disconnected if it's Google's address, even when the user has no
     password: they can set one with Forgot password. Needs a code entered in the last 10 minutes;
     see POST /auth/step-up/.
     """
@@ -433,10 +439,13 @@ def admin_remove_email(
     )
     _disconnect_google_of(db, user, row.email, session, client)
     close_codes_and_links(db, user, email=row.email)
-    # Undo links too: one sent here while it was the primary could take the account back.
+    # Every undo link too, since any of them could put the address back.
     db.query(VerificationToken).filter(
         VerificationToken.user_id == user.id,
-        VerificationToken.new_email == row.email,
+        or_(
+            VerificationToken.new_email == row.email,
+            VerificationToken.purpose == "email_change_revert",
+        ),
         VerificationToken.used_at.is_(None),
     ).update({"used_at": datetime.now(UTC)}, synchronize_session=False)
     user.emails.remove(row)
@@ -866,9 +875,7 @@ def unlink_google(
             status.HTTP_400_BAD_REQUEST, "Set a password before disconnecting Google"
         )
     email = row.email_at_provider or ""
-    token = create_undo_token(
-        db, user, "google_disconnected", email, google_sub=row.provider_account_id
-    )
+    token = create_undo_token(db, user, "google_disconnected", email)
     queue_email(db, user.email, identity_unlinked_notice(email, token), link_token=token)
     log_security_action(
         db,

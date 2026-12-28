@@ -15,7 +15,7 @@
 - Users see their own. For an admin's action they see only that an admin did it (`by_admin`): not which one, nor the IP address or browser.
 - Admins see them only on admin actions, where they're the acting admin's. On anything a user did themselves they're always null, because the privacy policy promises that staff don't see a user's.
 - Entries are kept forever, including after the account is deleted: the ids become null, and the copied names and emails stay.
-- The exception is an under-13 account, whose entries `erase_security_log` deletes with it, both when a first date of birth deletes the account and when an admin deletes one with `age_locked_at` set.
+- The exception is an under-13 account, whose entries `erase_security_log` deletes with it, both when a first date of birth deletes the account and when an admin deletes one that has `age_locked_at` set or passes `under_13=true`.
 
 ## `extra_data` by action
 
@@ -30,7 +30,7 @@
 | `primary_email_changed` | `{"old": str, "new": str}` |
 | `google_connected`, `google_disconnected` | `{"email": str \| null}`. When it also adds or removes the address, that's its own entry. |
 | `discord_connected`, `discord_disconnected` | `{"username": str \| null}` |
-| `change_undone` | `{"change": str, "email": str, "restored": bool}`, with `change` as in `UndoChange`. An undo link also sets a new password and signs out every session. |
+| `change_undone` | `{"change": str, "email": str, "restored": bool, "primary": str, "removed": [str], "put_back": [str], "google_disconnected": str \| null, "google_reconnected": str \| null}`. `change` (as in `UndoChange`) and `email` are what the link was sent for. The keys from `primary` on are what it changed, each only there when it applies. `restored` is false when another account has something it would have put back. An undo link also sets a new password and signs out every session. |
 | `account_deactivated`, `account_deleted` | `None` |
 | `account_locked` | `None`. The user changed their date of birth to one under 13. |
 | `role_updated`, `status_updated` (admin) | `{"old": str, "new": str}` |
