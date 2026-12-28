@@ -340,8 +340,17 @@ function emailStatus(e: Extra): TournamentEmail["status"] {
   return e.status as "sent" | "failed";
 }
 
-function failedBadge(failed: number): ReactNode {
-  return failed > 0 && <ValueBadge tone="removed">{failed} failed</ValueBadge>;
+function undeliveredBadges(emails: Extra[]): ReactNode {
+  return (["failed", "bounced", "complained"] as const).map((status) => {
+    const count = emails.filter((email) => emailStatus(email) === status).length;
+    return (
+      count > 0 && (
+        <Fragment key={status}>
+          <EmailStatusBadge status={status} count={count} />{" "}
+        </Fragment>
+      )
+    );
+  });
 }
 
 function roleBadges(roles: string[]): ReactNode {
@@ -607,7 +616,6 @@ const DESCRIBERS: Record<string, Describer> = {
 
   invite_email_sent: (e) => {
     const recipients = (e.recipients as Extra[] | undefined) ?? [];
-    const failed = recipients.filter((r) => r.status === "failed").length;
     // Older entries have no batch_size: they list every address of their request.
     const total = typeof e.batch_size === "number" ? e.batch_size : recipients.length;
     const code = <CodeBadge code={e.join_code as string} />;
@@ -635,7 +643,7 @@ const DESCRIBERS: Record<string, Describer> = {
           ) : (
             people(total)
           )}{" "}
-          {failedBadge(failed)}
+          {undeliveredBadges(recipients)}
         </>
       ),
       details: emailTable(recipients),
@@ -1156,7 +1164,7 @@ function describeGroup(entries: AuditLogEntry[], context: AuditLogContext): Audi
           <>
             emailed {people(count)} an invitation
             {e.source === "switch" ? " after switching them from guests" : emailReason(e)}{" "}
-            {failedBadge(extras.filter((extra) => extra.status === "failed").length)}
+            {undeliveredBadges(extras)}
           </>
         ),
         details: emailTable(extras),
