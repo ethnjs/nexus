@@ -122,6 +122,8 @@ def test_verify_tournament_not_found(client, admin_user):
 def test_verify_tournament_writes_audit_entry(client, admin_user, td_tournament, db):
     """Logged into the tournament's own audit log even though the actor is a
     platform admin with no membership in it."""
+    td_tournament.is_verified = False
+    db.commit()
     login(client, "admin@test.com", "adminpass")
     client.patch(f"/admin/tournaments/{td_tournament.id}/verify/", json={"is_verified": True})
 
