@@ -1,0 +1,33 @@
+/* A container query, since opening someone's profile beside the list narrows the card too. */
+.card {
+  container-type: inline-size;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 24px;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px 12px;
+  align-content: start;
+  margin: 0;
+  padding-left: 24px;
+  border-left: 1px solid var(--color-border);
+}
+
+@container (max-width: 640px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .details {
+    padding: 16px 0 0;
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+  }
+}

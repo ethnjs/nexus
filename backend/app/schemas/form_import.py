@@ -195,6 +195,8 @@ class ImportReport(BaseModel):
     # an active one.
     sign_up_emails: int = 0
     sign_in_emails: int = 0
+    # Why a real run would be refused, saving nothing. Only on a dry run.
+    refusal: str | None = None
     problems: list[ImportProblem]
     people: list[ImportPerson] = Field(default_factory=list)
     held_back: list[ImportHeldBack] = Field(default_factory=list)

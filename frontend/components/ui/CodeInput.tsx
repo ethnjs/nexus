@@ -91,7 +91,7 @@ function Slot({
       style={{
         position: "relative",
         flex: 1,
-        height: "48px",
+        aspectRatio: "1",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

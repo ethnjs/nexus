@@ -17,6 +17,7 @@ from app.core.tournament.audit_filters import (
     FilterColumns,
     audit_filter_clause,
 )
+from app.core.tournament.email_quota import MAX_DAILY_EMAIL_LIMIT, account_usage
 from app.db.session import get_db
 from app.models.models import (
     EmailSuppression,
@@ -29,6 +30,7 @@ from app.models.models import (
 from app.schemas.admin_email import (
     AdminEmailPage,
     AdminEmailRead,
+    AdminEmailUsageRead,
     BlockedEmailAccount,
     BlockedEmailPage,
     BlockedEmailRead,
@@ -111,6 +113,7 @@ def list_all_emails(
                 finished_at=row.finished_at,
                 tournament_id=row.tournament_id,
                 tournament_name=tournament_display_name(tournament) if tournament else None,
+                from_tournament=row.unsolicited,
                 sender_id=row.actor_id,
                 sender_name=(full_name(sender) or sender.email) if sender else None,
                 join_code=extra_data.get("join_code"),
@@ -121,6 +124,22 @@ def list_all_emails(
         )
     next_before_id = items[-1].id if len(rows) > limit else None
     return AdminEmailPage(items=items, next_before_id=next_before_id)
+
+
+@router.get("/usage/", response_model=AdminEmailUsageRead)
+def get_email_usage(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """How many emails NEXUS sent in the last 24 hours, across every tournament and account, out
+    of the most it can. Admin only."""
+    used, freed = account_usage(db)
+    return AdminEmailUsageRead(
+        limit=MAX_DAILY_EMAIL_LIMIT,
+        used=used,
+        next_freed_at=freed[0] if freed else None,
+        next_freed_count=freed[1] if freed else 0,
+    )
 
 
 @router.get("/blocked/", response_model=BlockedEmailPage)

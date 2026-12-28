@@ -24,6 +24,7 @@ import {
   importsApi,
   type MembershipFull,
 } from "@/lib/api";
+import { useEmailUsage } from "@/lib/useEmailUsage";
 
 const textStyle = {
   fontFamily: "var(--font-sans)",
@@ -371,6 +372,8 @@ export function RunImportModal({
   const isUpload = source.kind === "upload";
   const [asGuests, setAsGuests] = useState(source.as_guests);
   const [savingGuests, setSavingGuests] = useState(false);
+  const { usage } = useEmailUsage(tournamentId);
+  const guestsOnly = usage?.is_verified === false;
   const [file, setFile] = useState<File | null>(null);
   // Keys ticked in "Not added automatically", and the ones the dry run shown was run with.
   const [addBack, setAddBack] = useState<ReadonlySet<string>>(new Set());
@@ -545,12 +548,13 @@ export function RunImportModal({
             <span style={noteStyle}>
               Everyone in the source joins as a guest, who never makes an account and isn&rsquo;t
               emailed. Rows need an email or a name.
+              {guestsOnly && " Until this tournament is verified, imports can only add guests."}
             </span>
           </div>
           <Switch
             checked={asGuests}
             onChange={changeAsGuests}
-            locked={savingGuests || running !== null}
+            locked={savingGuests || running !== null || (guestsOnly && asGuests)}
           />
         </div>
         {isUpload && (
@@ -589,7 +593,7 @@ export function RunImportModal({
                 onSelect={openPreview}
               />
             )}
-            {!asGuests && (
+            {!asGuests && !dryRun.refusal && (
               <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                 <span style={{ ...textStyle, fontWeight: 600, color: "var(--color-text-primary)" }}>
                   {emailed === 0
@@ -620,6 +624,7 @@ export function RunImportModal({
           </>
         )}
 
+        {dryRun?.refusal && !outdated && <Banner variant="danger" message={dryRun.refusal} />}
         {dryRun && outdated && (
           <Banner
             variant="info"
@@ -668,7 +673,7 @@ export function RunImportModal({
                 variant={outdated ? "secondary" : "primary"}
                 size="md"
                 loading={running === "import"}
-                disabled={!!running || outdated || dryRun.imported === 0}
+                disabled={!!running || outdated || !!dryRun.refusal || dryRun.imported === 0}
                 onClick={() => run(false)}
               >
                 Import {plural(dryRun.imported, "response")}

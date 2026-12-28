@@ -206,6 +206,7 @@ export interface UserTournamentMembership {
   tournament_name: string;
   short_name: string | null;
   year: number | null;
+  is_verified: boolean;
   /** Its last day is over in its own timezone. */
   has_ended: boolean;
   assignments: { role: string; event: string | null }[];
@@ -845,7 +846,6 @@ export interface Tournament extends TournamentPublic {
   season_year: number | null;
   timezone: string;
   is_multi_day: boolean;
-  is_public: boolean;
   is_archived: boolean;
   /** null once the owner deleted their account — an admin can transfer it. */
   owner_id: number | null;
@@ -858,7 +858,6 @@ export interface Tournament extends TournamentPublic {
 export interface TournamentSummary extends TournamentPublic {
   id: number;
   season_year: number | null;
-  is_public: boolean;
   is_archived: boolean;
   event_count: number;
   volunteer_count: number;
@@ -874,6 +873,9 @@ export interface AdminTournament extends Tournament {
   owner: UserSlim | null;
   event_count: number;
   volunteer_count: number;
+  /** Emails it can send every 24 hours, and how many count toward that now. */
+  daily_email_limit: number;
+  emails_used: number;
 }
 
 // No dates/venue/divisions here — those belong to tracks, and at least one
@@ -887,7 +889,6 @@ export interface TournamentCreate {
   tracks: TournamentTrackCreate[];
   // IANA name, picked once at creation; there is no update path.
   timezone: string;
-  is_public?: boolean;
 }
 
 export interface TournamentUpdate {
@@ -895,9 +896,57 @@ export interface TournamentUpdate {
   short_name?: string | null;
   state?: TournamentState;
   level?: TournamentLevel;
-  is_public?: boolean;
   collect_is_over_18?: boolean;
   collect_is_over_21?: boolean;
+}
+
+export type TournamentRequestKind = "verification" | "email_limit";
+
+/** A request to NEXUS admins, to verify the tournament or raise its email limit. */
+export interface TournamentRequest {
+  id: number;
+  kind: TournamentRequestKind;
+  status: "pending" | "approved" | "declined";
+  note: string;
+  requested_limit: number | null;
+  approved_limit: number | null;
+  decline_reason: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface SentTournamentRequest extends TournamentRequest {
+  /** Null once their account is deleted. */
+  requested_by_name: string | null;
+}
+
+export interface AdminTournamentRequest extends TournamentRequest {
+  tournament: AdminTournament;
+  /** Null once their account is deleted. */
+  requested_by: UserSlim | null;
+  reviewed_by: UserSlim | null;
+}
+
+export interface TournamentRequestCreate {
+  kind: TournamentRequestKind;
+  note: string;
+  /** Emails every 24 hours; only for email_limit. */
+  requested_limit?: number;
+}
+
+export interface EmailUsageCount {
+  limit: number;
+  /** Queued or sent in the last 24 hours. */
+  used: number;
+  /** When the oldest of those stop counting, and how many do. */
+  next_freed_at: string | null;
+  next_freed_count: number;
+}
+
+export interface EmailUsage extends EmailUsageCount {
+  is_verified: boolean;
+  /** 0 while unverified. */
+  left: number;
 }
 
 export const tournamentsApi = {
@@ -912,6 +961,11 @@ export const tournamentsApi = {
     api.post<Tournament>(`/tournaments/${id}/transfer-ownership/`, { new_owner_id: newOwnerId }),
   archive: (id: number) => api.post<Tournament>(`/tournaments/${id}/archive/`, {}),
   unarchive: (id: number) => api.post<Tournament>(`/tournaments/${id}/unarchive/`, {}),
+  emailUsage: (id: number) => api.get<EmailUsage>(`/tournaments/${id}/email-usage/`),
+  // Newest first.
+  requests: (id: number) => api.get<SentTournamentRequest[]>(`/tournaments/${id}/requests/`),
+  sendRequest: (id: number, body: TournamentRequestCreate) =>
+    api.post<SentTournamentRequest>(`/tournaments/${id}/requests/`, body),
 };
 
 // -------------------------------------------------------------------------
@@ -923,6 +977,20 @@ export const adminTournamentsApi = {
   setVerified: (id: number, is_verified: boolean) =>
     api.patch<{ id: number; is_verified: boolean }>(`/admin/tournaments/${id}/verify/`, {
       is_verified,
+    }),
+  /** Null returns the tournament to the default limit. */
+  setEmailLimit: (id: number, daily_email_limit: number | null) =>
+    api.patch<{ id: number; daily_email_limit: number }>(`/admin/tournaments/${id}/email-limit/`, {
+      daily_email_limit,
+    }),
+  // Newest first.
+  requests: () => api.get<AdminTournamentRequest[]>("/admin/tournaments/requests/"),
+  /** `daily_email_limit` only for an email_limit request, to approve another amount than asked. */
+  approveRequest: (requestId: number, body: { daily_email_limit?: number } = {}) =>
+    api.post<AdminTournamentRequest>(`/admin/tournaments/requests/${requestId}/approve/`, body),
+  declineRequest: (requestId: number, reason: string) =>
+    api.post<AdminTournamentRequest>(`/admin/tournaments/requests/${requestId}/decline/`, {
+      reason,
     }),
 };
 
@@ -2209,10 +2277,12 @@ export interface AdminEmail {
   created_at: string;
   // Null while it's queued.
   finished_at: string | null;
-  // Null for an account email, as are the sender, invite, and form.
+  // The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
   tournament_id: number | null;
   tournament_name: string | null;
-  // Null too once the sender's account is deleted.
+  // Whether the tournament's staff sent it, rather than NEXUS.
+  from_tournament: boolean;
+  // Null when NEXUS sent it, as are the invite and form, and once the sender's account is deleted.
   sender_id: number | null;
   sender_name: string | null;
   join_code: string | null;
@@ -2234,6 +2304,8 @@ export const adminEmailsApi = {
     api.get<{ items: AdminEmail[]; next_before_id: number | null }>(
       `/admin/emails/?${logQuery(params).toString()}`,
     ),
+  /** Across every tournament and account, out of the SES account's quota. */
+  usage: () => api.get<EmailUsageCount>("/admin/emails/usage/"),
   listBlocked: (params: Omit<LogParams, "filter">) =>
     api.get<{ items: BlockedEmail[]; next_before_id: number | null }>(
       `/admin/emails/blocked/?${logQuery(params).toString()}`,
@@ -2857,6 +2929,8 @@ export interface ImportReport {
   /** How many of the `invited` people are asked to sign up, and how many to sign in. */
   sign_up_emails: number;
   sign_in_emails: number;
+  /** Why a real run would be refused. Only on a dry run. */
+  refusal: string | null;
   problems: ImportProblem[];
   people: ImportPerson[];
   held_back: ImportHeldBack[];

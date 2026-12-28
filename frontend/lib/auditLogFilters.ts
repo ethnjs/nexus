@@ -88,6 +88,9 @@ const ACTION_GROUPS: [group: string, actions: string[]][] = [
     [
       "tournament_updated",
       "tournament_verified",
+      "tournament_request_created",
+      "tournament_request_declined",
+      "email_limit_updated",
       "tournament_archived",
       "tournament_unarchived",
       "ownership_transferred",

@@ -1,13 +1,15 @@
 """The admin list of every email NEXUS sent (app/api/routes/admin_emails.py)."""
 
 import json
+from datetime import datetime, timedelta
 
 from app.core import email_suppression
-from app.models.models import EmailSuppression, OutboxEmail, UserAuditEntry
+from app.models.models import EmailSuppression, OutboxEmail, UserAuditEntry, utcnow
 from tests.conftest import login
 
 EMAILS = "/admin/emails/"
 BLOCKED = "/admin/emails/blocked/"
+USAGE = "/admin/emails/usage/"
 
 
 def _filter(**fields: list[str]) -> str:
@@ -28,6 +30,7 @@ def test_requires_admin(client, td_user):
     login(client, "td@test.com", "tdpass")
     assert client.get(EMAILS).status_code == 403
     assert client.get(BLOCKED).status_code == 403
+    assert client.get(USAGE).status_code == 403
     assert client.delete(f"{BLOCKED}1/").status_code == 403
 
 
@@ -46,8 +49,46 @@ def test_lists_account_and_tournament_emails(client, db, admin_user, td_user, td
     assert (invite["kind"], invite["status"]) == ("tournament_invite", "sent")
     assert (invite["sender_id"], invite["sender_name"]) == (td_user.id, "TD User")
     assert invite["tournament_id"] == td_tournament.id
+    assert (invite["from_tournament"], sign_in["from_tournament"]) == (True, False)
     assert (invite["join_code"], invite["join_code_label"]) == (code["code"], "Staff")
     assert (bad["status"], bad["error"]) == ("skipped", "The address had already bounced")
+
+
+def test_usage_counts_everything_sent_in_the_last_day(
+    client, db, admin_user, td_user, td_tournament, hold_emails
+):
+    db.add(EmailSuppression(email="skipped@example.com", reason="bounce"))
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    _send_invites(
+        client,
+        td_tournament,
+        "skipped@example.com",
+        "failed@example.com",
+        "old@example.com",
+        "late@example.com",
+    )
+    login(client, "admin@test.com", "adminpass")
+    hold_emails()
+    client.post("/auth/password/reset/request/", json={"email": "admin@test.com"})
+    now = utcnow()
+
+    def change(email: str, **columns) -> None:
+        db.query(OutboxEmail).filter(OutboxEmail.to_email == email).update(columns)
+
+    change("failed@example.com", status="failed")
+    change("old@example.com", finished_at=now - timedelta(hours=25))
+    # Held up for two days, then sent, so it still counts.
+    sent_at = now - timedelta(hours=23)
+    change("late@example.com", created_at=now - timedelta(days=2), finished_at=sent_at)
+    db.commit()
+
+    usage = client.get(USAGE).json()
+
+    # Two sign-in codes, the late invite, and the waiting reset.
+    assert (usage["used"], usage["limit"]) == (4, 50_000)
+    assert usage["next_freed_count"] == 1
+    assert datetime.fromisoformat(usage["next_freed_at"]) == sent_at + timedelta(hours=24)
 
 
 def test_never_returns_a_waiting_emails_text(client, db, admin_user, hold_emails):

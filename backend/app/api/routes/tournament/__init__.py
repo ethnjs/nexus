@@ -64,7 +64,6 @@ def _serialize(tournament: Tournament) -> dict:
         "division": tournament.division,
         "live_tracks": tournament.live_tracks,
         "timezone": tournament.timezone,
-        "is_public": tournament.is_public,
         "is_verified": tournament.is_verified,
         "is_archived": tournament.is_archived,
         "owner_id": tournament.owner_id,

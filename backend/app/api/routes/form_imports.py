@@ -42,6 +42,7 @@ from app.core.tournament.audit import (
     log_action,
 )
 from app.core.tournament.display_config import MEMBERS_PANEL
+from app.core.tournament.email_quota import email_quota, lock_email_quota
 from app.core.tournament.invitations import queue_invitation
 from app.core.tournament.permissions import (
     MANAGE_FORMS,
@@ -51,7 +52,7 @@ from app.core.tournament.permissions import (
 )
 from app.db.session import get_db
 from app.models.models import Form as FormModel
-from app.models.models import FormField, TournamentForm, User
+from app.models.models import FormField, Tournament, TournamentForm, User
 from app.schemas.form import FormRead
 from app.schemas.form_import import (
     ImportReport,
@@ -72,6 +73,28 @@ require_import_access = require_all_permissions(MANAGE_FORMS, MANAGE_MEMBERS)
 
 # How many people a dry run previews unasked; the rest are previewed one at a time.
 PREVIEW_SAMPLE = 25
+
+GUESTS_ONLY = (
+    "Until this tournament is verified, imports can only add people as guests. Request "
+    "verification in the tournament's settings."
+)
+
+
+def _refusal(
+    db: Session, tournament: Tournament, source: ImportSource, report: ImportReport
+) -> str | None:
+    """Why the run can't be saved, or None when it can."""
+    if source.as_guests:
+        return None
+    if not tournament.is_verified:
+        return GUESTS_ONLY
+    shortfall = email_quota(db, tournament).shortfall(report.sign_up_emails + report.sign_in_emails)
+    if shortfall is None:
+        return None
+    return (
+        f"{shortfall} Add people as guests instead, then invite them from the Members page as "
+        "emails free up."
+    )
 
 
 def get_google_client() -> GoogleImportClient:
@@ -215,8 +238,9 @@ def create_import_form(
 ):
     """Creates a draft import form whose questions are proposed from a file upload or a Google
     Sheet tab, and from the Google Form behind it when `form_url` (its edit link) is given.
-    Nothing is imported yet."""
-    require_not_archived(get_tournament(tournament_id, db))
+    Nothing is imported yet. An unverified tournament's import starts out adding guests."""
+    tournament = get_tournament(tournament_id, db)
+    require_not_archived(tournament)
     if (file is None) == (sheet_url is None):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -239,6 +263,7 @@ def create_import_form(
                 "sheet_tab": tab,
             }
         source["headers"] = table.headers
+        source["as_guests"] = not tournament.is_verified
         google_form = None
         if form_url:
             source["google_form_id"] = parse_form_url(form_url)
@@ -360,14 +385,17 @@ def update_import_settings(
     current_user: User = Depends(get_current_user),
 ):
     """Changes which tab or sheet is read, or whether rows become guests instead of pending
-    members. A Google Sheet's new tab is read for its headers; an XLSX's are read at its next
-    dry run or import."""
+    members. An unverified tournament's import can only add guests. A Google Sheet's new tab is
+    read for its headers; an XLSX's are read at its next dry run or import."""
     require_form_not_archived(form)
     require_form_editable(form)
     assert form.import_source is not None
     source = ImportSource.model_validate(form.import_source)
     before = {"as_guests": source.as_guests, "sheet_tab": source.sheet_tab}
     if payload.as_guests is not None:
+        assert form.tournament is not None
+        if not payload.as_guests and not form.tournament.is_verified:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=GUESTS_ONLY)
         source.as_guests = payload.as_guests
     if payload.sheet_tab is not None:
         if source.file_type == "csv":
@@ -462,6 +490,10 @@ def import_rows(
     `key`: guests who declined their last invitation, who otherwise stay guests, and people who
     left the tournament or whom staff removed, whose rows are otherwise skipped.
 
+    Nothing is imported when an unverified tournament's import adds anyone but guests, or when it
+    would send more invitations than the tournament has emails left. A dry run says so in
+    `refusal`.
+
     A dry run's report includes how the members panel would show a sample of the people, or
     only the person on `preview_row`."""
     require_form_not_archived(form)
@@ -484,6 +516,8 @@ def import_rows(
     except ImportSourceError as e:
         raise _unprocessable(e) from e
 
+    if not dry_run and not source.as_guests and form.tournament.is_verified:
+        lock_email_quota(db, form.tournament)
     # The source was read, so its headers are kept even when the run fails or is a dry run:
     # a TD fixing a renamed column needs the new names in the builder.
     try:
@@ -501,12 +535,19 @@ def import_rows(
         db.commit()
         raise _unprocessable(e) from e
 
+    refusal = _refusal(db, form.tournament, source, result.report)
     if dry_run:
+        result.report.refusal = refusal
         _preview_members(db, form, result, current_user.id, preview_row)
         db.rollback()
         _remember_headers(form, table.headers)
         db.commit()
         return result.report
+    if refusal is not None:
+        db.rollback()
+        _remember_headers(form, table.headers)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=refusal)
 
     _remember_headers(form, table.headers)
     report = result.report

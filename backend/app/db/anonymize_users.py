@@ -51,6 +51,8 @@ PHONE_PATTERN = re.compile(
 )
 FAKE_PHONE = "555-0000000"
 FAKE_NAME = "Name removed"
+FAKE_NOTE = "Note removed"
+FAKE_REASON = "Reason removed"
 
 
 def fake_answer(label: str, key: str) -> str | None:
@@ -120,6 +122,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     from app.core.auth import hash_password
+    from app.core.tournament.audit import (
+        TOURNAMENT_REQUEST_CREATED,
+        TOURNAMENT_REQUEST_DECLINED,
+    )
     from app.db.session import SessionLocal
     from app.models.models import (
         AuditLogEntry,
@@ -128,6 +134,7 @@ def main(argv: list[str] | None = None) -> int:
         FormResponse,
         MembershipPerson,
         TournamentMembership,
+        TournamentRequest,
         User,
         UserEmail,
     )
@@ -202,6 +209,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"staff notes    : {result.rowcount}")
 
         result = db.execute(
+            update(TournamentRequest)
+            .values(
+                note=FAKE_NOTE,
+                decline_reason=case(
+                    (TournamentRequest.decline_reason.is_(None), None), else_=FAKE_REASON
+                ),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        assert isinstance(result, CursorResult)
+        print(f"requests       : {result.rowcount}")
+
+        result = db.execute(
             update(User)
             .where(User.id.notin_(kept_ids))
             .values(
@@ -258,6 +278,10 @@ def main(argv: list[str] | None = None) -> int:
         details = 0
         for entry in db.query(AuditLogEntry).filter(AuditLogEntry.extra_data.is_not(None)):
             scrubbed = scrub_json(entry.extra_data, fake_email)
+            if entry.action == TOURNAMENT_REQUEST_CREATED:
+                scrubbed["note"] = FAKE_NOTE
+            elif entry.action == TOURNAMENT_REQUEST_DECLINED:
+                scrubbed["reason"] = FAKE_REASON
             if scrubbed != entry.extra_data:
                 entry.extra_data = scrubbed
                 details += 1

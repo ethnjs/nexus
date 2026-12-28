@@ -1,0 +1,98 @@
+---
+title: v1.11.0-beta
+description: Tournament verification, multiple emails per account, Google sign-in, and a more detailed audit log
+date: 2026-12-28T12:00:00-08:00
+---
+
+## Summary
+
+1. **Tournament directors:** your tournament now has to be verified before it can email anyone, even if you created it before this release. Request it under **Settings → General**.
+2. You can sign in with Google, and keep up to five email addresses on one account.
+3. Imports always email the people they invite, and you can send an invitation again from the Members page.
+4. The audit log covers much more of what happens in a tournament, with search and filters.
+5. NEXUS now has a privacy policy and terms of service, which everyone is asked to accept.
+
+## What's new
+
+### Tournament verification
+
+NEXUS now checks that a tournament is real before it can send email. Until yours is verified, you can still set everything up, share invite links and codes, build forms, and import people as guests. You can't email invites, import people as members, or ask a guest to make an account.
+
+1. Go to **Settings → General** and find **Verification and Email**.
+2. Click **Request** and tell us who you are and how we can confirm the tournament.
+3. We'll email you once we've looked at it. If we can't verify it yet, we will leave a reason why and you are always welcome to request verification again.
+
+Verified tournaments have a green check beside their name.
+
+### Email limits
+
+A verified tournament can send 500 emails every 24 hours. The same section shows how many you've used and when more free up, and **Request more** asks for a higher limit. **Past requests** lists everything the tournament has asked for, with our answers.
+
+Read [Verification and email limits](/docs/nexus/staff-guides/verification-and-email) for what counts toward the limit and what to do when you reach it.
+
+### More than one email on your account
+
+Add up to five addresses under **Settings → Account**, such as a personal one and a school one.
+
+- Sign in with any address you've verified. The code goes to the one you typed.
+- Your primary address gets email from NEXUS and the codes that approve account changes. Switch it before you lose access to it, such as when you graduate.
+- If you're invited at an address that isn't on your account, the link in the email lets you add it, so you don't end up with two accounts.
+- When an address is added, removed, or replaced, we email your primary address a link that undoes the change. It works for 7 days.
+- Staff of tournaments you've joined can see all of your verified addresses.
+
+### Sign in with Google
+
+Choose **Continue with Google** when you sign in or sign up. The first time, we email you a code to confirm it's you. To connect Google to an account you already have, go to **Settings → Security**.
+
+### Recent activity
+
+**Settings → Security** now has a **Recent activity** list of your sign-ins and changes to your password, emails, and connected accounts. If something there wasn't you, change your password and contact support.
+
+### Invitations from the Members page
+
+- Email people who haven't accepted yet with the envelope button, for one person in their member panel or for everyone you've selected. Each person can be emailed again once every 24 hours.
+- You can also invite guests and people who declined, or turn a group of pending members into guests.
+- Someone who declines now stays on the Members page as a guest with a **Declined** badge. Filter by **Status** to find them.
+
+### A bigger audit log
+
+The audit log now records changes to the tournament, tracks, events, shifts, zones, assignments, buildings, rooms, forms, onboarding, and roles, along with people joining, leaving, and filling out forms.
+
+- Edits show the old and new values.
+- Similar changes made close together show as one row you can open.
+- Search it, filter it, and save filters you use often.
+- Click the name of the person who made a change to open their member panel.
+- The new **Emails** tab lists every invite and invitation the tournament sent, including ones that bounced or were reported as spam.
+
+### Privacy policy and terms
+
+Read the [Privacy Policy](https://nexus.socalscioly.org/privacy) and [Terms of Service](https://nexus.socalscioly.org/terms). You'll be asked to accept them the next time you open NEXUS. You must be at least 13 to use NEXUS, and anyone under 18 also needs to confirm that a parent or guardian agrees.
+
+## Improvements
+
+- A dry run now says exactly who an import will email.
+- Imports hold back anyone who declined, left, or was removed, until you manually allow them to be re-imported.
+- Imports recognize people by any of their verified addresses, so fewer people end up with two accounts.
+- If you have a verified university email, NEXUS suggests your university when you haven't entered one.
+- Filters you save for members or events now work on every page that lists them. If a filter doesn't fully work on a page, it says so.
+- NEXUS stops emailing addresses that bounce or report an email as spam.
+- Tournament settings open in their own sidebar, so the page no longer shifts.
+- NEXUS fits phones and tablets better, and the tournament switcher is in the menu on phones.
+- On a touchscreen, press and hold a row to drag it. Let go away from the list to cancel.
+
+## Fixes
+
+- Invite codes work in uppercase or lowercase.
+- Removing an event from a track also removes it from that track's event preference question.
+- You can't change a track's dates or divisions in a way that leaves its shifts or events behind.
+- Clicking outside the new tournament, new form, or new import window closes it.
+- Editing roles no longer loses your changes when a save fails.
+- If your session ends, NEXUS takes you to the home page instead of a page that won't load.
+- Setting a new password that matches your current one shows a clear message.
+
+## Worth knowing
+
+- Imports no longer have an **Email people** switch. Anyone imported as a member is emailed, so people without an email have to be imported as guests.
+- **Sent emails** moved from the Invites page to **Settings → Audit Log → Emails**. You need the Manage Tournament permission to see it.
+- People have to accept their invitation before they can fill out the tournament's forms.
+- Leaving a tournament, or being removed from it, is now recorded in its audit log.

@@ -416,3 +416,52 @@ def test_asterisks_in_a_value_stay_literal():
     assert "**Big** Invitational" in subject
     assert "501(c)(3)" in html
     assert "501(c)(3)" in text
+
+
+def _request_note(note: str) -> tuple[str, str]:
+    _, text, html = email_service.render(
+        email_service.tournament_request_notice("Regional", "Dana", "verification", note, None)
+    )
+    return text, html
+
+
+def test_a_request_note_keeps_its_formatting():
+    text, html = _request_note(
+        "**Bold** and __under__ *it*\n- [our \\*page\\*](https://x.org/a_b)\n- https://x.org/c_d_e\n2. snake_case"
+    )
+
+    assert "<b>Bold</b> and <u>under</u> <i>it</i>" in html
+    assert 'href="https://x.org/a_b"' in html and ">our *page*</a></li>" in html
+    assert '>https://x.org/c_d_e</a></li></ul><ol start="2"' in html
+    assert (
+        "Bold and under it\n- our *page* (https://x.org/a_b)\n- https://x.org/c_d_e\n2. snake_case"
+        in text
+    )
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "<script>alert(1)</script>",
+        "[<script>](https://x.org)",
+        "[x](javascript:alert(1))",
+        '[x](https://x.org/"onclick="alert(1))',
+    ],
+)
+def test_a_request_note_cant_inject_html(note):
+    _, html = _request_note(note)
+
+    assert "<script>" not in html
+    assert 'href="javascript:' not in html
+    assert '"onclick="' not in html
+
+
+def test_a_decline_reason_keeps_its_formatting():
+    _, text, html = email_service.render(
+        email_service.tournament_request_decision(
+            "2027 Regional", 1, "verification", decline_reason="**No website**\n- Send a link"
+        )
+    )
+
+    assert "<b>No website</b>" in html and "Send a link</li>" in html
+    assert "No website\n- Send a link" in text

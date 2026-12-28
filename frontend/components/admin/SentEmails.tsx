@@ -138,13 +138,13 @@ function EmailRow({ emails }: { emails: AdminEmail[] }) {
           />
           {!isGroup && <ErrorText email={email} />}
         </div>
-        {email.tournament_id === null ? (
-          <span style={{ ...CELL_TEXT, color: "var(--color-text-tertiary)" }}>NEXUS</span>
-        ) : (
+        {email.from_tournament ? (
           <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
             <AvatarCircle user={nameParts(email.sender_name)} size="xs" />
             <span style={CELL_TEXT}>{email.sender_name ?? "Deleted user"}</span>
           </div>
+        ) : (
+          <span style={{ ...CELL_TEXT, color: "var(--color-text-tertiary)" }}>NEXUS</span>
         )}
         <TimeCell email={email} />
       </div>

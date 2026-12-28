@@ -13,6 +13,9 @@ import { tournamentDisplayName } from "@/lib/tournamentDisplay";
 const KIND_LABELS: Record<string, string> = {
   tournament_invite: "Invite",
   member_invitation: "Member invite",
+  tournament_request: "Tournament request",
+  tournament_request_decision: "Tournament request decision",
+  tournament_verified: "Tournament verified",
   sign_in_code: "Sign-in code",
   sign_up_code: "Sign-up code",
   google_sign_up_code: "Google sign-in code",

@@ -24,8 +24,9 @@ It refuses to run unless `APP_ENV` is `development` or `preview`.
 | `users.hashed_password` | the hash of `--password` (default `test1234`). `NULL` for invited accounts, which have no password until someone signs up. |
 | `membership_people` (guests and pending members) | `email` becomes the matching account's scrubbed email, or `guest<id>@nexus.dev` without one. `phone` becomes `556-<id, zero-padded to 7>`. `pronouns` and `dietary_restriction` change as on `users`. |
 | `tournament_memberships.notes` | `NULL`, for everyone, since these are staff's private notes |
+| `tournament_requests` | `note` becomes `Note removed` and `decline_reason` becomes `Reason removed`, for everyone. Requests that weren't declined keep a blank reason. |
 | `audit_log_entries.actor_email` | the actor's scrubbed email, or `NULL` if their account is gone |
-| `audit_log_entries.extra_data` | emails are replaced with the scrubbed one, or `unknown@nexus.dev` if it matches nobody. Old and new phones, pronouns, dietary restrictions, and form answers become `null`. |
+| `audit_log_entries.extra_data` | emails are replaced with the scrubbed one, or `unknown@nexus.dev` if it matches nobody. Old and new phones, pronouns, dietary restrictions, and form answers become `null`. The note and decline reason of a tournament request change as on `tournament_requests`. |
 | `form_answers` | answers to import questions that fill phone, pronouns or dietary restriction are deleted. Typed answers (text and Other) to questions asking for a name, phone or birthday become `Name removed`, `555-0000000` or `2000-01-01`. In every other typed answer, phone numbers and the full names of users, guests and pending members are replaced the same way. Emails in any answer are replaced as above. |
 | `sessions`, `verification_tokens`, `email_codes`, `email_suppressions`, `email_outbox`, `user_audit_entries` | truncated |
 | `oauth_identities`, `discord_guild_links` and the Discord tables under it | truncated |

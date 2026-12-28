@@ -565,6 +565,49 @@ def test_guest_import(client, db, td_user, td_tournament, other_user, mock_send_
     ]
 
 
+def test_unverified_tournament_imports_only_guests(client, db, td_user, td_tournament):
+    td_tournament.is_verified = False
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    url = f"/forms/{form.id}/import/"
+    assert client.get(url).json()["source"]["as_guests"] is True
+    assert client.patch(url, json={"as_guests": False}).status_code == 403
+    rows = [",ann@example.com,Ann A,M,,\n"]
+    assert _run(client, form, rows, dry_run=True).json()["refusal"] is None
+    assert _run(client, form, rows).json()["people"][0]["guest"] is True
+
+    # An import set to add members before the tournament stopped being verified.
+    form.import_source = {**form.import_source, "as_guests": False}
+    db.commit()
+    rows = [",bo@example.com,Bo B,M,,\n"]
+    assert "only add people as guests" in _run(client, form, rows, dry_run=True).json()["refusal"]
+    assert _run(client, form, rows).status_code == 403
+    assert db.query(User).filter(User.email == "bo@example.com").count() == 0
+
+
+def test_import_over_the_email_limit_saves_nothing(
+    client, db, td_user, td_tournament, mock_send_email
+):
+    td_tournament.daily_email_limit = 1
+    db.commit()
+    login(client, "td@test.com", "tdpass")
+    form, _ = _created(client, db, td_tournament)
+    mock_send_email.reset_mock()
+    rows = [",ann@example.com,Ann A,M,,\n", ",bo@example.com,Bo B,M,,\n"]
+    refusal = _run(client, form, rows, dry_run=True).json()["refusal"]
+    assert "send 2 emails, but the tournament has 1 left" in refusal
+    response = _run(client, form, rows)
+    assert (response.status_code, response.json()["detail"]) == (403, refusal)
+    assert db.query(User).filter(User.email == "ann@example.com").count() == 0
+    assert mock_send_email.call_count == 0
+
+    assert _run(client, form, rows[:1]).status_code == 200
+    assert mock_send_email.call_count == 1
+    # Everyone in it was already invited, so running it again needs no emails.
+    assert _run(client, form, rows[:1]).status_code == 200
+
+
 def test_import_skips_new_people_it_cant_email(client, db, td_user, td_tournament, mock_send_email):
     login(client, "td@test.com", "tdpass")
     form, _ = _created(client, db, td_tournament)

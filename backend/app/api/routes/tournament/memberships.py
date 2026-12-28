@@ -34,6 +34,7 @@ from app.core.tournament.display_config import (
     apply_display_config,
     viewer_display_config,
 )
+from app.core.tournament.email_quota import lock_email_quota, require_quota
 from app.core.tournament.field_groups import (
     AVAILABILITY,
     CUSTOM,
@@ -509,9 +510,10 @@ def update_membership(
     `is_guest` switches a guest to a pending member or back. Becoming pending needs an email:
     the account with that email is linked, or an invited account is made from the details. They're
     then emailed to sign up or sign in and accept, and `invite_result` says whether that was
-    queued."""
+    queued. It's refused when the tournament is unverified or has no emails left."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
+    quota = lock_email_quota(db, tournament) if payload.is_guest is False else None
 
     m = get_scoped_or_404(db, TournamentMembership, membership_id, tournament_id, "Membership")
     validate_member_target(current_user, tournament, m, db)
@@ -557,6 +559,8 @@ def update_membership(
             )
         else:
             invite_result = _invite_guest(db, tournament, m, current_user)
+            assert quota is not None
+            require_quota(db, quota, 1 if invite_result == "queued" else 0)
     db.commit()
     detail = membership_detail(db, tournament_id, m.id, current_user.id, None, None)
     return JSONResponse({**detail, "invite_result": invite_result})
@@ -619,9 +623,13 @@ def invite_members_again(
     invited to this tournament in the last 24 hours, by any means, isn't emailed again.
 
     `include` also invites the guests or the people who declined among them, making them pending.
-    That has no wait, and anyone who can't be emailed stays as they are."""
+    That has no wait, and anyone who can't be emailed stays as they are.
+
+    Nobody is emailed when the tournament is unverified, or has fewer emails left than this would
+    send."""
     tournament = get_tournament(tournament_id, db)
     require_not_archived(tournament)
+    quota = lock_email_quota(db, tournament)
 
     # In id order, so two overlapping requests lock the rows in the same order.
     members = (
@@ -640,6 +648,7 @@ def invite_members_again(
     )
     include = set(payload.include)
     results = {m.id: _invite(db, tournament, m, current_user, include) for m in members}
+    require_quota(db, quota, sum(r.result == "queued" for r in results.values()))
     db.commit()
     return [
         results.get(id_, MemberInviteRead(membership_id=id_, result="not_found"))

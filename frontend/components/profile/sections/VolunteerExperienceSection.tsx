@@ -40,6 +40,7 @@ export function membershipRows(memberships: UserTournamentMembership[]): Volunte
     key: `m-${m.tournament_id}`,
     year: m.year === null ? "" : String(m.year),
     tournament_name: m.short_name || m.tournament_name,
+    is_verified: m.is_verified,
     event_name: joined(m.assignments.map((a) => a.event)),
     role: joined(m.assignments.map((a) => a.role)),
   }));

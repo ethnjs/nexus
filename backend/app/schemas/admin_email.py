@@ -24,16 +24,29 @@ class AdminEmailRead(BaseModel):
     created_at: datetime
     # When it was sent, failed, or was skipped. Null while it waits.
     finished_at: datetime | None
-    # Null for an account email, as are the sender, invite, and form.
+    # The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
     tournament_id: int | None
     tournament_name: str | None
-    # Null too once the sender's account is deleted.
+    # Whether the tournament's staff sent it, rather than NEXUS.
+    from_tournament: bool
+    # Null when NEXUS sent it, as are the invite and form, and once the sender's account is deleted.
     sender_id: int | None
     sender_name: str | None
     join_code: str | None = None
     join_code_label: str | None = None
     form_id: str | None = None
     form_name: str | None = None
+
+
+class AdminEmailUsageRead(BaseModel):
+    """How much of the Amazon SES account's daily quota NEXUS has used."""
+
+    limit: int
+    # Sent in the last 24 hours, or waiting to be.
+    used: int
+    # When the oldest of those stop counting, and how many do.
+    next_freed_at: datetime | None
+    next_freed_count: int
 
 
 class BlockedEmailAccount(BaseModel):

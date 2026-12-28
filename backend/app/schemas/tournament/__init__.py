@@ -140,7 +140,6 @@ class TournamentCreate(TournamentFieldValidators, BaseModel):
     short_name: str | None = None
     state: str
     level: str
-    is_public: bool = False
     tracks: list[TournamentTrackCreate]
     # Picked once at creation and intentionally absent from TournamentUpdate:
     # shifts are stored as instants, so changing it would move them.
@@ -181,7 +180,6 @@ class TournamentUpdate(TournamentFieldValidators, BaseModel):
     short_name: str | None = None
     state: str | None = None
     level: str | None = None
-    is_public: bool | None = None
     collect_is_over_18: bool | None = None
     collect_is_over_21: bool | None = None
 
@@ -216,7 +214,6 @@ class TournamentRead(BaseModel):
         default=[], validation_alias=AliasChoices("live_tracks", "tracks")
     )
     timezone: str
-    is_public: bool
     is_verified: bool
     is_archived: bool
     # Null once the owner deletes their account — see Tournament.owner_id.
@@ -274,7 +271,6 @@ class TournamentSummary(TournamentPublic):
 
     id: int
     season_year: int | None = None
-    is_public: bool
     is_archived: bool
     event_count: int
     volunteer_count: int
@@ -298,3 +294,6 @@ class AdminTournamentRead(TournamentRead):
     owner: UserSlimResponse | None = None
     event_count: int
     volunteer_count: int
+    # Emails it can send every 24 hours, and how many count toward that now.
+    daily_email_limit: int
+    emails_used: int

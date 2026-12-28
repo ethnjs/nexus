@@ -668,6 +668,7 @@ export default function MembersPage() {
   const handleGuestAdded = useCallback(
     (added: MembershipFull) => {
       setMembers((prev) => (prev ? [...prev, added] : [added]));
+      setTotalMembers((n) => (n === null ? n : n + 1));
       setAddingGuest(false);
       focusItem(added.id);
     },

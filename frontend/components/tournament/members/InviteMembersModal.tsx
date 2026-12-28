@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { EmailQuotaNote } from "@/components/tournament/EmailQuotaNote";
 import {
   groupResults,
   type MemberResultGroup,
@@ -17,6 +18,7 @@ import {
   type MembershipFull,
   membersApi,
 } from "@/lib/api";
+import { useEmailUsage } from "@/lib/useEmailUsage";
 
 const textStyle = {
   fontFamily: "var(--font-sans)",
@@ -77,6 +79,7 @@ export function InviteMembersModal({
   // included, so someone who has since declined isn't invited again.
   const [withGuests, setWithGuests] = useState(!!only && guests.length > 0);
   const [withDeclined, setWithDeclined] = useState(!!only && declined.length > 0);
+  const { usage } = useEmailUsage(tournamentId);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string>();
   const [groups, setGroups] = useState<MemberResultGroup[] | null>(null);
@@ -166,6 +169,7 @@ export function InviteMembersModal({
         {accepted > 0 && (
           <p style={textStyle}>{people(accepted)} already accepted and will be skipped.</p>
         )}
+        <EmailQuotaNote tournamentId={tournamentId} usage={usage} />
         {error && <p style={{ ...textStyle, color: "var(--color-danger)" }}>{error}</p>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
           <Button type="button" variant="secondary" onClick={onClose} disabled={sending}>
@@ -175,7 +179,7 @@ export function InviteMembersModal({
             type="button"
             variant="primary"
             loading={sending}
-            disabled={inviting === 0}
+            disabled={inviting === 0 || usage?.left === 0}
             onClick={send}
           >
             {only ? "Email invite" : `Email ${people(inviting)}`}

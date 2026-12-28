@@ -12,6 +12,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from app.core.config import get_settings
+from app.services.markdown import markdown_to_html, markdown_to_text
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,10 @@ logger = logging.getLogger(__name__)
 class _Bold(str):
     """Template text rendered in bold. Markup is a type, not syntax inside the
     string, so a value such as a tournament name can never trigger it."""
+
+
+class _Markdown(str):
+    """A user's Markdown, as a paragraph of its own, shown in a box with its formatting."""
 
 
 # A paragraph is one string, or segments joined with spaces.
@@ -54,6 +59,9 @@ type EmailKind = Literal[
     "discord_disconnected",
     "password_changed",
     "password_set",
+    "tournament_request",
+    "tournament_request_decision",
+    "tournament_verified",
     "tournament_invite",
     "member_invitation",
 ]
@@ -112,10 +120,17 @@ def _segments(paragraph: _Paragraph) -> tuple[str, ...]:
 
 
 def _paragraph_html(paragraph: _Paragraph) -> str:
-    return " ".join(
+    font = f"font-size:15px;line-height:1.6;font-family:{_FONT_SANS};"
+    if isinstance(paragraph, _Markdown):
+        note = markdown_to_html(
+            paragraph, link_style=f"color:{_COLOR_TEXT_PRIMARY};text-decoration:underline;"
+        )
+        return f'<div style="margin:0 0 16px 0;padding:14px 18px;{font}color:{_COLOR_TEXT_PRIMARY};background-color:{_COLOR_BG};border:1px solid {_COLOR_BORDER};border-radius:6px;text-align:left;overflow-wrap:anywhere;">{note}</div>'
+    content = " ".join(
         f"<b>{escape(segment)}</b>" if isinstance(segment, _Bold) else escape(segment)
         for segment in _segments(paragraph)
-    )
+    ).replace("\n", "<br>")
+    return f'<p style="margin:0 0 16px 0;{font}color:{_COLOR_TEXT_SECONDARY};text-align:center;">{content}</p>'
 
 
 def _with_support_link(text: str) -> str:
@@ -128,7 +143,12 @@ def _render_text(email: Email) -> str:
     return "\n\n".join(
         [
             email.heading,
-            *(" ".join(_segments(paragraph)) for paragraph in email.paragraphs),
+            *(
+                markdown_to_text(paragraph)
+                if isinstance(paragraph, _Markdown)
+                else " ".join(_segments(paragraph))
+                for paragraph in email.paragraphs
+            ),
             *([f"Your code: {email.code}"] if email.code else []),
             *([f"{email.cta_label}: {email.cta_url}"] if email.cta_url else []),
             email.footnote,
@@ -157,10 +177,7 @@ def _action_html(email: Email) -> str:
 
 
 def _render_html(email: Email) -> str:
-    paragraphs = "".join(
-        f'<p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:{_COLOR_TEXT_SECONDARY};font-family:{_FONT_SANS};text-align:center;">{_paragraph_html(paragraph)}</p>'
-        for paragraph in email.paragraphs
-    )
+    paragraphs = "".join(_paragraph_html(paragraph) for paragraph in email.paragraphs)
     return f"""\
 <!DOCTYPE html>
 <html>
@@ -567,6 +584,87 @@ def password_set_notice() -> Email:
         cta_label="Secure your account",
         cta_url=_cta_url("/forgot-password"),
         footnote=f"If you need help, {_CONTACT_SUPPORT}.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Tournament requests to site admins
+# ---------------------------------------------------------------------------
+
+type TournamentRequestKind = Literal["verification", "email_limit"]
+
+
+def tournament_request_notice(
+    tournament_name: str,
+    requester: str,
+    kind: TournamentRequestKind,
+    note: str,
+    requested_limit: int | None,
+) -> Email:
+    """To site admins, about a new request."""
+    if kind == "verification":
+        heading = f"{tournament_name} asked to be verified"
+        ask = f"{requester} asked for {tournament_name} to be verified, and wrote:"
+    else:
+        heading = f"{tournament_name} asked to send more email"
+        ask = f"{requester} asked for {tournament_name} to send up to {requested_limit:,} emails every 24 hours, and wrote:"
+    return Email(
+        kind="tournament_request",
+        subject=heading,
+        heading=heading,
+        paragraphs=[ask, _Markdown(note)],
+        cta_label="Review requests",
+        cta_url=_cta_url("/dashboard/admin/tournaments?tab=requests"),
+        footnote="You're receiving this because you're a NEXUS admin.",
+    )
+
+
+def tournament_request_decision(
+    tournament_name: str,
+    tournament_id: int,
+    kind: TournamentRequestKind,
+    *,
+    approved_limit: int | None = None,
+    decline_reason: str | None = None,
+) -> Email:
+    """To whoever made the request, unless it's an approved verification, which sends
+    `tournament_verified` instead. Declined when there's a `decline_reason`."""
+    subject_line = "verification" if kind == "verification" else "email limit"
+    paragraphs: list[_Paragraph]
+    if decline_reason is not None:
+        heading = f"Your {subject_line} request for {tournament_name} was declined"
+        paragraphs = [
+            (_Bold("Reason:"),),
+            _Markdown(decline_reason),
+            "You can send another request from the tournament's settings.",
+        ]
+    else:
+        heading = f"{tournament_name} can send more email"
+        paragraphs = [
+            f"{tournament_name} can now send up to {approved_limit:,} emails every 24 hours."
+        ]
+    return Email(
+        kind="tournament_request_decision",
+        subject=heading,
+        heading=heading,
+        paragraphs=paragraphs,
+        cta_label="Open settings",
+        cta_url=_cta_url(f"/dashboard/tournaments/{tournament_id}/settings/general"),
+        footnote=f"If you have questions, {_CONTACT_SUPPORT}.",
+    )
+
+
+def tournament_verified(tournament_name: str, tournament_id: int) -> Email:
+    """To everyone who can manage the tournament."""
+    heading = f"{tournament_name} is verified"
+    return Email(
+        kind="tournament_verified",
+        subject=heading,
+        heading=heading,
+        paragraphs=[f"{tournament_name} can now email invites and invite people from imports."],
+        cta_label="Open settings",
+        cta_url=_cta_url(f"/dashboard/tournaments/{tournament_id}/settings/general"),
+        footnote=f"If you have questions, {_CONTACT_SUPPORT}.",
     )
 
 

@@ -16,6 +16,7 @@ TO = "volunteer@example.com"
 NEW = "new-address@example.com"
 OLD = "current-address@example.com"
 TOKEN = "placeholder-token"
+NOTE = "Our official site is example.org, which lists me as the director."
 CODE = "123456"
 TOURNAMENT = "2026 SoCal Invitational"
 FORM_ID = "AbCdEfGhIjKl"
@@ -44,6 +45,11 @@ def _render_all() -> list[Sent]:
         (TO, es.discord_unlinked_notice("tdhandle")),
         (TO, es.password_changed_notice()),
         (TO, es.password_set_notice()),
+        (TO, es.tournament_request_notice(TOURNAMENT, "Test TD", "verification", NOTE, None)),
+        (TO, es.tournament_request_notice(TOURNAMENT, "Test TD", "email_limit", NOTE, 1000)),
+        (TO, es.tournament_verified(TOURNAMENT, 1)),
+        (TO, es.tournament_request_decision(TOURNAMENT, 1, "email_limit", approved_limit=1000)),
+        (TO, es.tournament_request_decision(TOURNAMENT, 1, "verification", decline_reason=NOTE)),
         (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),
         (TO, es.invitation_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view", "sign_up", TOKEN)),
         (TO, es.invitation_email(TO, TOURNAMENT, "/dashboard/tournaments/1", "sign_in", TOKEN)),

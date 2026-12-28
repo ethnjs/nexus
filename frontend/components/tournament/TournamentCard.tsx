@@ -1,3 +1,4 @@
+import { TournamentName } from "@/components/tournament/TournamentName";
 import { Card } from "@/components/ui/Card";
 import { IconCalendar, IconLocation } from "@/components/ui/Icons";
 import type { TournamentSummary } from "@/lib/api";
@@ -37,7 +38,7 @@ export function TournamentCard({
           lineHeight: 1.25,
         }}
       >
-        {displayName}
+        <TournamentName name={displayName} verified={tournament.is_verified} iconSize={16} />
       </h3>
       <div style={{ display: "flex", flexDirection: "column", gap: "5px" }}>
         {rows.map((row) => (

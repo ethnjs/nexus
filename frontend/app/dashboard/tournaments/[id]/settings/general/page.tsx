@@ -6,14 +6,13 @@ import { SettingsRow, SettingsSection } from "@/components/settings/SettingsRow"
 import { AgeDisclosureToggleModal } from "@/components/tournament/settings/AgeDisclosureToggleModal";
 import { ArchiveTournamentModal } from "@/components/tournament/settings/ArchiveTournamentModal";
 import { DeleteTournamentModal } from "@/components/tournament/settings/DeleteTournamentModal";
+import { EmailSection } from "@/components/tournament/settings/EmailSection";
 import { LeaveTournamentModal } from "@/components/tournament/settings/LeaveTournamentModal";
 import { SettingsPageHeader } from "@/components/tournament/settings/SettingsPageHeader";
 import { TracksSection, useTrackEditor } from "@/components/tournament/settings/TracksSection";
 import { TransferOwnershipModal } from "@/components/tournament/settings/TransferOwnershipModal";
 import { TrackFields } from "@/components/tournament/TrackFields";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { ButtonGroup } from "@/components/ui/ButtonGroup";
 import { Combobox } from "@/components/ui/Combobox";
 import { FloatingSaveBar } from "@/components/ui/FloatingSaveBar";
 import { IconPlus } from "@/components/ui/Icons";
@@ -53,7 +52,6 @@ interface GeneralDraft {
   short_name: string;
   state: TournamentState | "";
   level: TournamentLevel | "";
-  is_public: boolean;
 }
 
 function toDraft(t: Tournament): GeneralDraft {
@@ -62,7 +60,6 @@ function toDraft(t: Tournament): GeneralDraft {
     short_name: t.short_name ?? "",
     state: t.state,
     level: t.level,
-    is_public: t.is_public,
   };
 }
 
@@ -207,7 +204,6 @@ export default function GeneralSettingsPage() {
             short_name: draft.short_name.trim() || null,
             state: draft.state,
             level: draft.level,
-            is_public: draft.is_public,
           }),
         );
       }
@@ -327,34 +323,7 @@ export default function GeneralSettingsPage() {
         <TracksSection editor={trackEditor} locked={isArchived} autoExpandKey={addedTrackKey} />
       )}
 
-      {canEdit && (
-        <SettingsSection title="Visibility">
-          <SettingsRow
-            label="Visibility"
-            helper="Public tournaments are discoverable and joinable without an invite."
-            alignEnd
-          >
-            <ButtonGroup
-              options={[
-                { value: "public", label: "Public" },
-                { value: "private", label: "Private" },
-              ]}
-              value={draft.is_public ? "public" : "private"}
-              onChange={(v) => setDraft((d) => d && { ...d, is_public: v === "public" })}
-              locked={isArchived}
-            />
-          </SettingsRow>
-          <SettingsRow label="Verification" helper="Get verified by NEXUS admin." alignEnd last>
-            {selectedTournament.is_verified ? (
-              <Badge variant="confirmed">Verified</Badge>
-            ) : (
-              <Button type="button" variant="secondary" size="md" disabled>
-                Request
-              </Button>
-            )}
-          </SettingsRow>
-        </SettingsSection>
-      )}
+      {canEdit && <EmailSection tournamentId={tournamentId} locked={isArchived} />}
 
       {canEdit && (
         <SettingsSection title="Age Disclosure">

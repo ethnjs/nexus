@@ -16,6 +16,7 @@ import {
 } from "@/components/tournament/settings/AuditLogParts";
 import { EmailStatusBadge } from "@/components/tournament/settings/EmailStatusBadge";
 import { Badge } from "@/components/ui/Badge";
+import { FormattedText } from "@/components/ui/FormattedText";
 import {
   type AuditLogEntry,
   type MembershipField,
@@ -49,6 +50,9 @@ export const ACTION_LABELS: Record<string, string> = {
   invite_email_sent: "Invite email sent",
   tournament_updated: "Tournament edited",
   tournament_verified: "Verification changed",
+  tournament_request_created: "Request sent to NEXUS",
+  tournament_request_declined: "Request declined",
+  email_limit_updated: "Email limit changed",
   tournament_archived: "Tournament archived",
   tournament_unarchived: "Tournament unarchived",
   ownership_transferred: "Ownership transferred",
@@ -337,8 +341,17 @@ function emailStatus(e: Extra): TournamentEmail["status"] {
   return e.status as "sent" | "failed";
 }
 
-function failedBadge(failed: number): ReactNode {
-  return failed > 0 && <ValueBadge tone="removed">{failed} failed</ValueBadge>;
+function undeliveredBadges(emails: Extra[]): ReactNode {
+  return (["failed", "bounced", "complained"] as const).map((status) => {
+    const count = emails.filter((email) => emailStatus(email) === status).length;
+    return (
+      count > 0 && (
+        <Fragment key={status}>
+          <EmailStatusBadge status={status} count={count} />{" "}
+        </Fragment>
+      )
+    );
+  });
 }
 
 function roleBadges(roles: string[]): ReactNode {
@@ -604,7 +617,6 @@ const DESCRIBERS: Record<string, Describer> = {
 
   invite_email_sent: (e) => {
     const recipients = (e.recipients as Extra[] | undefined) ?? [];
-    const failed = recipients.filter((r) => r.status === "failed").length;
     // Older entries have no batch_size: they list every address of their request.
     const total = typeof e.batch_size === "number" ? e.batch_size : recipients.length;
     const code = <CodeBadge code={e.join_code as string} />;
@@ -632,7 +644,7 @@ const DESCRIBERS: Record<string, Describer> = {
           ) : (
             people(total)
           )}{" "}
-          {failedBadge(failed)}
+          {undeliveredBadges(recipients)}
         </>
       ),
       details: emailTable(recipients),
@@ -646,6 +658,35 @@ const DESCRIBERS: Record<string, Describer> = {
 
   tournament_verified: (e) => ({
     summary: `marked the tournament ${e.is_verified ? "verified" : "unverified"}`,
+  }),
+
+  tournament_request_created: (e) => ({
+    summary:
+      e.kind === "verification"
+        ? "asked NEXUS to verify the tournament"
+        : `asked NEXUS for ${(e.requested_limit as number).toLocaleString("en-US")} emails every 24 hours`,
+    details: (
+      <FactTable
+        facts={[["Note", <FormattedText key="note" markdown={e.note as string} variant="rich" />]]}
+      />
+    ),
+  }),
+
+  tournament_request_declined: (e) => ({
+    summary: `declined the request ${
+      e.kind === "verification" ? "to verify the tournament" : "for more email"
+    }`,
+    details: (
+      <FactTable
+        facts={[
+          ["Reason", <FormattedText key="reason" markdown={e.reason as string} variant="rich" />],
+        ]}
+      />
+    ),
+  }),
+
+  email_limit_updated: (e) => ({
+    summary: `changed the email limit from ${(e.old as number).toLocaleString("en-US")} to ${(e.new as number).toLocaleString("en-US")} every 24 hours`,
   }),
 
   tournament_archived: (e) =>
@@ -1134,7 +1175,7 @@ function describeGroup(entries: AuditLogEntry[], context: AuditLogContext): Audi
           <>
             emailed {people(count)} an invitation
             {e.source === "switch" ? " after switching them from guests" : emailReason(e)}{" "}
-            {failedBadge(extras.filter((extra) => extra.status === "failed").length)}
+            {undeliveredBadges(extras)}
           </>
         ),
         details: emailTable(extras),
