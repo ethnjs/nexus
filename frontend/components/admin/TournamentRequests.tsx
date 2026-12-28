@@ -13,6 +13,7 @@ import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { FilterBuilderModal } from "@/components/ui/FilterBuilderModal";
 import { FilterButton } from "@/components/ui/FilterButton";
+import { FormattedText } from "@/components/ui/FormattedText";
 import { IconSearch, IconTrophy } from "@/components/ui/Icons";
 import { Input } from "@/components/ui/Input";
 import { LoadingState } from "@/components/ui/LoadingState";
@@ -20,6 +21,7 @@ import { LogPerson } from "@/components/ui/LogRow";
 import type { AdminTournamentRequest, FilterGroup, UserSlim } from "@/lib/api";
 import { matchesFilter } from "@/lib/filters/match";
 import { countActiveConditions, emptyFilter, fieldMap } from "@/lib/filters/model";
+import { toPlainText } from "@/lib/markdown";
 import { formatDateTime, formatDuration } from "@/lib/timeFormat";
 import { formatDates, placeOf, tournamentDisplayName } from "@/lib/tournamentDisplay";
 import { useSetLayoutPanel } from "@/lib/useLayoutPanel";
@@ -53,7 +55,13 @@ function searchText({
   const people = [tournament.owner, requested_by, reviewed_by].flatMap((user) =>
     user ? [ownerName(user), user.email] : [],
   );
-  return [tournamentDisplayName(tournament), tournament.name, ...people, note, decline_reason]
+  return [
+    tournamentDisplayName(tournament),
+    tournament.name,
+    ...people,
+    toPlainText(note, "rich"),
+    decline_reason,
+  ]
     .filter(Boolean)
     .join("\n")
     .toLowerCase();
@@ -119,7 +127,7 @@ function Message({
         </span>
       </div>
       {children && (
-        <p
+        <div
           style={{
             ...textStyle,
             fontSize: "14px",
@@ -130,7 +138,7 @@ function Message({
           }}
         >
           {children}
-        </p>
+        </div>
       )}
     </div>
   );
@@ -203,7 +211,7 @@ function RequestCard({
       <div className={styles.body}>
         <div style={{ display: "flex", flexDirection: "column", gap: "18px", minWidth: 0 }}>
           <Message user={request.requested_by} at={request.created_at} onOpenUser={onOpenUser}>
-            {request.note}
+            <FormattedText markdown={request.note} variant="rich" />
           </Message>
           {request.reviewed_at && (
             <Message

@@ -16,6 +16,7 @@ import {
 } from "@/components/tournament/settings/AuditLogParts";
 import { EmailStatusBadge } from "@/components/tournament/settings/EmailStatusBadge";
 import { Badge } from "@/components/ui/Badge";
+import { FormattedText } from "@/components/ui/FormattedText";
 import {
   type AuditLogEntry,
   type MembershipField,
@@ -664,7 +665,11 @@ const DESCRIBERS: Record<string, Describer> = {
       e.kind === "verification"
         ? "asked NEXUS to verify the tournament"
         : `asked NEXUS for ${(e.requested_limit as number).toLocaleString("en-US")} emails every 24 hours`,
-    details: <FactTable facts={[["Note", e.note as string]]} />,
+    details: (
+      <FactTable
+        facts={[["Note", <FormattedText key="note" markdown={e.note as string} variant="rich" />]]}
+      />
+    ),
   }),
 
   tournament_request_declined: (e) => ({

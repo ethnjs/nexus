@@ -85,6 +85,7 @@ interface RichTextInputProps {
   fullWidth?: boolean;
   size?: RichTextSize;
   locked?: boolean;
+  autoFocus?: boolean;
   /** Fires once focus leaves the field, its toolbar and its link editor. */
   onBlur?: () => void;
   style?: CSSProperties;
@@ -510,6 +511,7 @@ export function RichTextInput({
   fullWidth,
   size = "md",
   locked = false,
+  autoFocus = false,
   onBlur,
   style,
   "data-focus": dataFocus,
@@ -525,6 +527,7 @@ export function RichTextInput({
   const editor = useEditor({
     immediatelyRender: false,
     editable: !locked,
+    autofocus: autoFocus ? "end" : false,
     extensions: buildExtensions(variant, singleLine, placeholder),
     content: markdownToDoc(value, variant, singleLine),
     editorProps: {

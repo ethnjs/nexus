@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
-import { Textarea } from "@/components/ui/Textarea";
+import { RichTextInput } from "@/components/ui/RichTextInput";
 import {
   ApiError,
   type TournamentRequest,
@@ -12,6 +12,7 @@ import {
   tournamentsApi,
 } from "@/lib/api";
 import { emailLimitError } from "@/lib/emailLimit";
+import { toPlainText } from "@/lib/markdown";
 
 const textStyle = {
   fontFamily: "var(--font-sans)",
@@ -45,7 +46,9 @@ export function TournamentRequestModal({
   async function send() {
     const limit = Number(amount);
     const problems: typeof errors = {};
-    if (!note.trim()) problems.note = "Cannot be empty.";
+    if (!toPlainText(note, "rich").trim()) problems.note = "Cannot be empty.";
+    else if (note.trim().length > MAX_NOTE)
+      problems.note = `Shorten this to ${MAX_NOTE.toLocaleString()} characters. Formatting and links count.`;
     const amountProblem = verifying ? undefined : emailLimitError(limit, currentLimit + 1);
     if (amountProblem) problems.amount = amountProblem;
     setErrors(problems);
@@ -91,13 +94,13 @@ export function TournamentRequestModal({
             autoFocus
           />
         )}
-        <Textarea
+        <RichTextInput
           label={verifying ? "About your tournament" : "Why you need more"}
-          font="sans"
+          variant="rich"
           fullWidth
-          maxLength={MAX_NOTE}
+          style={{ minHeight: "112px" }}
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={setNote}
           error={errors.note}
           autoFocus={verifying}
         />

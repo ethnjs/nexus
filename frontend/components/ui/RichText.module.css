@@ -29,6 +29,7 @@
 }
 
 .box {
+  display: grid;
   border: 1px solid var(--color-border);
   transition: border-color 150ms ease;
 }
@@ -43,6 +44,7 @@
 }
 
 .editor {
+  height: 100%;
   outline: none;
 }
 

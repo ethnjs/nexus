@@ -19,6 +19,7 @@ type EmailLimit = Annotated[int, Field(ge=1, le=MAX_DAILY_EMAIL_LIMIT)]
 
 class TournamentRequestCreate(BaseModel):
     kind: RequestKind
+    # Markdown, in the subset form descriptions use.
     note: Explanation
     # Emails per 24 hours. Only for email_limit.
     requested_limit: EmailLimit | None = None

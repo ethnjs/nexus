@@ -12,6 +12,7 @@ from botocore.config import Config
 from botocore.exceptions import ClientError
 
 from app.core.config import get_settings
+from app.services.markdown import markdown_to_html, markdown_to_text
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,10 @@ logger = logging.getLogger(__name__)
 class _Bold(str):
     """Template text rendered in bold. Markup is a type, not syntax inside the
     string, so a value such as a tournament name can never trigger it."""
+
+
+class _Markdown(str):
+    """A user's Markdown, as a paragraph of its own, shown in a box with its formatting."""
 
 
 # A paragraph is one string, or segments joined with spaces.
@@ -115,10 +120,17 @@ def _segments(paragraph: _Paragraph) -> tuple[str, ...]:
 
 
 def _paragraph_html(paragraph: _Paragraph) -> str:
-    return " ".join(
+    font = f"font-size:15px;line-height:1.6;font-family:{_FONT_SANS};"
+    if isinstance(paragraph, _Markdown):
+        note = markdown_to_html(
+            paragraph, link_style=f"color:{_COLOR_TEXT_PRIMARY};text-decoration:underline;"
+        )
+        return f'<div style="margin:0 0 16px 0;padding:14px 18px;{font}color:{_COLOR_TEXT_PRIMARY};background-color:{_COLOR_BG};border:1px solid {_COLOR_BORDER};border-radius:6px;text-align:left;overflow-wrap:anywhere;">{note}</div>'
+    content = " ".join(
         f"<b>{escape(segment)}</b>" if isinstance(segment, _Bold) else escape(segment)
         for segment in _segments(paragraph)
-    )
+    ).replace("\n", "<br>")
+    return f'<p style="margin:0 0 16px 0;{font}color:{_COLOR_TEXT_SECONDARY};text-align:center;">{content}</p>'
 
 
 def _with_support_link(text: str) -> str:
@@ -131,7 +143,12 @@ def _render_text(email: Email) -> str:
     return "\n\n".join(
         [
             email.heading,
-            *(" ".join(_segments(paragraph)) for paragraph in email.paragraphs),
+            *(
+                markdown_to_text(paragraph)
+                if isinstance(paragraph, _Markdown)
+                else " ".join(_segments(paragraph))
+                for paragraph in email.paragraphs
+            ),
             *([f"Your code: {email.code}"] if email.code else []),
             *([f"{email.cta_label}: {email.cta_url}"] if email.cta_url else []),
             email.footnote,
@@ -160,10 +177,7 @@ def _action_html(email: Email) -> str:
 
 
 def _render_html(email: Email) -> str:
-    paragraphs = "".join(
-        f'<p style="margin:0 0 16px 0;font-size:15px;line-height:1.6;color:{_COLOR_TEXT_SECONDARY};font-family:{_FONT_SANS};text-align:center;">{_paragraph_html(paragraph)}</p>'
-        for paragraph in email.paragraphs
-    )
+    paragraphs = "".join(_paragraph_html(paragraph) for paragraph in email.paragraphs)
     return f"""\
 <!DOCTYPE html>
 <html>
@@ -590,15 +604,15 @@ def tournament_request_notice(
     """To site admins, about a new request."""
     if kind == "verification":
         heading = f"{tournament_name} asked to be verified"
-        ask = f"{requester} asked for {tournament_name} to be verified."
+        ask = f"{requester} asked for {tournament_name} to be verified, and wrote:"
     else:
         heading = f"{tournament_name} asked to send more email"
-        ask = f"{requester} asked for {tournament_name} to send up to {requested_limit:,} emails every 24 hours."
+        ask = f"{requester} asked for {tournament_name} to send up to {requested_limit:,} emails every 24 hours, and wrote:"
     return Email(
         kind="tournament_request",
         subject=heading,
         heading=heading,
-        paragraphs=[ask, (_Bold("Their note:"), note)],
+        paragraphs=[ask, _Markdown(note)],
         cta_label="Review requests",
         cta_url=_cta_url("/dashboard/admin/tournaments?tab=requests"),
         footnote="You're receiving this because you're a NEXUS admin.",
