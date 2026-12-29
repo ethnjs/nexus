@@ -36,6 +36,10 @@ class _Markdown(str):
     """A user's Markdown, as a paragraph of its own, shown in a box with its formatting."""
 
 
+class _MarkdownBody(_Markdown):
+    """Markdown that is the email's own text, so it has no box."""
+
+
 # A paragraph is one string, or segments joined with spaces.
 type _Paragraph = str | tuple[str, ...]
 
@@ -64,6 +68,7 @@ type EmailKind = Literal[
     "tournament_verified",
     "tournament_invite",
     "member_invitation",
+    "announcement",
 ]
 
 
@@ -77,8 +82,8 @@ class Email:
     cta_label: str | None = None
     cta_url: str | None = None
     code: str | None = None
-    # An invite the recipient didn't ask for: a complaint blocks it, and it waits behind
-    # account email.
+    # An invite or announcement the recipient didn't ask for: a complaint blocks it, and it waits
+    # behind account email.
     unsolicited: bool = False
 
 
@@ -125,6 +130,8 @@ def _paragraph_html(paragraph: _Paragraph) -> str:
         note = markdown_to_html(
             paragraph, link_style=f"color:{_COLOR_TEXT_PRIMARY};text-decoration:underline;"
         )
+        if isinstance(paragraph, _MarkdownBody):
+            return f'<div style="margin:0 0 16px 0;{font}color:{_COLOR_TEXT_SECONDARY};text-align:left;overflow-wrap:anywhere;">{note}</div>'
         return f'<div style="margin:0 0 16px 0;padding:14px 18px;{font}color:{_COLOR_TEXT_PRIMARY};background-color:{_COLOR_BG};border:1px solid {_COLOR_BORDER};border-radius:6px;text-align:left;overflow-wrap:anywhere;">{note}</div>'
     content = " ".join(
         f"<b>{escape(segment)}</b>" if isinstance(segment, _Bold) else escape(segment)
@@ -158,10 +165,11 @@ def _render_text(email: Email) -> str:
 
 
 def _action_html(email: Email) -> str:
-    """The code block for code emails, else the button and its fallback link."""
+    """The code block for code emails, else the button and its fallback link, if it has one."""
     if email.code:
         return f"""<p style="margin:24px 0 8px 0;padding:16px 0 16px 0.3em;font-size:32px;font-weight:600;letter-spacing:0.3em;color:{_COLOR_TEXT_PRIMARY};background-color:{_COLOR_BG};border:1px solid {_COLOR_BORDER};border-radius:6px;font-family:{_FONT_SANS};text-align:center;">{escape(email.code)}</p>"""
-    assert email.cta_label is not None and email.cta_url is not None
+    if email.cta_label is None or email.cta_url is None:
+        return ""
     url = escape(email.cta_url)
     return f"""<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px auto 8px auto;">
                   <tr>
@@ -718,5 +726,30 @@ def invitation_email(
         cta_label=cta_label,
         cta_url=f"{_cta_url('/invitation')}?{query}#{fragment}",
         footnote=f"This link is only for you, so don't forward it. If you weren't expecting this, {_CONTACT_SUPPORT}.",
+        unsolicited=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Announcements from site admins to every active user
+# ---------------------------------------------------------------------------
+
+
+def announcement_email(
+    subject: str,
+    heading: str,
+    body: str,
+    button_label: str | None = None,
+    button_url: str | None = None,
+) -> Email:
+    """`body` is Markdown."""
+    return Email(
+        kind="announcement",
+        subject=subject,
+        heading=heading,
+        paragraphs=[_MarkdownBody(body)],
+        cta_label=button_label,
+        cta_url=button_url,
+        footnote=f"If you have any questions, email {_SUPPORT_EMAIL}.",
         unsolicited=True,
     )

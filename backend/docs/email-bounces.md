@@ -8,7 +8,7 @@ SES reports permanent bounces and spam complaints to NEXUS, which stops emailing
 - SNS posts each event to `POST /webhooks/ses/` (`app/api/routes/webhooks.py`). SNS can't send an API key, so `main.py` registers the route with `include_public_router`, which lets it past `RequestGate` without one. Instead it accepts only the topic in `SES_SNS_TOPIC_ARN` and checks the SNS signature (`app/core/sns.py`).
 - `record_ses_event()` (`app/core/email_suppression.py`) stores the address in `email_suppressions`:
   - A **permanent bounce** blocks every email to the address, and clears `verified_at` on its `user_emails` row, so an address other than the primary also stops working for sign-in and matching.
-  - A **complaint** blocks only invites: invite emails and the invitations staff or an import send, the emails the recipient didn't ask for. Codes, resets, and security notices still go out.
+  - A **complaint** blocks only invites and announcements: invite emails, the invitations staff or an import send, and announcements from admins, the emails the recipient didn't ask for. Codes, resets, and security notices still go out.
   - A transient bounce is ignored, since SES retries it.
   - Either report is noted as `report` on the email's `email_outbox` row, found by its `ses_message_id`, which the admin Emails page shows.
   - Either report on a tournament's invite or invitation is also noted as `report` on that email's audit entry, found by its `message_id`, so `GET /tournaments/{id}/audit-log/emails/` shows it as `bounced` or `complained`.

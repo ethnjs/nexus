@@ -113,7 +113,7 @@ def list_all_emails(
                 finished_at=row.finished_at,
                 tournament_id=row.tournament_id,
                 tournament_name=tournament_display_name(tournament) if tournament else None,
-                from_tournament=row.unsolicited,
+                from_tournament=row.unsolicited and row.tournament_id is not None,
                 sender_id=row.actor_id,
                 sender_name=(full_name(sender) or sender.email) if sender else None,
                 join_code=extra_data.get("join_code"),

@@ -30,6 +30,7 @@ from app.core.join_codes import is_join_code_expired
 from app.core.tournament.audit import INVITE_EMAIL_SENT, MEMBER_INVITE_SENT, log_action
 from app.core.user_emails import can_sign_in_with
 from app.models.models import (
+    Announcement,
     EmailCode,
     JoinCode,
     OutboxEmail,
@@ -136,12 +137,13 @@ def queue_email(
     link_token: str | None = None,
     audit: OutboxAudit | None = None,
     tournament_id: int | None = None,
+    announcement: Announcement | None = None,
 ) -> bool:
     """Adds `email` to the outbox in the caller's transaction, which must commit for it to go out.
     Pass the code's challenge or the link's raw token so the email is dropped once that's dead,
     and `tournament_id` for NEXUS's own email about a tournament, which `audit` has already.
-    Returns False when the address bounced (or complained, for an invite): the email is then
-    recorded as skipped, and `audit`'s entry is written as failed straight away."""
+    Returns False when the address bounced (or complained, for an unsolicited email): the email is
+    then recorded as skipped, and `audit`'s entry is written as failed straight away."""
     suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
     if suppression is not None:
         log.warning("Not emailing %s: the address %s", to, _SUPPRESSED[suppression.reason])
@@ -177,6 +179,12 @@ def queue_email(
         if not email.unsolicited:
             expires_at = token.expires_at
 
+    actor_id = None
+    if audit is not None:
+        actor_id = audit.actor_id
+    elif announcement is not None:
+        actor_id = announcement.sent_by_id
+
     subject, body_text, body_html = email_service.render(email)
     db.add(
         OutboxEmail(
@@ -201,7 +209,8 @@ def queue_email(
             ),
             verification_token_id=token_id if suppression is None else None,
             tournament_id=audit.tournament_id if audit is not None else tournament_id,
-            actor_id=audit.actor_id if audit is not None else None,
+            announcement_id=announcement.id if announcement is not None else None,
+            actor_id=actor_id,
             audit=_audit_json(audit) if audit is not None else None,
         )
     )
