@@ -259,7 +259,7 @@ export interface AdminUserSlim extends UserSlim {
 }
 
 // Matches EmailSuppressionResponse. SES reported the address: a bounce stops every email to
-// it, a complaint (marked as spam) stops only invites.
+// it, a complaint (marked as spam) stops all but those about the account's security.
 export interface EmailSuppression {
   reason: "bounce" | "complaint";
   detail: string | null;

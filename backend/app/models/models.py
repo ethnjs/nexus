@@ -164,8 +164,7 @@ class VerificationToken(Base):
 # EmailSuppression — an address SES reported as a permanent bounce or a spam
 # complaint. Keyed by address, not user: sign-up codes and invites go
 # to addresses with no account. A bounce blocks every email to the address,
-# a complaint only the ones the recipient didn't ask for (invites and
-# announcements).
+# a complaint all but the ones about the account's security, such as codes.
 # ---------------------------------------------------------------------------
 class EmailSuppression(Base):
     __tablename__ = "email_suppressions"

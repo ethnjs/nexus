@@ -142,9 +142,12 @@ def queue_email(
     """Adds `email` to the outbox in the caller's transaction, which must commit for it to go out.
     Pass the code's challenge or the link's raw token so the email is dropped once that's dead,
     and `tournament_id` for NEXUS's own email about a tournament, which `audit` has already.
-    Returns False when the address bounced (or complained, for an unsolicited email): the email is
+    Returns False when the address bounced (or complained, unless the email is about the
+    account's security): the email is
     then recorded as skipped, and `audit`'s entry is written as failed straight away."""
-    suppression = blocking_suppression(db, to, unsolicited=email.unsolicited)
+    suppression = blocking_suppression(
+        db, to, unsolicited=email_service.blocked_by_complaint(email.kind, email.unsolicited)
+    )
     if suppression is not None:
         log.warning("Not emailing %s: the address %s", to, _SUPPRESSED[suppression.reason])
         if audit is not None:
@@ -276,7 +279,11 @@ def _dead(
     """Why a due row must not be sent, as (status, reason), or None to send it."""
     if row.expires_at <= now:
         return "failed", "Expired before it could be sent"
-    suppression = blocking_suppression(db, row.to_email, unsolicited=row.unsolicited)
+    suppression = blocking_suppression(
+        db,
+        row.to_email,
+        unsolicited=email_service.blocked_by_complaint(row.kind, row.unsolicited),
+    )
     if suppression is not None:
         return "skipped", f"The address {_SUPPRESSED[suppression.reason]} while the email waited"
     if row.unsolicited and row.tournament_id is not None:

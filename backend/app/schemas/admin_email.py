@@ -55,8 +55,8 @@ class BlockedEmailAccount(BaseModel):
 
 
 class BlockedEmailRead(BaseModel):
-    """An address SES reported. A bounce stops every email to it; a complaint stops only
-    invites."""
+    """An address SES reported. A bounce stops every email to it; a complaint stops all but
+    those about the account's security."""
 
     id: int
     email: str

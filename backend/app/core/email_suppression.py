@@ -21,8 +21,8 @@ def find_suppression(db: Session, email: str) -> EmailSuppression | None:
 def blocking_suppression(
     db: Session, email: str, *, unsolicited: bool = False
 ) -> EmailSuppression | None:
-    """The suppression that stops an email to `email`, or None. A complaint blocks only email the
-    recipient didn't ask for, since codes and resets are requested moments before they're sent."""
+    """The suppression that stops an email to `email`, or None. A complaint blocks only email that
+    isn't about the account's security (see `blocked_by_complaint`), which is `unsolicited` here."""
     suppression = find_suppression(db, email)
     if suppression is not None and (suppression.reason == "bounce" or unsolicited):
         return suppression

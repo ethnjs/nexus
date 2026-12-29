@@ -71,6 +71,18 @@ type EmailKind = Literal[
     "announcement",
 ]
 
+# NEXUS's own email about a tournament. It isn't about the account's security, so a complaint
+# blocks it, but unlike an unsolicited email it isn't the tournament's own.
+_TOURNAMENT_NOTICE_KINDS = (
+    "tournament_request",
+    "tournament_request_decision",
+    "tournament_verified",
+)
+
+
+def blocked_by_complaint(kind: str | None, unsolicited: bool) -> bool:
+    return unsolicited or kind in _TOURNAMENT_NOTICE_KINDS
+
 
 @dataclass
 class Email:

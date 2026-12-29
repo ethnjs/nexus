@@ -101,7 +101,7 @@ class AdminUserSlimResponse(UserSlimResponse):
 
 class EmailSuppressionResponse(BaseModel):
     """SES reported the address as a permanent bounce or a spam complaint. A bounce stops
-    every email to it; a complaint stops only invites."""
+    every email to it; a complaint stops all but those about the account's security."""
 
     reason: Literal["bounce", "complaint"]
     detail: str | None = None
