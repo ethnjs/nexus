@@ -24,12 +24,15 @@ class AdminEmailRead(BaseModel):
     created_at: datetime
     # When it was sent, failed, or was skipped. Null while it waits.
     finished_at: datetime | None
+    # Null for a test of an announcement.
+    announcement_id: int | None
     # The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
     tournament_id: int | None
     tournament_name: str | None
     # Whether the tournament's staff sent it, rather than NEXUS.
     from_tournament: bool
-    # Null when NEXUS sent it, as are the invite and form, and once the sender's account is deleted.
+    # Who sent the invite or announcement. Null when NEXUS sent it, as are the invite and form, and
+    # once the sender's account is deleted.
     sender_id: int | None
     sender_name: str | None
     join_code: str | None = None

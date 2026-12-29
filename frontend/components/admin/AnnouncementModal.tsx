@@ -2,6 +2,7 @@
 
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnnouncementPreview } from "@/components/admin/AnnouncementPreview";
 import { Button } from "@/components/ui/Button";
 import { ConfirmModal } from "@/components/ui/ConfirmModal";
 import { IconX } from "@/components/ui/Icons";
@@ -372,26 +373,6 @@ export function AnnouncementModal({
 function Preview({ draft }: { draft: Draft }) {
   // A string, so an edit that changes nothing in the preview doesn't reload it.
   const content = useDebouncedValue(JSON.stringify(toPreview(draft)), 400);
-  const [html, setHtml] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    adminAnnouncementsApi
-      .preview(JSON.parse(content))
-      .then((preview) => {
-        if (!current) return;
-        // Its links open in a new tab, not in the frame.
-        setHtml(preview.html.replace("<head>", '<head><base target="_blank">'));
-        setFailed(false);
-      })
-      .catch(() => {
-        if (current) setFailed(true);
-      });
-    return () => {
-      current = false;
-    };
-  }, [content]);
 
   return (
     <section className={styles.preview} aria-label="Preview">
@@ -419,19 +400,7 @@ function Preview({ draft }: { draft: Draft }) {
           {draft.subject.trim() || "No subject yet"}
         </p>
       </div>
-      {failed && (
-        <p style={{ ...textStyle, padding: "14px 20px 0", color: "var(--color-danger)" }}>
-          Failed to update the preview.
-        </p>
-      )}
-      {html !== null && (
-        <iframe
-          title="Email preview"
-          className={styles.frame}
-          sandbox="allow-popups allow-popups-to-escape-sandbox"
-          srcDoc={html}
-        />
-      )}
+      <AnnouncementPreview content={JSON.parse(content)} className={styles.frame} />
     </section>
   );
 }

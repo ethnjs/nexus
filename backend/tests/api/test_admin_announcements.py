@@ -71,6 +71,7 @@ def test_sends_once_to_active_users_who_are_not_blocked(
     logged = client.get("/admin/emails/").json()["items"][0]
     assert (logged["kind"], logged["sender_id"]) == ("announcement", admin_user.id)
     assert logged["from_tournament"] is False
+    assert logged["announcement_id"] == first.json()["id"]
 
 
 @pytest.mark.parametrize("account_status", ["invited", "deactivated", "locked"])

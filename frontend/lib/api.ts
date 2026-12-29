@@ -2277,6 +2277,8 @@ export interface AdminEmail {
   created_at: string;
   // Null while it's queued.
   finished_at: string | null;
+  // Null for a test of an announcement.
+  announcement_id: number | null;
   // The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
   tournament_id: number | null;
   tournament_name: string | null;
@@ -2342,6 +2344,10 @@ export interface AnnouncementAudience {
 }
 
 export const adminAnnouncementsApi = {
+  list: (params: Omit<LogParams, "q" | "filter">) =>
+    api.get<{ items: Announcement[]; next_before_id: number | null }>(
+      `/admin/announcements/?${logQuery(params).toString()}`,
+    ),
   audience: () => api.get<AnnouncementAudience>("/admin/announcements/audience/"),
   preview: (content: AnnouncementContent) =>
     api.post<{ html: string }>("/admin/announcements/preview/", content),

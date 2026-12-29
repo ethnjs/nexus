@@ -111,6 +111,7 @@ def list_all_emails(
                 error=row.last_error,
                 created_at=row.created_at,
                 finished_at=row.finished_at,
+                announcement_id=row.announcement_id,
                 tournament_id=row.tournament_id,
                 tournament_name=tournament_display_name(tournament) if tournament else None,
                 from_tournament=row.unsolicited and row.tournament_id is not None,

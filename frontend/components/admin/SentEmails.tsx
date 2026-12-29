@@ -83,7 +83,10 @@ function EmailRow({ emails }: { emails: AdminEmail[] }) {
   const [email] = emails;
   const [expanded, setExpanded] = useState(false);
   const isGroup = emails.length > 1;
-  const about = [email.tournament_name, email.join_code_label ?? email.form_name].filter(Boolean);
+  const about =
+    email.kind === "announcement"
+      ? [email.subject]
+      : [email.tournament_name, email.join_code_label ?? email.form_name].filter(Boolean);
 
   return (
     <>
@@ -138,7 +141,7 @@ function EmailRow({ emails }: { emails: AdminEmail[] }) {
           />
           {!isGroup && <ErrorText email={email} />}
         </div>
-        {email.from_tournament ? (
+        {email.from_tournament || email.announcement_id !== null ? (
           <div style={{ display: "flex", alignItems: "center", gap: "8px", minWidth: 0 }}>
             <AvatarCircle user={nameParts(email.sender_name)} size="xs" />
             <span style={CELL_TEXT}>{email.sender_name ?? "Deleted user"}</span>
@@ -164,7 +167,7 @@ function EmailRow({ emails }: { emails: AdminEmail[] }) {
   );
 }
 
-/** Every email NEXUS sent or tried to send, with a tournament's mass emails as one row each. */
+/** Every email NEXUS sent or tried to send, with each mass email as one row. */
 export function SentEmails() {
   const [emails, setEmails] = useState<AdminEmail[] | null>(null);
   const [nextBeforeId, setNextBeforeId] = useState<number | null>(null);
