@@ -116,7 +116,6 @@ export function FormPopover({
     el.style.left = `${left}px`;
     el.style.top = top !== undefined ? `${top}px` : "";
     el.style.bottom = bottom !== undefined ? `${bottom}px` : "";
-    el.style.visibility = "visible";
     setPositioned((prev) => (prev ? prev : true));
   }
 
@@ -184,14 +183,10 @@ export function FormPopover({
           ref={panelRef}
           style={{
             position: "fixed",
-            // Mounted the instant `open` flips true, before a position is
-            // known — the layout effect above measures this element and
-            // writes its real position synchronously on that same first pass,
-            // before the browser ever paints, so this fallback spot is never
-            // actually visible. `positioned` just gates the reveal; the actual
-            // left/top/bottom values from then on are written directly to
-            // this element's style in updatePanelPos, not through React.
-            ...(!positioned && { top: -9999, left: -9999, visibility: "hidden" as const }),
+            // Off-screen until updatePanelPos places it, before the first
+            // paint. Not `visibility: hidden`, which would stop a field in
+            // the panel from taking autoFocus.
+            ...(!positioned && { top: -9999, left: -9999 }),
             zIndex: 300,
             width: `${width}px`,
             maxHeight: `${PANEL_MAX_HEIGHT}px`,

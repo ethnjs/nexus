@@ -409,7 +409,10 @@ function LinkForm({
     <form
       onSubmit={submit}
       onKeyDown={(e) => {
-        if (e.key === "Escape") onCancel();
+        if (e.key !== "Escape") return;
+        // Only this closes, not the modal the field is in.
+        e.preventDefault();
+        onCancel();
       }}
       style={{ display: "flex", flexDirection: "column", gap: "10px" }}
     >
