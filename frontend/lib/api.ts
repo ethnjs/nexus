@@ -2314,6 +2314,45 @@ export const adminEmailsApi = {
 };
 
 // -------------------------------------------------------------------------
+// Admin — Announcements
+// -------------------------------------------------------------------------
+export interface AnnouncementContent {
+  subject: string;
+  heading: string;
+  // Markdown, in lib/markdown.ts's "rich" subset.
+  body: string;
+  // Both or neither.
+  button_label: string | null;
+  button_url: string | null;
+}
+
+// Matches AnnouncementRead: an email sent to every active user.
+export interface Announcement extends AnnouncementContent {
+  id: number;
+  recipient_count: number;
+  // Null once the sender's account is deleted.
+  sender_id: number | null;
+  sender_name: string | null;
+  created_at: string;
+}
+
+export interface AnnouncementAudience {
+  recipient_count: number;
+  emails_left: number;
+}
+
+export const adminAnnouncementsApi = {
+  audience: () => api.get<AnnouncementAudience>("/admin/announcements/audience/"),
+  preview: (content: AnnouncementContent) =>
+    api.post<{ html: string }>("/admin/announcements/preview/", content),
+  /** Emails only the signed-in admin. */
+  sendTest: (content: AnnouncementContent) => api.post<void>("/admin/announcements/test/", content),
+  /** Needs a step-up code. Sending a `send_key` again emails no one. */
+  send: (content: AnnouncementContent & { send_key: string }) =>
+    api.post<Announcement>("/admin/announcements/", content),
+};
+
+// -------------------------------------------------------------------------
 // Setup checklist — /tournaments/{id}/setup-checklist/
 // -------------------------------------------------------------------------
 export interface SetupChecklistItem {

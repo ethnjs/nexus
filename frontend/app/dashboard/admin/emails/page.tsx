@@ -1,10 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnnouncementModal } from "@/components/admin/AnnouncementModal";
 import { BlockedEmails } from "@/components/admin/BlockedEmails";
 import { SentEmails } from "@/components/admin/SentEmails";
 import { EmailUsageBar } from "@/components/tournament/EmailUsageBar";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { IconPlus } from "@/components/ui/Icons";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { adminEmailsApi, type EmailUsageCount } from "@/lib/api";
@@ -14,6 +17,9 @@ type Tab = "sent" | "blocked";
 
 export default function AdminEmailsPage() {
   const [tab, setTab] = useState<Tab>("sent");
+  const [composing, setComposing] = useState(false);
+  // Remounts the Sent tab, which loads its emails once.
+  const [sentKey, setSentKey] = useState(0);
   const [usage, setUsage] = useState<EmailUsageCount | null>(null);
   const [usageFailed, setUsageFailed] = useState(false);
 
@@ -31,7 +37,14 @@ export default function AdminEmailsPage() {
 
   return (
     <div>
-      <PageHeader heading="Emails" />
+      <PageHeader
+        heading="Emails"
+        action={
+          <Button type="button" onClick={() => setComposing(true)}>
+            <IconPlus size={14} /> New announcement
+          </Button>
+        }
+      />
       {usage && (
         <Card radius="lg" style={{ padding: "18px 28px", marginBottom: "24px" }}>
           <EmailUsageBar usage={usage} />
@@ -57,7 +70,16 @@ export default function AdminEmailsPage() {
         activeKey={tab}
         onChange={setTab}
       />
-      {tab === "sent" ? <SentEmails /> : <BlockedEmails />}
+      {tab === "sent" ? <SentEmails key={sentKey} /> : <BlockedEmails />}
+      {composing && (
+        <AnnouncementModal
+          onSent={() => {
+            setSentKey((key) => key + 1);
+            loadUsage();
+          }}
+          onClose={() => setComposing(false)}
+        />
+      )}
     </div>
   );
 }
