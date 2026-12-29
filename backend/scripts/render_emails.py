@@ -18,6 +18,12 @@ OLD = "current-address@example.com"
 TOKEN = "placeholder-token"
 NOTE = "Our official site is example.org, which lists me as the director."
 CODE = "123456"
+ANNOUNCEMENT = (
+    "NEXUS now has Terms of Service and a Privacy Policy",
+    "Review our terms",
+    "NEXUS now has Terms of Service and a Privacy Policy.\n\nSign in to review and accept them. "
+    "You'll need to do this before you can keep using NEXUS.",
+)
 TOURNAMENT = "2026 SoCal Invitational"
 FORM_ID = "AbCdEfGhIjKl"
 
@@ -53,6 +59,8 @@ def _render_all() -> list[Sent]:
         (TO, es.invite_email(TOURNAMENT, join_url, ["Event Supervisor"])),
         (TO, es.invitation_email(TO, TOURNAMENT, f"/forms/{FORM_ID}/view", "sign_up", TOKEN)),
         (TO, es.invitation_email(TO, TOURNAMENT, "/dashboard/tournaments/1", "sign_in", TOKEN)),
+        (TO, es.announcement_email(*ANNOUNCEMENT, "Sign in to NEXUS", get_settings().frontend_url)),
+        (TO, es.announcement_email(*ANNOUNCEMENT)),
     ]
     return [(to, *es.render(email)) for to, email in emails]
 

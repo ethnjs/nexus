@@ -23,9 +23,9 @@ export function AllowEmailModal({
       description={
         reason === "complaint" ? (
           <>
-            This address marked a NEXUS email as spam, so invites to it are skipped. Only allow it
-            again if <strong>{email}</strong> wants email from NEXUS. If it&apos;s reported as spam
-            again, it&apos;s blocked again.
+            This address marked a NEXUS email as spam, so it only gets email about account security.
+            Only allow it again if <strong>{email}</strong> wants email from NEXUS. If it&apos;s
+            reported as spam again, it&apos;s blocked again.
           </>
         ) : (
           <>

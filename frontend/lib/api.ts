@@ -259,7 +259,7 @@ export interface AdminUserSlim extends UserSlim {
 }
 
 // Matches EmailSuppressionResponse. SES reported the address: a bounce stops every email to
-// it, a complaint (marked as spam) stops only invites.
+// it, a complaint (marked as spam) stops all but those about the account's security.
 export interface EmailSuppression {
   reason: "bounce" | "complaint";
   detail: string | null;
@@ -2277,6 +2277,8 @@ export interface AdminEmail {
   created_at: string;
   // Null while it's queued.
   finished_at: string | null;
+  // Null for a test of an announcement.
+  announcement_id: number | null;
   // The tournament that sent it, or that NEXUS's own email is about. Null for an account email.
   tournament_id: number | null;
   tournament_name: string | null;
@@ -2311,6 +2313,49 @@ export const adminEmailsApi = {
       `/admin/emails/blocked/?${logQuery(params).toString()}`,
     ),
   allowBlocked: (id: number) => api.delete<void>(`/admin/emails/blocked/${id}/`),
+};
+
+// -------------------------------------------------------------------------
+// Admin — Announcements
+// -------------------------------------------------------------------------
+export interface AnnouncementContent {
+  subject: string;
+  heading: string;
+  // Markdown, in lib/markdown.ts's "rich" subset.
+  body: string;
+  // Both or neither.
+  button_label: string | null;
+  button_url: string | null;
+}
+
+// Matches AnnouncementRead: an email sent to every active user.
+export interface Announcement extends AnnouncementContent {
+  id: number;
+  recipient_count: number;
+  // Null once the sender's account is deleted.
+  sender_id: number | null;
+  sender_name: string | null;
+  created_at: string;
+}
+
+export interface AnnouncementAudience {
+  recipient_count: number;
+  emails_left: number;
+}
+
+export const adminAnnouncementsApi = {
+  list: (params: Omit<LogParams, "q" | "filter">) =>
+    api.get<{ items: Announcement[]; next_before_id: number | null }>(
+      `/admin/announcements/?${logQuery(params).toString()}`,
+    ),
+  audience: () => api.get<AnnouncementAudience>("/admin/announcements/audience/"),
+  preview: (content: AnnouncementContent) =>
+    api.post<{ html: string }>("/admin/announcements/preview/", content),
+  /** Emails only the signed-in admin. */
+  sendTest: (content: AnnouncementContent) => api.post<void>("/admin/announcements/test/", content),
+  /** Needs a step-up code. Sending a `send_key` again emails no one. */
+  send: (content: AnnouncementContent & { send_key: string }) =>
+    api.post<Announcement>("/admin/announcements/", content),
 };
 
 // -------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import { tournamentDisplayName } from "@/lib/tournamentDisplay";
 
 // Keyed by the backend's EmailKind (app/services/email_service.py).
 const KIND_LABELS: Record<string, string> = {
+  announcement: "Announcement",
   tournament_invite: "Invite",
   member_invitation: "Member invite",
   tournament_request: "Tournament request",
@@ -41,14 +42,15 @@ export function emailKindLabel(email: AdminEmail): string {
   return KIND_LABELS[email.kind] ?? email.kind;
 }
 
-/** Splits emails into rows, with a tournament's mass email as one. Account emails stay apart:
- *  several people signing in at once aren't one send. */
+/** Splits emails into rows, with an announcement or a tournament's mass email as one. Account
+ *  emails stay apart: several people signing in at once aren't one send. */
 export function groupAdminEmails(emails: AdminEmail[]): AdminEmail[][] {
   return groupNearby(emails, (email) =>
-    email.tournament_id === null
+    email.tournament_id === null && email.announcement_id === null
       ? null
       : JSON.stringify([
           email.kind,
+          email.announcement_id,
           email.tournament_id,
           email.sender_id,
           email.join_code,

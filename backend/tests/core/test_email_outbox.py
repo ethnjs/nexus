@@ -31,6 +31,7 @@ from app.services.email_service import (
     password_changed_notice,
     password_reset_email,
     sign_in_code_email,
+    tournament_verified,
 )
 from tests.conftest import deliver_emails
 
@@ -351,6 +352,20 @@ def test_suppressed_address_is_recorded_but_not_queued(db, td_user, td_tournamen
     # Without it, the row would never be purged.
     assert invite.finished_at is not None
     assert _invite_statuses(db) == ["failed"]
+
+
+def test_complaint_blocks_notices_about_a_tournament(db, td_tournament, mock_send_email):
+    email = tournament_verified("T", td_tournament.id)
+    queue_email(db, "a@example.com", email, tournament_id=td_tournament.id)
+    db.add(EmailSuppression(email="a@example.com", reason="complaint"))
+    db.flush()
+
+    assert queue_email(db, "a@example.com", email, tournament_id=td_tournament.id) is False
+    db.commit()
+    deliver_emails(db)
+
+    assert not mock_send_email.called
+    assert [row.status for row in _rows(db)] == ["skipped", "skipped"]
 
 
 def test_code_used_or_resent_before_sending_is_dropped(db, td_user, mock_send_email):

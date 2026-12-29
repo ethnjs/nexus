@@ -164,7 +164,7 @@ class VerificationToken(Base):
 # EmailSuppression — an address SES reported as a permanent bounce or a spam
 # complaint. Keyed by address, not user: sign-up codes and invites go
 # to addresses with no account. A bounce blocks every email to the address,
-# a complaint only the ones the recipient didn't ask for (invites).
+# a complaint all but the ones about the account's security, such as codes.
 # ---------------------------------------------------------------------------
 class EmailSuppression(Base):
     __tablename__ = "email_suppressions"
@@ -176,6 +176,33 @@ class EmailSuppression(Base):
     detail: Mapped[str | None] = mapped_column(String(64))
     ses_message_id: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Announcement — an email an admin sent to every active user. Kept for good,
+# unlike its rows in the outbox.
+# ---------------------------------------------------------------------------
+class Announcement(Base):
+    __tablename__ = "announcements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Made by the client for each one it composes, so sending it again does nothing.
+    send_key: Mapped[str] = mapped_column(String(36), unique=True)
+    subject: Mapped[str] = mapped_column(String(255))
+    heading: Mapped[str] = mapped_column(String(255))
+    # Markdown, as app/services/markdown.py renders it.
+    body: Mapped[str] = mapped_column(Text)
+    # Both or neither.
+    button_label: Mapped[str | None] = mapped_column(String(64))
+    button_url: Mapped[str | None] = mapped_column(String(2048))
+    # How many were queued, leaving out blocked addresses.
+    recipient_count: Mapped[int] = mapped_column(Integer)
+    sent_by_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    sent_by: Mapped["User | None"] = relationship("User")
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +220,7 @@ class OutboxEmail(Base):
     # Hold codes and links, so they're cleared once the row finishes.
     body_text: Mapped[str | None] = mapped_column(Text)
     body_html: Mapped[str | None] = mapped_column(Text)
-    # 0 for account email, 1 for invites; the drain sends the lowest first.
+    # 0 for account email, 1 for invites and announcements; the drain sends the lowest first.
     priority: Mapped[int] = mapped_column(Integer)
     # A complaint blocks it, as for invites (see EmailSuppression).
     unsolicited: Mapped[bool] = mapped_column(Boolean)
@@ -217,6 +244,9 @@ class OutboxEmail(Base):
     )
     verification_token_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("verification_tokens.id", ondelete="CASCADE"), index=True
+    )
+    announcement_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("announcements.id", ondelete="SET NULL"), index=True
     )
     # The tournament that sent it (`unsolicited`), or that NEXUS's own email is about.
     tournament_id: Mapped[int | None] = mapped_column(

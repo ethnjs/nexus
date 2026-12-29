@@ -1,0 +1,50 @@
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.form {
+  width: 480px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.preview {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.frame {
+  flex: 1;
+  width: 100%;
+  border: 0;
+}
+
+/* Too narrow to sit side by side: the two stack, and scroll as one. */
+@media (max-width: 900px) {
+  .panes {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .form {
+    width: 100%;
+    overflow-y: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .preview {
+    flex: none;
+  }
+
+  .frame {
+    flex: none;
+    height: 640px;
+  }
+}

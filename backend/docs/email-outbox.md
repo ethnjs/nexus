@@ -7,13 +7,14 @@ Every email NEXUS sends is first a row in `email_outbox`, written in the same tr
 - Routes call `queue_email(db, to, email, ...)` with an `Email` from a builder in `email_service` (`sign_in_code_email(code)`, `invite_email(...)`, and so on), then commit. Nothing is sent if the transaction rolls back.
 - The row stores the rendered subject, plain text, and HTML, so a deploy that changes a builder can't break rows already waiting. The text and HTML are cleared as soon as the row finishes, since they hold codes and links.
 - The row's `kind` says which email it is (`EmailKind` in `email_service`). A new builder needs a new kind, and a label for it in the frontend's `lib/adminEmails.ts`.
-- `queue_email` returns `False` when the address hard-bounced, or complained and the email is an invite. The row is then written as `skipped`, with no text, so admins can see it. The code routes answer `email_undeliverable: true` then.
+- `queue_email` returns `False` when the address hard-bounced, or complained and the email isn't about the account's security. The row is then written as `skipped`, with no text, so admins can see it. The code routes answer `email_undeliverable: true` then.
 - A code email passes `email_code=` and a link email passes `link_token=`. The row expires with its code or link, and is skipped once that's used, replaced by a newer one, or expired. A resent code marks the older queued email `skipped` at once. Other emails, and invitations even though they have a link, expire after 3 days (`LIFETIME`).
-- Invites (`Email.unsolicited`) get priority 1 and everything else 0. The drain always takes the lowest priority first, so a code waits at most for the one send in flight, even behind a large import.
+- Invites and announcements (`Email.unsolicited`) get priority 1 and everything else 0. The drain always takes the lowest priority first, so a code waits at most for the one send in flight, even behind a large import.
 - Invites and import invitations carry an `OutboxAudit`. The drain writes its `invite_email_sent` or `member_invite_sent` entry once the email is sent or fails for good, so the audit log records outcomes. A suppressed address gets its `failed` entry when it's queued.
+- An email to every active user passes `announcement=`, which sets the row's `announcement_id` and sender. The `Announcement` keeps the text after its outbox rows are purged. `POST /admin/announcements/` inserts it by the client's `send_key` first, so a repeated send queues nothing, and rolls everything back when there are more recipients than the account has emails left.
 - `queue_email` sends `pg_notify('email_outbox')`, which reaches the drain when the transaction commits.
 
-- `tournament_id` is the tournament a row is from or about. The two are told apart by `unsolicited`: invites and import invitations are the tournament's own, and anything else (`tournament_request`, `tournament_verified`, and so on) is NEXUS's email about it, passed as `queue_email(..., tournament_id=)`. Only the tournament's own count toward its quota and need it to be verified.
+- `tournament_id` is the tournament a row is from or about. The two are told apart by `unsolicited`: invites and import invitations are the tournament's own (announcements are unsolicited too, but have no tournament), and anything else (`tournament_request`, `tournament_verified`, and so on) is NEXUS's email about it, passed as `queue_email(..., tournament_id=)`. Only the tournament's own count toward its quota and need it to be verified.
 
 ## Verification and the daily quota
 
